@@ -1,0 +1,21 @@
+{
+  "jurisdicao": "B",
+  "nome_ficticio": "Federação de Nordland",
+  "descricao": "Jurisdição conservadora que exige dupla checagem (guardiões + analista humano).",
+  "confirmacoes_necessarias": 2,
+  "total_guardioes": 3,
+  "prazo_contestacao_horas": 168,
+  "exige_revisao_analista": true,
+  "permite_recebimento_menor_direto": false,
+  "formula_penalidade_resgate": {
+    "tipo": "percentual_escalonado",
+    "taxa": 0.25,
+    "explicacao": "Desconto de 25% devido a encargos regulatórios locais de liquidação."
+  },
+  "documentos_exigidos": [
+    "ATESTADO_OBITO_SINTETICO",
+    "DOCUMENTO_IDENTIDADE_BENEFICIARIO",
+    "SELFIE_PROVA_VIDA_SIMULADA",
+    "DECLARACAO_RESIDENCIA_FISCAL"
+  ]
+}
