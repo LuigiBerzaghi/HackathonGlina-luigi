@@ -55,6 +55,7 @@ flowchart TD
         AUTH[auth.py: Valida RBAC em toda transição]
         AUDIT[audit.py: Grava log imutável SHA-256 sem PII]
     end
+```
 
 ## Como Executar
 1. Instale o Python 3.10+.
