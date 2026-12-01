@@ -18,6 +18,7 @@ from app.models import (
     Pessoa,
     Posicao,
     Quinhao,
+    Recusa,
 )
 from app.motor import regras as motor_regras
 from app.servicos import cartorio
@@ -79,6 +80,7 @@ def caso(sessao: Session, sb: str, ator: Pessoa, caso_id: int) -> dict:
         raise PermissaoNegada("Você não tem relação com este caso.")
     regra = cartorio._regra_caso(sessao, c)
     confirmacoes = sessao.scalars(select(Confirmacao).where(Confirmacao.caso_id == c.id)).all()
+    recusas = sessao.scalars(select(Recusa).where(Recusa.caso_id == c.id)).all()
     ver_detalhes = ator.tipo in EQUIPE
     return {
         "id": c.id, "protocolo": c.protocolo, "estado": c.estado,
@@ -88,6 +90,11 @@ def caso(sessao: Session, sb: str, ator: Pessoa, caso_id: int) -> dict:
         "confirmacoes": {"feitas": len(confirmacoes), "necessarias": c.confirmacoes_necessarias,
                          "fontes": regra.confirmacoes.fontes,
                          "quem": [sessao.get(Pessoa, x.guardiao_id).chave for x in confirmacoes] if ver_detalhes else None},
+        "recusas": {"feitas": len(recusas),
+                    "quem": [sessao.get(Pessoa, x.guardiao_id).chave for x in recusas] if ver_detalhes else None},
+        "minha_manifestacao": ("confirmou" if any(x.guardiao_id == ator.id for x in confirmacoes) else
+                               "discordou" if any(x.guardiao_id == ator.id for x in recusas) else
+                               "pendente" if ator.id in guardioes else None),
         "documentos_evento_faltando": cartorio._docs_evento_faltando(sessao, c, regra),
         "jurisdicoes": regra.jurisdicoes, "versoes_regras": regra.versoes,
         "contestacao_alcance": {"valor": regra.contestacao_suspende.valor, "fontes": regra.contestacao_suspende.fontes},
@@ -163,10 +170,22 @@ def fila_analista(sessao: Session, sb: str, ator: Pessoa) -> dict:
     out_rev = []
     for q in revisoes:
         regra = cartorio.regra_do_quinhao(sessao, q)
+        recusas = cartorio.total_recusas(sessao, q.caso_id)
         out_rev.append({"quinhao_id": q.id, "beneficiario": sessao.get(Pessoa, q.beneficiario_id).chave,
-                        "revisao": regra.revisao.valor, "fontes": regra.revisao.fontes,
-                        "pode_dispensar": regra.revisao.valor == "recomendada"})
-    return {"revisoes": out_rev,
+                        "revisao": "obrigatoria" if recusas else regra.revisao.valor,
+                        "fontes": (["recusa_guardiao"] if recusas else []) + regra.revisao.fontes,
+                        "pode_dispensar": regra.revisao.valor == "recomendada" and not recusas})
+    casos_sb = {x.id: x for x in sessao.scalars(select(Caso).where(Caso.sandbox_id == sb))}
+    recusas_out = [{"caso_id": x.caso_id, "protocolo": casos_sb[x.caso_id].protocolo,
+                    "estado_caso": casos_sb[x.caso_id].estado,
+                    "guardiao": sessao.get(Pessoa, x.guardiao_id).chave, "motivo": x.motivo,
+                    "instante": _iso(x.instante)}
+                   for x in sessao.scalars(select(Recusa).where(Recusa.caso_id.in_(list(casos_sb))).order_by(Recusa.id))
+                   if casos_sb[x.caso_id].estado not in {"ENCERRADO", "REVOGADO", "ARQUIVADO"}]
+    impasses = [{"caso_id": x.id, "protocolo": x.protocolo, "recusas": cartorio.total_recusas(sessao, x.id),
+                 "necessarias": x.confirmacoes_necessarias}
+                for x in casos_sb.values() if x.estado == "ANALISE_HUMANA"]
+    return {"revisoes": out_rev, "impasses": impasses, "recusas": recusas_out,
             "contestacoes": [{"id": c.id, "caso_id": c.caso_id, "quinhao_id": c.quinhao_id, "alcance": c.alcance,
                               "autor": sessao.get(Pessoa, c.autor_id).chave, "motivo": c.motivo} for c in contest]}
 

@@ -31,6 +31,7 @@ from app.models import (
     Pessoa,
     Posicao,
     Quinhao,
+    Recusa,
 )
 from app.motor import parecer as motor_parecer
 from app.motor import penalidade
@@ -362,7 +363,104 @@ def _talvez_aceitar_documentos_evento(sessao: Session, caso: Caso, regra: motor_
         guardiao = sessao.get(Pessoa, g.pessoa_id)
         _mensagem(sessao, caso.sandbox_id, guardiao, "Pedido de confirmação",
                   f"Olá, {_primeiro_nome(guardiao)}. Você foi indicado(a) como pessoa de confiança. "
-                  f"Precisamos que confirme um evento no portal (protocolo {caso.protocolo}). Mensagem FICTÍCIA.")
+                  f"Precisamos que confirme um evento no portal (protocolo {caso.protocolo}). Se você souber "
+                  "que a informação não é verdadeira, registre que discorda. Mensagem FICTÍCIA.")
+    _talvez_impasse(sessao, caso)
+
+
+# ---------------------------------------------------------------- recusa do guardião e impasse
+
+
+def _recusou(sessao: Session, caso_id: int, guardiao_id: int) -> bool:
+    return sessao.scalars(select(Recusa).where(Recusa.caso_id == caso_id,
+                                               Recusa.guardiao_id == guardiao_id)).first() is not None
+
+
+def total_recusas(sessao: Session, caso_id: int) -> int:
+    return sessao.scalar(select(func.count()).select_from(Recusa).where(Recusa.caso_id == caso_id)) or 0
+
+
+def _confirmacoes_possiveis(sessao: Session, caso: Caso) -> int:
+    """Quantas confirmações ainda podem existir: guardiões aptos (não comunicante) que não recusaram."""
+    inst = sessao.get(Instrucao, caso.instrucao_id)
+    aptos = {g.pessoa_id for g in inst.guardioes} - {caso.comunicante_id}
+    recusaram = set(sessao.scalars(select(Recusa.guardiao_id).where(Recusa.caso_id == caso.id)))
+    return len(aptos - recusaram)
+
+
+def _talvez_impasse(sessao: Session, caso: Caso) -> None:
+    """Se as recusas tornam MATEMATICAMENTE impossível chegar a k confirmações, o caso vai para análise humana."""
+    if caso.estado != "AGUARDANDO_CONFIRMACOES":
+        return
+    possiveis = _confirmacoes_possiveis(sessao, caso)
+    if possiveis >= caso.confirmacoes_necessarias:
+        return
+    transicionar(sessao, caso, "impasse", "ANALISE_HUMANA", papel="sistema",
+                 detalhe={"confirmacoes_possiveis": possiveis, "necessarias": caso.confirmacoes_necessarias,
+                          "recusas": total_recusas(sessao, caso.id)})
+    for analista in sessao.scalars(select(Pessoa).where(Pessoa.sandbox_id == caso.sandbox_id,
+                                                        Pessoa.tipo == "analista")):
+        _mensagem(sessao, caso.sandbox_id, analista, "Caso em análise humana",
+                  f"O protocolo {caso.protocolo} não pode mais chegar às {caso.confirmacoes_necessarias} confirmações "
+                  "exigidas. Nada será executado: analise e, se for o caso, arquive citando o documento externo.",
+                  canais=("email",))
+
+
+def recusar_evento(sessao: Session, sb: str, ator: Pessoa, caso_id: int, motivo: str) -> Caso:
+    """Guardião DISCORDA do evento. A recusa vai para a trilha, avisa os analistas e torna a revisão
+    humana obrigatória. Se impedir chegar a k confirmações, o caso vai para ANALISE_HUMANA."""
+    caso = _obter(sessao, Caso, caso_id, sb)
+    inst = sessao.get(Instrucao, caso.instrucao_id)
+    if ator.id not in {g.pessoa_id for g in inst.guardioes}:
+        raise PermissaoNegada("Só os guardiões da instrução congelada podem se manifestar sobre o evento.")
+    if ator.id == caso.comunicante_id:
+        raise PermissaoNegada("Quem comunicou o evento não pode se manifestar como guardião (segregação de funções).",
+                              regra="segregacao")
+    if caso.estado != "AGUARDANDO_CONFIRMACOES":
+        raise TransicaoInvalida(f"O caso está em {caso.estado}; não aceita manifestação de guardiões agora. "
+                                "Se discorda de algo, fale com a estrutura.")
+    if not (motivo or "").strip():
+        raise RegraViolada("Conte, em poucas palavras, por que você discorda.")
+    ja_confirmou = sessao.scalars(select(Confirmacao).where(Confirmacao.caso_id == caso.id,
+                                                            Confirmacao.guardiao_id == ator.id)).first()
+    if ja_confirmou or _recusou(sessao, caso.id, ator.id):
+        raise RegraViolada("Você já se manifestou neste caso. Cada guardião confirma OU discorda, uma única vez.",
+                           regra="guardiao_ja_se_manifestou")
+    sessao.add(Recusa(caso_id=caso.id, guardiao_id=ator.id, motivo=motivo.strip()[:1000], instante=agora(sessao, sb)))
+    sessao.flush()
+    total_conf = sessao.scalar(select(func.count()).select_from(Confirmacao).where(Confirmacao.caso_id == caso.id))
+    # o motivo NÃO vai para a trilha (pode ter dado pessoal); fica na tabela, visível ao analista
+    auditoria.registrar(sessao, sb, objeto=f"caso:{caso.id}", acao="recusar_evento", papel="guardiao",
+                        ator_id=ator.id, caso_id=caso.id,
+                        detalhe={"recusas": total_recusas(sessao, caso.id), "confirmacoes": total_conf,
+                                 "necessarias": caso.confirmacoes_necessarias,
+                                 "confirmacoes_possiveis": _confirmacoes_possiveis(sessao, caso),
+                                 "efeito": "revisao_humana_obrigatoria"})
+    for analista in sessao.scalars(select(Pessoa).where(Pessoa.sandbox_id == sb, Pessoa.tipo == "analista")):
+        _mensagem(sessao, sb, analista, "Guardião discordou do evento",
+                  f"Um guardião discordou do evento no protocolo {caso.protocolo}. A revisão humana passa a ser "
+                  "obrigatória em todos os quinhões. Veja o motivo na sua fila.", canais=("email",))
+    _talvez_impasse(sessao, caso)
+    return caso
+
+
+def arquivar_caso(sessao: Session, sb: str, ator: Pessoa, caso_id: int, justificativa: str,
+                  documento_externo: str) -> Caso:
+    """Analista encerra um caso em impasse. O sistema não decide: cita o documento externo e nada é executado."""
+    _exigir_tipo(ator, "analista")
+    caso = _obter(sessao, Caso, caso_id, sb)
+    if ator.id in _partes_do_caso(sessao, caso) | _envolvidos_operacionais(sessao, caso):
+        raise PermissaoNegada("Analista ligado ao caso não pode arquivá-lo.", regra="segregacao")
+    if caso.estado != "ANALISE_HUMANA":
+        raise TransicaoInvalida(f"Só casos em ANALISE_HUMANA podem ser arquivados (este está em {caso.estado}).")
+    if not (justificativa or "").strip() or not (documento_externo or "").strip():
+        raise RegraViolada("O arquivamento exige justificativa e referência ao documento externo (fictício).")
+    transicionar(sessao, caso, "arquivar", "ARQUIVADO", papel="analista", ator_id=ator.id,
+                 detalhe={"documento_externo": documento_externo.strip()[:120], "recusas": total_recusas(sessao, caso.id)})
+    _mensagem(sessao, sb, sessao.get(Pessoa, caso.comunicante_id), "Atualização do seu comunicado",
+              f"O protocolo {caso.protocolo} foi encerrado sem nenhuma transferência. A sucessão segue pelo "
+              "processo jurídico tradicional. Mensagem FICTÍCIA.")
+    return caso
 
 
 def confirmar_evento(sessao: Session, sb: str, ator: Pessoa, caso_id: int) -> Caso:
@@ -379,6 +477,9 @@ def confirmar_evento(sessao: Session, sb: str, ator: Pessoa, caso_id: int) -> Ca
                                                   Confirmacao.guardiao_id == ator.id)).first()
     if ja:
         raise RegraViolada("Você já confirmou. Cada guardião conta uma única vez.", regra="confirmacao_unica")
+    if _recusou(sessao, caso.id, ator.id):
+        raise RegraViolada("Você já registrou que discorda deste evento. Cada guardião se manifesta uma única vez.",
+                           regra="guardiao_ja_se_manifestou")
     sessao.add(Confirmacao(caso_id=caso.id, guardiao_id=ator.id, instante=agora(sessao, sb)))
     sessao.flush()
     total = sessao.scalar(select(func.count()).select_from(Confirmacao).where(Confirmacao.caso_id == caso.id))
@@ -519,6 +620,7 @@ def _fatos(sessao: Session, q: Quinhao) -> motor_parecer.Fatos:
         confirmacoes=total_conf,
         confirmacoes_necessarias=caso.confirmacoes_necessarias,
         docs_evento_ok=not _docs_evento_faltando(sessao, caso, regra_caso),
+        recusas_guardioes=total_recusas(sessao, caso.id),
     )
 
 
@@ -550,6 +652,7 @@ def _partes_do_caso(sessao: Session, caso: Caso) -> set[int]:
 def _envolvidos_operacionais(sessao: Session, caso: Caso) -> set[int]:
     ids = {caso.comunicante_id}
     ids |= set(sessao.scalars(select(Confirmacao.guardiao_id).where(Confirmacao.caso_id == caso.id)))
+    ids |= set(sessao.scalars(select(Recusa.guardiao_id).where(Recusa.caso_id == caso.id)))
     return ids
 
 
@@ -565,6 +668,9 @@ def revisar(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, decisao: st
         raise RegraViolada("Toda decisão de revisão exige justificativa registrada.")
     regra = regra_do_quinhao(sessao, q)
     if decisao == "dispensar":
+        if total_recusas(sessao, caso.id):
+            raise RegraViolada("Um guardião discordou do evento: a revisão não pode ser dispensada.",
+                               regra="recusa_guardiao")
         if regra.revisao.valor == "obrigatoria":
             raise RegraViolada(
                 f"Revisão obrigatória por {', '.join(regra.revisao.fontes)}: não pode ser dispensada.",

@@ -36,6 +36,7 @@ class Fatos:
     confirmacoes: int
     confirmacoes_necessarias: int
     docs_evento_ok: bool
+    recusas_guardioes: int = 0     # guardiões que discordaram do evento (tornam a revisão obrigatória)
 
 
 @dataclass
@@ -128,11 +129,17 @@ def avaliar(regra: RegraQuinhao, fatos: Fatos) -> Resultado:
                           "Opções: portabilidade para custodiante habilitado ou resgate.",
                           [_fonte(regra.recebimento_direto.fontes, "recebimento_direto")]))
 
-    # 6. revisão humana
+    # 6. revisão humana (obrigatória pela regra OU porque um guardião discordou do evento)
+    obrigatoria = regra.revisao.valor == "obrigatoria" or fatos.recusas_guardioes > 0
     revisao_ok = fatos.revisao_status == "concluida" or (
-        fatos.revisao_status == "dispensada" and regra.revisao.valor == "recomendada"
+        fatos.revisao_status == "dispensada" and not obrigatoria
     )
-    if regra.revisao.valor == "obrigatoria":
+    if fatos.recusas_guardioes > 0:
+        itens.append(Item("revisao_humana", "cumprido" if revisao_ok else "faltando",
+                          f"{fatos.recusas_guardioes} guardião(ões) discordou(aram) do evento: a revisão de um "
+                          "analista passa a ser obrigatória e não pode ser dispensada.",
+                          ["recusa_guardiao"] + [_fonte(regra.revisao.fontes, "revisao_humana")]))
+    elif regra.revisao.valor == "obrigatoria":
         itens.append(Item("revisao_humana", "cumprido" if revisao_ok else "faltando",
                           "Revisão de um analista é obrigatória e não pode ser dispensada.",
                           [_fonte(regra.revisao.fontes, "revisao_humana")]))
@@ -155,10 +162,12 @@ def avaliar(regra: RegraQuinhao, fatos: Fatos) -> Resultado:
     else:
         resultado = "APROVA"
 
-    return Resultado(resultado, itens, saidas, regra.versoes, explicar(resultado, itens, regra, saidas))
+    return Resultado(resultado, itens, saidas, regra.versoes,
+                     explicar(resultado, itens, regra, saidas, fatos.recusas_guardioes))
 
 
-def explicar(resultado: str, itens: list[Item], regra: RegraQuinhao, saidas: list[str]) -> str:
+def explicar(resultado: str, itens: list[Item], regra: RegraQuinhao, saidas: list[str],
+             recusas: int = 0) -> str:
     """A fala da Lina: o que falta, por qual regra, e o próximo passo."""
     falta = [i.mensagem for i in itens if i.status == "faltando" and i.codigo != "revisao_humana"]
     if resultado == "NEGA":
@@ -167,8 +176,12 @@ def explicar(resultado: str, itens: list[Item], regra: RegraQuinhao, saidas: lis
     if resultado == "PEDE_DOCUMENTOS":
         return "Quase lá. " + " ".join(falta) + " Envie e o parecer é refeito na hora."
     if resultado == "PENDENTE":
-        tipo = ("obrigatória pela regra de " + ", ".join(regra.revisao.fontes)
-                if regra.revisao.valor == "obrigatoria" else "recomendada")
+        if recusas:
+            tipo = "obrigatória porque um guardião discordou do evento"
+        elif regra.revisao.valor == "obrigatoria":
+            tipo = "obrigatória pela regra de " + ", ".join(regra.revisao.fontes)
+        else:
+            tipo = "recomendada"
         return ("Seus documentos estão completos. Agora um analista precisa revisar o caso "
                 f"(revisão {tipo}). Depois disso abre o prazo de contestação de {regra.prazo_dias.valor} dias.")
     opcoes = "; ".join(NOMES_SAIDA[s] for s in saidas)

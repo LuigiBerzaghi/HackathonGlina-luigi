@@ -65,6 +65,12 @@ def _acao_guiada(demo: Demo, rnd: random.Random):
             if caso.estado == "AGUARDANDO_CONFIRMACOES":
                 g = rnd.choice(GUARDIOES[titular])
                 opcoes.append((g, lambda s_, a, cid=caso.id: c.confirmar_evento(s_, sb, a, cid)))
+                if rnd.random() < 0.2:
+                    g2 = rnd.choice(GUARDIOES[titular])
+                    opcoes.append((g2, lambda s_, a, cid=caso.id: c.recusar_evento(s_, sb, a, cid, "Discordo")))
+            elif caso.estado == "ANALISE_HUMANA":
+                opcoes.append((rnd.choice(["ana", "bruno"]), lambda s_, a, cid=caso.id:
+                               c.arquivar_caso(s_, sb, a, cid, "Impasse analisado", "DOC-EXTERNO-2")))
         for con in abertas:
             opcoes.append(("ana", lambda s_, a, cid=con.id, d=rnd.choice(["procedente", "improcedente"]):
                            c.decidir_contestacao(s_, sb, a, cid, d, "Decisão registrada", "DOC-EXTERNO-1")))
@@ -110,8 +116,8 @@ def _acao_caotica(demo: Demo, rnd: random.Random):
     # pesos: favorecem caminhos "felizes" para chegar fundo nos estados
     escolha = rnd.choices(
         ["comunicar", "doc_evento", "confirmar", "identidade", "doc", "revisar", "contestar", "decidir",
-         "escolher", "relogio", "executar", "prova_de_vida", "instrucao", "inatividade"],
-        weights=[4, 2, 10, 8, 6, 7, 2, 2, 7, 4, 8, 1, 2, 1])[0]
+         "escolher", "relogio", "executar", "prova_de_vida", "instrucao", "inatividade", "recusar", "arquivar"],
+        weights=[4, 2, 10, 8, 6, 7, 2, 2, 7, 4, 8, 1, 2, 1, 3, 1])[0]
 
     if escolha == "comunicar":
         titular, jur = rnd.choice([("antonio", "A"), ("giulia", "B"), ("antonio", "B")])
@@ -126,6 +132,14 @@ def _acao_caotica(demo: Demo, rnd: random.Random):
         quem = rnd.choice(["helena", "rui", "beatriz", "joana", "paolo", "elena", "bianchi", quem])
         cid = rnd.choice(casos)
         return quem, lambda s, a: c.confirmar_evento(s, sb, a, cid)
+    if escolha == "recusar" and casos:
+        quem = rnd.choice(["helena", "rui", "beatriz", "joana", "paolo", "elena", "bianchi", quem])
+        cid, motivo = rnd.choice(casos), rnd.choice(["Ele está vivo", "", "Documento estranho"])
+        return quem, lambda s, a: c.recusar_evento(s, sb, a, cid, motivo)
+    if escolha == "arquivar" and casos:
+        quem = rnd.choice(["ana", "bruno", quem])
+        cid, docx = rnd.choice(casos), rnd.choice(["OFICIO-1", ""])
+        return quem, lambda s, a: c.arquivar_caso(s, sb, a, cid, "Impasse", docx)
     if escolha == "identidade" and quinhoes:
         quem = rnd.choice(["sofia", "pedro", "chiara", "marco", "luca", quem])
         ident = next((d for d in _docs_de(quem) if d["tipo"] == "identidade"),

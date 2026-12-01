@@ -89,6 +89,15 @@ class ContestacaoIn(BaseModel):
     quinhao_id: int | None = None
 
 
+class RecusaIn(BaseModel):
+    motivo: str = Field(min_length=1, max_length=1000)
+
+
+class ArquivamentoIn(BaseModel):
+    justificativa: str
+    documento_externo: str
+
+
 class DecisaoIn(BaseModel):
     decisao: str  # procedente | improcedente
     justificativa: str
@@ -236,6 +245,24 @@ def ver_caso(caso_id: int, request: Request, sb: str = SB, persona: str = PERSON
 def confirmar(caso_id: int, request: Request, sb: str = SB, persona: str = PERSONA):
     return _acao(request, sb, persona, "confirmar_evento", f"caso:{caso_id}",
                  lambda s, a: {"estado": cartorio.confirmar_evento(s, sb, a, caso_id).estado})
+
+
+@r.post("/casos/{caso_id}/recusas", tags=["caso"],
+        summary="Guardião DISCORDA do evento (vai para a trilha e para o analista)")
+def recusar(caso_id: int, corpo: RecusaIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        caso = cartorio.recusar_evento(s, sb, a, caso_id, corpo.motivo)
+        return {"estado": caso.estado, "recusas": cartorio.total_recusas(s, caso.id),
+                "confirmacoes_necessarias": caso.confirmacoes_necessarias}
+    return _acao(request, sb, persona, "recusar_evento", f"caso:{caso_id}", fn)
+
+
+@r.post("/casos/{caso_id}/arquivamento", tags=["analista"],
+        summary="Analista arquiva caso em impasse, citando documento externo (nada é executado)")
+def arquivar(caso_id: int, corpo: ArquivamentoIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "arquivar_caso", f"caso:{caso_id}",
+                 lambda s, a: {"estado": cartorio.arquivar_caso(s, sb, a, caso_id, corpo.justificativa,
+                                                                 corpo.documento_externo).estado})
 
 
 @r.post("/casos/{caso_id}/contestacoes", tags=["caso"])

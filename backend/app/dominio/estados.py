@@ -24,6 +24,10 @@ CASO = {
     ("EM_PARTILHA", "suspender"): {"SUSPENSO"},
     ("SUSPENSO", "retomar"): {"EM_PARTILHA"},
     ("EM_PARTILHA", "encerrar"): {"ENCERRADO"},
+    # guardiões recusaram a ponto de ser impossível chegar a k confirmações
+    ("AGUARDANDO_CONFIRMACOES", "impasse"): {"ANALISE_HUMANA"},
+    ("ANALISE_HUMANA", "arquivar"): {"ARQUIVADO"},   # sucessão segue fora do sistema
+    ("ANALISE_HUMANA", "revogar"): {"REVOGADO"},
     # prova de vida do titular: de qualquer estado não final
     ("COMUNICADO", "revogar"): {"REVOGADO"},
     ("AGUARDANDO_CONFIRMACOES", "revogar"): {"REVOGADO"},
@@ -31,8 +35,9 @@ CASO = {
     ("EM_PARTILHA", "revogar"): {"REVOGADO"},
     ("SUSPENSO", "revogar"): {"REVOGADO"},
 }
-CASO_FINAIS = {"ENCERRADO", "REVOGADO"}
-CASO_ATIVOS = {"COMUNICADO", "AGUARDANDO_CONFIRMACOES", "EVENTO_CONFIRMADO", "EM_PARTILHA", "SUSPENSO"}
+CASO_FINAIS = {"ENCERRADO", "REVOGADO", "ARQUIVADO"}
+CASO_ATIVOS = {"COMUNICADO", "AGUARDANDO_CONFIRMACOES", "EVENTO_CONFIRMADO", "EM_PARTILHA", "SUSPENSO",
+               "ANALISE_HUMANA"}
 
 # ---------------------------------------------------------------- Quinhão
 _RESULTADOS_PARECER = {"PEDE_DOCUMENTOS", "NEGADO", "EM_REVISAO", "PRAZO_CONTESTACAO"}

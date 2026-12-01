@@ -139,6 +139,18 @@ class Confirmacao(Base):
     instante: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class Recusa(Base):
+    """Guardião que DISCORDA do evento. Cada guardião se manifesta uma vez: confirma OU recusa."""
+
+    __tablename__ = "recusa"
+    __table_args__ = (UniqueConstraint("caso_id", "guardiao_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    caso_id: Mapped[int] = mapped_column(ForeignKey("caso.id"), index=True)
+    guardiao_id: Mapped[int] = mapped_column(ForeignKey("pessoa.id"))
+    motivo: Mapped[str] = mapped_column(Text)  # fica só aqui (visto pelo analista), nunca na trilha
+    instante: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Quinhao(Base):
     """A parte de um beneficiário dentro de um caso."""
 

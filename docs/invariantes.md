@@ -8,8 +8,8 @@ Cada invariante é conferida por um verificador independente (`backend/app/servi
 | 2 | No máximo uma execução por quinhão | `test_24`, `test_24b` |
 | 3 | Instrução vigente soma 100%, sem beneficiário repetido, uma por titular | `test_01`, `test_02`, `test_04` |
 | 4 | O caso usa a instrução vigente no momento do evento | `test_06` |
-| 5 | Uma confirmação por guardião; só guardiões da versão congelada; nunca quem comunicou | `test_07`, `test_09`, `test_10`, `test_11` |
-| 6 | Caso revogado nunca executa; revogação × execução tem um único vencedor | `test_25`, `test_revogacao_pelo_titular_antes_da_execucao` |
+| 5 | Cada guardião se manifesta uma vez (confirma **ou** discorda); só guardiões da versão congelada; nunca quem comunicou | `test_07`, `test_09`, `test_10`, `test_11`, `test_cada_guardiao_se_manifesta_uma_vez`, `test_concorrente_mesmo_guardiao_confirma_e_recusa_so_uma_vale` |
+| 6 | Caso revogado ou arquivado nunca executa; revogação × execução tem um único vencedor | `test_25`, `test_revogacao_pelo_titular_antes_da_execucao`, `test_analista_arquiva_o_impasse_citando_documento_externo` |
 | 7 | Menor nunca recebe em carteira própria nem resgata | `test_21` |
 | 8 | Toda mudança de estado está na trilha e a cadeia de hash fecha | `test_26`, `test_toda_transicao_gera_evento_com_estados_e_versao` |
 

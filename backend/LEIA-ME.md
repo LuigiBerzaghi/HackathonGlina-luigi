@@ -53,8 +53,8 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 | Comunicar falecimento | `POST /api/eventos`, `POST /api/casos/{id}/documentos` |
 | Caixa de entrada | `GET /api/caixa-de-entrada` |
 | Portal do beneficiário | `POST /api/acesso`, `GET /api/quinhoes/{id}`, `POST .../identidade`, `POST .../documentos`, `GET .../simulacao`, `POST .../escolha` |
-| Guardião | `GET /api/casos/{id}`, `POST /api/casos/{id}/confirmacoes` |
-| Analista | `GET /api/analista/fila`, `POST /api/quinhoes/{id}/revisao`, `POST /api/contestacoes/{id}/decisao` |
+| Guardião | `GET /api/casos/{id}`, `POST /api/casos/{id}/confirmacoes`, `POST /api/casos/{id}/recusas` |
+| Analista | `GET /api/analista/fila`, `POST /api/quinhoes/{id}/revisao`, `POST /api/contestacoes/{id}/decisao`, `POST /api/casos/{id}/arquivamento` |
 | Executor | `GET /api/executor/fila` (com a lista de condições), `POST /api/quinhoes/{id}/executar` + `Idempotency-Key` |
 | Trilha | `GET /api/auditoria`, `GET /api/auditoria/verificar`, `GET /api/auditoria/invariantes`, `POST /api/demo/simular-adulteracao` |
 | Regras | `GET /api/regras`, `GET /api/regras/exemplo-C`, `POST /api/regras` (analista), `POST /api/motor/simular` |
@@ -63,6 +63,8 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 ### Detalhes do contrato
 
 - **Instrução por beneficiário:** cada item de `indicacoes` em `POST /api/titular/instrucoes` aceita `observacao` (até 500 caracteres). Ela aparece no histórico do titular (`GET /api/titular/sucessao`) e, para o beneficiário ou o representante, em `GET /api/quinhoes/{id}` → `instrucao_do_titular`, **só depois da identidade verificada**. O texto nunca entra na trilha; só o hash da instrução o cobre.
+
+- **Guardião discorda do evento:** `POST /api/casos/{id}/recusas {motivo}`. Cada guardião se manifesta uma vez (confirma **ou** discorda). A recusa vai para a trilha (sem o motivo, que só o analista vê na fila), avisa os analistas e torna a revisão humana **obrigatória** em todos os quinhões, mesmo em A. Se as recusas tornarem impossível chegar a k confirmações, o caso vai para `ANALISE_HUMANA`: nada é executado, e o analista arquiva com `POST /api/casos/{id}/arquivamento {justificativa, documento_externo}` (caso `ARQUIVADO`) ou o titular prova que está vivo (caso `REVOGADO`). `GET /api/analista/fila` traz `recusas` e `impasses`; `GET /api/casos/{id}` traz `recusas` e `minha_manifestacao`.
 
 ### Erros: um formato só
 

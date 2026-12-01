@@ -21,6 +21,7 @@ from app.models import (
     Parecer,
     Pessoa,
     Quinhao,
+    Recusa,
 )
 from app.servicos import auditoria
 from app.servicos.relogio import idade, utc
@@ -30,8 +31,9 @@ DESCRICAO = {
     2: "No máximo uma execução por quinhão.",
     3: "Toda instrução vigente soma 100% e não repete beneficiário; uma vigente por titular.",
     4: "O caso usa a instrução vigente no momento do evento; mudanças posteriores nunca entram.",
-    5: "Confirmações: uma por guardião, só guardiões da instrução congelada, nunca quem comunicou.",
-    6: "Caso revogado nunca executa.",
+    5: "Confirmações e recusas: cada guardião se manifesta uma vez (confirma OU discorda), só guardiões da "
+       "instrução congelada, nunca quem comunicou.",
+    6: "Caso revogado ou arquivado nunca executa.",
     7: "Menor nunca recebe em carteira própria nem resgata.",
     8: "Toda mudança de estado está na trilha e a cadeia de hash fecha.",
 }
@@ -74,8 +76,8 @@ def checar(s: Session, sb: str) -> list[str]:
         if escolha is None:
             v.append(f"I1: execução {ex.id} sem escolha registrada do beneficiário")
         # I6
-        if caso.estado == "REVOGADO":
-            v.append(f"I6: caso revogado {caso.id} tem execução {ex.id}")
+        if caso.estado in {"REVOGADO", "ARQUIVADO"}:
+            v.append(f"I6: caso {caso.estado.lower()} {caso.id} tem execução {ex.id}")
         # I7
         benef = s.get(Pessoa, q.beneficiario_id)
         i = idade(benef.data_nascimento, t.date())
@@ -103,7 +105,7 @@ def checar(s: Session, sb: str) -> list[str]:
                        if i.publicada_em and utc(inst.publicada_em) < utc(i.publicada_em) <= utc(caso.comunicado_em)]
         if posteriores:
             v.append(f"I4: caso {caso.id} não usa a instrução mais recente no momento do evento")
-        if caso.estado not in {"ENCERRADO", "REVOGADO"}:
+        if caso.estado not in {"ENCERRADO", "REVOGADO", "ARQUIVADO"}:
             depois = [i for i in s.scalars(select(Instrucao).where(Instrucao.titular_id == caso.titular_id))
                       if i.publicada_em and utc(i.publicada_em) > utc(caso.comunicado_em)]
             if depois:
@@ -115,7 +117,12 @@ def checar(s: Session, sb: str) -> list[str]:
             v.append(f"I5: caso {caso.id} com confirmação repetida")
         if any(g not in guardioes or g == caso.comunicante_id for g in ids):
             v.append(f"I5: caso {caso.id} com confirmação de quem não podia")
-        if caso.estado == "REVOGADO":
+        recusas = [r.guardiao_id for r in s.scalars(select(Recusa).where(Recusa.caso_id == caso.id))]
+        if len(recusas) != len(set(recusas)) or set(recusas) & set(ids):
+            v.append(f"I5: caso {caso.id} com guardião que se manifestou mais de uma vez")
+        if any(g not in guardioes or g == caso.comunicante_id for g in recusas):
+            v.append(f"I5: caso {caso.id} com recusa de quem não podia")
+        if caso.estado in {"REVOGADO", "ARQUIVADO"}:
             for q in s.scalars(select(Quinhao).where(Quinhao.caso_id == caso.id)):
                 if q.estado == "EXECUTADO":
                     v.append(f"I6: quinhão {q.id} executado em caso revogado")
