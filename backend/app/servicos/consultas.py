@@ -46,7 +46,7 @@ def _instrucao_dict(sessao: Session, inst: Instrucao) -> dict:
         "publicada_em": _iso(inst.publicada_em), "hash": inst.hash,
         "indicacoes": [{"beneficiario": nome(i.beneficiario_id), "percentual": i.percentual_pb / 100,
                         "representante": nome(i.representante_id) if i.representante_id else None,
-                        "observacao": i.observacao}
+                        "observacao": i.observacao, "canais": list(i.canais or cartorio.CANAIS_PADRAO)}
                        for i in inst.indicacoes],
         "guardioes": [nome(g.pessoa_id) for g in inst.guardioes],
     }

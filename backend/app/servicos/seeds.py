@@ -87,7 +87,8 @@ def criar_sandbox(sessao: Session, sandbox_id: str | None = None) -> str:
     publicar_instrucao(sessao, sb, p["antonio"],
                        [{"beneficiario": "sofia", "percentual": 60,
                          "observacao": "Filha, guardei isto para o seu projeto da escola de música. "
-                                       "O Carlos sabe de tudo e pode te ajudar. Com amor, pai. (FICTÍCIO)"},
+                                       "O Carlos sabe de tudo e pode te ajudar. Com amor, pai. (FICTÍCIO)",
+                         "canais": ["whatsapp", "email"]},
                         {"beneficiario": "pedro", "percentual": 40,
                          "observacao": "Pedro, cuide da parte burocrática com calma e apoie a sua irmã. (FICTÍCIO)"}],
                        ["helena", "rui", "beatriz"], "Novos percentuais; Joana substituída por Beatriz",
@@ -98,7 +99,8 @@ def criar_sandbox(sessao: Session, sandbox_id: str | None = None) -> str:
                        ["paolo", "elena", "bianchi"], "Primeira indicação", instante=quando(_menos_meses(hoje, 18)))
     publicar_instrucao(sessao, sb, p["giulia"],
                        [{"beneficiario": "luca", "percentual": 70, "representante": "marco",
-                         "observacao": "Para os estudos do Luca. Marco, administre até ele fazer 18 anos. (FICTÍCIO)"},
+                         "observacao": "Para os estudos do Luca. Marco, administre até ele fazer 18 anos. (FICTÍCIO)",
+                         "canais": ["email", "sms", "whatsapp"]},
                         {"beneficiario": "chiara", "percentual": 30}],
                        ["paolo", "elena", "bianchi"], "Inclui o filho Luca", instante=quando(_menos_meses(hoje, 8)))
 

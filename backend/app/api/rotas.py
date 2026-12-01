@@ -5,7 +5,7 @@ A permissão é conferida NO SERVIDOR, em cada ação, a partir da persona.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Request
 from pydantic import BaseModel, Field
@@ -51,6 +51,9 @@ class IndicacaoIn(BaseModel):
         None, max_length=500,
         description="Instrução do titular para ESTE beneficiário. Só ele (ou o representante) vê, "
                     "e só depois de verificar a identidade. Nunca entra na trilha de auditoria.")
+    canais: list[Literal["email", "sms", "whatsapp"]] = Field(
+        default=["email", "sms"], min_length=1,
+        description="Por onde avisar este beneficiário (ou o representante) quando houver um evento.")
 
 
 class InstrucaoIn(BaseModel):

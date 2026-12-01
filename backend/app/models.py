@@ -87,6 +87,8 @@ class Indicacao(Base):
     # para beneficiário menor: quem o titular indicou como representante
     representante_id: Mapped[int | None] = mapped_column(ForeignKey("pessoa.id"), nullable=True)
     observacao: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # canais que o titular cadastrou para avisar este beneficiário: email | sms | whatsapp
+    canais: Mapped[list | None] = mapped_column(JSON, nullable=True)
     instrucao: Mapped[Instrucao] = relationship(back_populates="indicacoes")
 
 

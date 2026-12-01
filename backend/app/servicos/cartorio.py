@@ -78,6 +78,10 @@ def caso_ativo(sessao: Session, titular_id: int) -> Caso | None:
     ).first()
 
 
+CANAIS_AVISO = {"email", "sms", "whatsapp"}
+CANAIS_PADRAO = ("email", "sms")
+
+
 def _mensagem(sessao: Session, sb: str, destinatario: Pessoa, assunto: str, corpo: str, canais=("email", "sms")):
     for canal in canais:
         sessao.add(Mensagem(sandbox_id=sb, destinatario_id=destinatario.id, canal=canal,
@@ -158,20 +162,24 @@ def publicar_instrucao(
             raise RegraViolada("O representante precisa ser outra pessoa, maior de idade.")
         reps.append(rep)
 
-    obs = []
+    obs, canais = [], []
     for i in indicacoes:
         texto = (i.get("observacao") or "").strip()
         if len(texto) > 500:
             raise RegraViolada("A instrução para cada beneficiário tem no máximo 500 caracteres.")
         obs.append(texto or None)
+        cs = list(dict.fromkeys(i.get("canais") or CANAIS_PADRAO))
+        if not set(cs) <= CANAIS_AVISO:
+            raise RegraViolada(f"Canais de aviso permitidos: {', '.join(sorted(CANAIS_AVISO))}.")
+        canais.append(cs)
 
     quando = instante or agora(sessao, sb)
     ultima = sessao.scalar(select(func.max(Instrucao.versao)).where(Instrucao.titular_id == ator.id)) or 0
     nova = Instrucao(sandbox_id=sb, titular_id=ator.id, versao=ultima + 1, estado="RASCUNHO",
                      observacao=observacao, criada_em=quando)
-    for b, pb, rep, ob in zip(benefs, pbs, reps, obs):
+    for b, pb, rep, ob, cs in zip(benefs, pbs, reps, obs, canais):
         nova.indicacoes.append(Indicacao(beneficiario_id=b.id, percentual_pb=pb,
-                                         representante_id=rep.id if rep else None, observacao=ob))
+                                         representante_id=rep.id if rep else None, observacao=ob, canais=cs))
     for g in guards:
         nova.guardioes.append(Guardiao(pessoa_id=g.id))
     sessao.add(nova)
@@ -512,13 +520,15 @@ def _abrir_partilha(sessao: Session, caso: Caso, regra: motor_regras.RegraCaso) 
                             detalhe={"percentual_pb": q.percentual_pb, "cotas": q.cotas})
         benef = sessao.get(Pessoa, ind.beneficiario_id)
         destinatario = sessao.get(Pessoa, ind.representante_id) if ind.representante_id else benef
+        canais = tuple(ind.canais or CANAIS_PADRAO)   # o canal sai do cadastro do titular
         _mensagem(sessao, caso.sandbox_id, destinatario, "Um assunto importante sobre sua família",
                   f"Olá, {_primeiro_nome(destinatario)}. Aqui é a Lina, da estrutura Lina Global. Temos um assunto "
                   "importante envolvendo uma pessoa da sua família. Por segurança, não damos detalhes por aqui. "
-                  f"Acesse o portal com o código {q.codigo_acesso} ou fale com o assessor Carlos. Mensagem FICTÍCIA.")
+                  f"Acesse o portal com o código {q.codigo_acesso} ou fale com o assessor Carlos. Mensagem FICTÍCIA.",
+                  canais=canais)
         q.notificado_em = agora(sessao, caso.sandbox_id)
         transicionar(sessao, q, "notificar", "NOTIFICADO", papel="sistema",
-                     detalhe={"canais": ["email", "sms"], "via_representante": bool(ind.representante_id)})
+                     detalhe={"canais": list(canais), "via_representante": bool(ind.representante_id)})
 
 
 # ====================================================================== quinhão
@@ -876,7 +886,11 @@ RESULTADOS_CONTATO = {"localizado", "sem_resposta", "dados_desatualizados"}
 
 
 def canais_do_quinhao(sessao: Session, q: Quinhao) -> tuple[str, ...]:
-    return ("email", "sms")
+    """Os canais que o titular cadastrou para este beneficiário, na instrução congelada do caso."""
+    caso = sessao.get(Caso, q.caso_id)
+    ind = sessao.scalars(select(Indicacao).where(Indicacao.instrucao_id == caso.instrucao_id,
+                                                 Indicacao.beneficiario_id == q.beneficiario_id)).first()
+    return tuple(ind.canais or CANAIS_PADRAO) if ind else CANAIS_PADRAO
 
 
 def _busca_aberta(sessao: Session, q: Quinhao) -> BuscaAtiva | None:
