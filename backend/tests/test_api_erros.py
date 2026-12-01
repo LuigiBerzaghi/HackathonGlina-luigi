@@ -69,3 +69,23 @@ def test_erro_500_amigavel_sem_stack_trace_e_com_log(tmp_path, caplog):
     assert "segredo" not in r.text and "Traceback" not in r.text and "RuntimeError" not in r.text
     registro = next(x for x in caplog.records if corpo["referencia"] in x.getMessage())
     assert registro.exc_info and "segredo interno" in str(registro.exc_info[1])
+
+
+def test_simular_adulteracao_so_com_demo_mode(tmp_path, monkeypatch):
+    api = TestClient(criar_app(f"sqlite:///{tmp_path / 'demo.db'}"))
+    sb = api.post("/api/demo/sandbox").json()["sandbox"]
+    h = {"X-Sandbox": sb}
+    monkeypatch.setenv("DEMO_MODE", "0")
+    r = api.post("/api/demo/simular-adulteracao", headers=h)
+    assert r.status_code == 403 and r.json()["regra"] == "demo_mode"
+    assert api.get("/api/auditoria/verificar", headers=h).json()["integra"] is True
+    monkeypatch.delenv("DEMO_MODE")                     # padrão: 1
+    assert api.post("/api/demo/simular-adulteracao", headers=h).status_code == 200
+    assert api.get("/api/auditoria/verificar", headers=h).json()["integra"] is False
+    trilha = api.get("/api/auditoria", headers=h | {"X-Persona": "auditoria"}).json()
+    assert trilha[0]["acao"] == "simular_adulteracao_demo"
+
+
+def test_openapi_avisa_que_e_rota_de_demonstracao(api):
+    op = api.get("/openapi.json").json()["paths"]["/api/demo/simular-adulteracao"]["post"]
+    assert "DEMONSTRAÇÃO" in op["summary"] and "DEMO_MODE=1" in op["description"]

@@ -79,6 +79,7 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 | `SANDBOX_LIMITE_POR_HORA` | `20` | Máximo de `POST /api/demo/sandbox` por IP por hora (429 `limite_excedido` acima disso) |
 | `SANDBOX_TTL_HORAS` | `24` | Sandboxes mais velhos que isso são apagados no startup e em `POST /api/sistema/limpar-sandboxes` |
 | `SANDBOX_SAL` | aleatório por processo | Sal do hash do IP. O IP em si nunca é guardado |
+| `DEMO_MODE` | `1` | Com `1`, `POST /api/demo/simular-adulteracao` funciona (e fica marcado na trilha como simulação). Com qualquer outro valor, responde 403 |
 
 O IP vem do último item de `X-Forwarded-For` (o que o proxy do Render viu). A trilha continua só-inserção: o gatilho só deixa apagar linhas de um sandbox inteiro marcado para retenção (`limpeza_autorizada`), e a marca é removida logo depois.
 

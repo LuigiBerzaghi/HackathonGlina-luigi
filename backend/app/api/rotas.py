@@ -5,6 +5,7 @@ A permissão é conferida NO SERVIDOR, em cada ação, a partir da persona.
 """
 from __future__ import annotations
 
+import os
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Request
@@ -198,10 +199,25 @@ def voltar_relogio(request: Request, sb: str = SB):
     return _acao(request, sb, None, "voltar_relogio", "sandbox", fn)
 
 
+def demo_ativa() -> bool:
+    """DEMO_MODE=1 (padrão na demo pública) liga as rotas que só existem para demonstração."""
+    return os.getenv("DEMO_MODE", "1") == "1"
+
+
 @r.post("/demo/simular-adulteracao", tags=["demo"],
-        summary="SIMULA um invasor com acesso direto ao banco alterando a trilha (só demo)")
+        summary="⚠️ ROTA DE DEMONSTRAÇÃO: simula um invasor alterando a trilha direto no banco",
+        description="**Rota de demonstração.** Só funciona com a variável `DEMO_MODE=1` (o padrão na demo "
+                    "pública); com qualquer outro valor responde 403. Simula alguém com acesso direto ao banco "
+                    "alterando uma linha antiga da trilha, para mostrar que `GET /auditoria/verificar` detecta. "
+                    "Afeta só o sandbox do cabeçalho `X-Sandbox`. Nunca habilite fora da demo.")
 def simular_adulteracao(request: Request, sb: str = SB):
+    if not demo_ativa():
+        raise PermissaoNegada("Rota de demonstração desativada neste servidor (DEMO_MODE diferente de 1).",
+                              regra="demo_mode")
     with transacao(_f(request)) as s:
+        # registra ANTES que a adulteração é uma simulação da demo (a cadeia vai quebrar numa linha antiga)
+        auditoria.registrar(s, sb, objeto=f"sandbox:{sb[:8]}", acao="simular_adulteracao_demo", papel="sistema",
+                            detalhe={"aviso": "adulteracao simulada para demonstracao"})
         s.execute(text("DROP TRIGGER IF EXISTS auditoria_sem_update"))
         s.execute(text("UPDATE auditoria SET papel = 'adulterado' WHERE seq = (SELECT MIN(seq) FROM auditoria "
                        "WHERE sandbox_id = :sb AND acao = 'publicar')"), {"sb": sb})
