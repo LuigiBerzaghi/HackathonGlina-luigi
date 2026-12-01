@@ -81,6 +81,14 @@ def instalar(app: FastAPI) -> None:
             "mensagem": mensagens.get(erro.status_code, str(erro.detail)),
         })
 
+    @app.exception_handler(OverflowError)
+    async def _numero_grande(_req: Request, _erro: OverflowError):
+        # id ou número maior que o inteiro do banco (ex.: /casos/99999999999999999999): entrada inválida, não falha do servidor
+        return JSONResponse(status_code=422, content={
+            "erro": "dados_invalidos",
+            "mensagem": "Número fora do intervalo permitido.",
+        })
+
     @app.exception_handler(Exception)
     async def _inesperado(req: Request, erro: Exception):
         referencia = uuid.uuid4().hex[:8]

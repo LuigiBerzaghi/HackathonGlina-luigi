@@ -129,8 +129,8 @@ class RegraIn(BaseModel):
 class SimularIn(BaseModel):
     jurisdicao_obito: str
     residencia: str
-    idade: int | None = None
-    valor_usd: float = 10000
+    idade: int | None = Field(None, ge=0, le=150)
+    valor_usd: float = Field(10000, ge=0)
 
 
 class SouBeneficiarioIn(BaseModel):
