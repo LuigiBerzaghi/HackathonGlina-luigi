@@ -1,0 +1,7 @@
+# Todas com licença permissiva (nada copyleft) — ver ../docs/licencas.md
+fastapi>=0.115          # MIT
+uvicorn>=0.30           # BSD-3-Clause
+sqlalchemy>=2.0         # MIT
+pydantic>=2.7           # MIT
+pyyaml>=6.0             # MIT
+cryptography>=42        # Apache-2.0 OU BSD-3-Clause

@@ -1,0 +1,69 @@
+# Backend — guia rápido (frente P1)
+
+O backend é feito em Python, com FastAPI e SQLite. Tudo o que o enunciado pede do lado do servidor já funciona e está testado: são **101 testes, que rodam em cerca de 1 minuto**.
+
+## Rodar
+
+```bash
+cd backend
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+pytest                                                   # todos os testes
+uvicorn app.main:app --reload                            # http://localhost:8000/docs
+```
+
+## Mapa do código (ler nesta ordem)
+
+| Arquivo | O que tem | Por que importa no pitch |
+|---|---|---|
+| `app/dominio/estados.py` | As 3 máquinas de estados **como dados** | "Se a transição não está na tabela, ela não existe." |
+| `app/servicos/transicoes.py` | `transicionar()`: a ÚNICA porta de mudança de estado | Muda o estado e grava a auditoria na mesma transação |
+| `app/servicos/auditoria.py` | Trilha encadeada por SHA-256 | Adulterou → `verificar()` acusa |
+| `regras/A.yaml`, `regras/B.yaml`, `regras/exemplos/C.yaml` | As regras fictícias | País novo = arquivo novo |
+| `app/motor/regras.py` | Esquema, vigência e combinação "a mais exigente" | Regras de conexão no topo do arquivo |
+| `app/motor/parecer.py` | Função **pura**: regra + fatos → APROVA, NEGA, PEDE_DOCUMENTOS ou PENDENTE, com a fala da Lina | Explicável e fácil de testar |
+| `app/motor/penalidade.py` | Penalidade e simulação das saídas | `8% × meses restantes / 24` |
+| `app/servicos/cartorio.py` | Todas as ações: permissão → condição → transição | O coração do sistema |
+| `app/servicos/invariantes.py` | Verificador **independente** das 8 invariantes | "Provamos que nada sai fora das regras" |
+| `app/servicos/documentos.py` | Documentos fictícios assinados (Ed25519) | Autenticidade ≠ validade ≠ autorização |
+| `app/servicos/seeds.py` | As duas famílias e a "gaveta" de documentos de cada persona | Os dados da demo |
+| `app/api/rotas.py` | Rotas REST | O contrato com o front |
+| `app/db.py` | SQLite com `BEGIN IMMEDIATE` e gatilhos na trilha | Como a concorrência é resolvida |
+
+## Decisões que valem pontos (para defender na banca)
+
+- **Concorrência:** toda escrita abre a transação já com o lock de escrita (`BEGIN IMMEDIATE`). Por isso duas execuções nunca leem o mesmo estado antigo. Além disso:
+  - índice único em `execucao.quinhao_id`;
+  - chave de idempotência por pedido;
+  - trava otimista (`lock_versao`).
+- **Defesa em profundidade:** antes de executar, `condicoes_execucao()` refaz as 8 checagens, mesmo que o estado já seja PRONTO.
+- **Recusas também vão para a trilha** (`recusado:<acao>`), sem dado pessoal: dizem quem tentou, o quê e qual regra barrou.
+- **O sistema não decide disputa:** para decidir uma contestação, o analista precisa citar um documento externo (fictício).
+- **Inatividade nunca transfere nada:** ela só abre um alerta de prova de vida. E a prova de vida revoga qualquer caso em andamento.
+- **Privacidade:** a página pública "sou beneficiário" responde sempre a mesma coisa. Já o portal só mostra valores depois que a identidade é verificada.
+
+## Contrato com o front (P2)
+
+Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-Persona` (chave da pessoa: `sofia`, `ana`, `eduardo`…). A documentação interativa fica em `/docs`.
+
+| Tela | Rotas |
+|---|---|
+| Início da demo | `POST /api/demo/sandbox`, `GET /api/demo/personas`, `POST /api/demo/relogio/avancar` |
+| Minha sucessão (titular) | `GET /api/titular/sucessao`, `POST /api/titular/instrucoes`, `POST /api/titular/prova-de-vida` |
+| Comunicar falecimento | `POST /api/eventos`, `POST /api/casos/{id}/documentos` |
+| Caixa de entrada | `GET /api/caixa-de-entrada` |
+| Portal do beneficiário | `POST /api/acesso`, `GET /api/quinhoes/{id}`, `POST .../identidade`, `POST .../documentos`, `GET .../simulacao`, `POST .../escolha` |
+| Guardião | `GET /api/casos/{id}`, `POST /api/casos/{id}/confirmacoes` |
+| Analista | `GET /api/analista/fila`, `POST /api/quinhoes/{id}/revisao`, `POST /api/contestacoes/{id}/decisao` |
+| Executor | `GET /api/executor/fila` (com a lista de condições), `POST /api/quinhoes/{id}/executar` + `Idempotency-Key` |
+| Trilha | `GET /api/auditoria`, `GET /api/auditoria/verificar`, `GET /api/auditoria/invariantes`, `POST /api/demo/simular-adulteracao` |
+| Regras | `GET /api/regras`, `GET /api/regras/exemplo-C`, `POST /api/regras` (analista), `POST /api/motor/simular` |
+| Diagrama | `GET /api/maquinas` (as máquinas em JSON) |
+
+`GET /api/demo/documentos` devolve a "gaveta" de documentos fictícios da persona: o front só precisa listar e enviar o JSON. O placar do reconhecimento facial é **simulado**: o front envia `placar_facial_simulado`, por exemplo com um controle deslizante.
+
+## Próximos passos sugeridos
+
+1. Subir no Render (comando de start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, com o diretório raiz em `backend`).
+2. Combinar com o P2 o formato das telas usando o `/docs`.
+3. Se sobrar tempo: ancorar `GET /api/auditoria/verificar → ultimo_hash` na Sepolia.

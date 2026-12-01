@@ -1,0 +1,818 @@
+"""Ações do cartório digital. Cada função = uma ação de um ator.
+
+Padrão de toda ação:
+  1. conferir PERMISSÃO (quem é o ator e que papel ele tem aqui)
+  2. conferir CONDIÇÕES de negócio (regras, prazos, segregação de funções)
+  3. mudar estado SÓ via transicionar(), que grava a auditoria junto
+Tudo roda numa transação serializada: ou acontece inteiro, ou nada acontece.
+"""
+from __future__ import annotations
+
+import secrets
+from datetime import datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.dominio import estados
+from app.dominio.erros import JaExecutado, NaoEncontrado, PermissaoNegada, RegraViolada, TransicaoInvalida
+from app.models import (
+    AlertaProvaDeVida,
+    Caso,
+    Confirmacao,
+    Contestacao,
+    Evidencia,
+    Execucao,
+    Guardiao,
+    Indicacao,
+    Instrucao,
+    Mensagem,
+    Parecer,
+    Pessoa,
+    Posicao,
+    Quinhao,
+)
+from app.motor import parecer as motor_parecer
+from app.motor import penalidade
+from app.motor import regras as motor_regras
+from app.servicos import auditoria, documentos
+from app.servicos import relogio  # noqa: F401  (usado pelos testes de invariantes)
+from app.servicos.relogio import agora, hoje, idade, utc
+from app.servicos.transicoes import transicionar
+
+# ====================================================================== apoio
+
+
+def pessoa(sessao: Session, sandbox_id: str, chave: str) -> Pessoa:
+    p = sessao.scalars(select(Pessoa).where(Pessoa.sandbox_id == sandbox_id, Pessoa.chave == chave)).first()
+    if not p:
+        raise NaoEncontrado(f"Pessoa '{chave}' não existe nesta demo.")
+    return p
+
+
+def _obter(sessao: Session, modelo, id_: int, sandbox_id: str):
+    obj = sessao.get(modelo, id_)
+    if obj is None or getattr(obj, "sandbox_id", sandbox_id) != sandbox_id:
+        raise NaoEncontrado(f"{modelo.__name__} {id_} não encontrado.")
+    return obj
+
+
+def _exigir_tipo(ator: Pessoa | None, *tipos: str) -> Pessoa:
+    if ator is None or ator.tipo not in tipos:
+        raise PermissaoNegada(f"Esta ação é exclusiva de: {', '.join(tipos)}.")
+    return ator
+
+
+def instrucao_vigente(sessao: Session, titular_id: int) -> Instrucao | None:
+    return sessao.scalars(
+        select(Instrucao).where(Instrucao.titular_id == titular_id, Instrucao.estado == "VIGENTE")
+    ).first()
+
+
+def caso_ativo(sessao: Session, titular_id: int) -> Caso | None:
+    return sessao.scalars(
+        select(Caso).where(Caso.titular_id == titular_id, Caso.estado.in_(estados.CASO_ATIVOS))
+    ).first()
+
+
+def _mensagem(sessao: Session, sb: str, destinatario: Pessoa, assunto: str, corpo: str, canais=("email", "sms")):
+    for canal in canais:
+        sessao.add(Mensagem(sandbox_id=sb, destinatario_id=destinatario.id, canal=canal,
+                            assunto=assunto, corpo=corpo, instante=agora(sessao, sb)))
+
+
+def _primeiro_nome(p: Pessoa) -> str:
+    return p.nome.split()[0]
+
+
+def _menor(sessao: Session, p: Pessoa) -> bool:
+    i = idade(p.data_nascimento, hoje(sessao, p.sandbox_id))
+    return i is not None and i < 18
+
+
+# ====================================================================== instrução
+
+
+def publicar_instrucao(
+    sessao: Session,
+    sb: str,
+    ator: Pessoa,
+    indicacoes: list[dict],
+    guardioes: list[str],
+    observacao: str | None = None,
+    instante: datetime | None = None,
+) -> Instrucao:
+    """Cria uma nova versão e a publica. A versão anterior vira SUBSTITUIDA.
+
+    indicacoes: [{"beneficiario": "sofia", "percentual": 60, "representante": None}, ...]
+    """
+    posicao = sessao.scalars(select(Posicao).where(Posicao.titular_id == ator.id)).first()
+    if posicao is None:
+        raise PermissaoNegada("Só o titular de uma posição pode cadastrar beneficiários.")
+    if caso_ativo(sessao, ator.id):
+        raise RegraViolada(
+            "Há um caso sucessório aberto para este titular. A instrução está congelada; "
+            "nenhuma alteração entra depois do evento.", regra="instrucao_congelada"
+        )
+    if not indicacoes:
+        raise RegraViolada("Indique ao menos um beneficiário.")
+
+    chaves = [i["beneficiario"] for i in indicacoes]
+    if len(set(chaves)) != len(chaves):
+        raise RegraViolada("Beneficiário duplicado na mesma instrução.", regra="beneficiario_duplicado")
+
+    pbs = []
+    for i in indicacoes:
+        pb = round(float(i["percentual"]) * 100)
+        if abs(float(i["percentual"]) * 100 - pb) > 1e-6 or pb <= 0:
+            raise RegraViolada("Percentuais devem ser positivos e ter no máximo duas casas decimais.")
+        pbs.append(pb)
+    if sum(pbs) != 10000:
+        raise RegraViolada(f"Os percentuais somam {sum(pbs) / 100:g}%. Precisam somar exatamente 100%.",
+                           regra="soma_100")
+
+    if len(guardioes) != 3 or len(set(guardioes)) != 3:
+        raise RegraViolada("Indique exatamente 3 guardiões, pessoas distintas.", regra="tres_guardioes")
+    if set(guardioes) & set(chaves):
+        raise RegraViolada("Um guardião não pode ser beneficiário da mesma instrução (conflito de interesse).",
+                           regra="guardiao_nao_beneficiario")
+    if ator.chave in chaves or ator.chave in guardioes:
+        raise RegraViolada("O titular não pode ser beneficiário nem guardião de si mesmo.")
+
+    benefs = [pessoa(sessao, sb, c) for c in chaves]
+    guards = [pessoa(sessao, sb, c) for c in guardioes]
+    for p in benefs + guards:
+        if p.tipo != "cliente":
+            raise RegraViolada(f"{p.nome} faz parte da equipe da estrutura e não pode ser indicado.")
+
+    reps: list[Pessoa | None] = []
+    for i, b in zip(indicacoes, benefs):
+        rep = pessoa(sessao, sb, i["representante"]) if i.get("representante") else None
+        if _menor(sessao, b) and rep is None:
+            raise RegraViolada(f"{b.nome} é menor de idade: indique um representante legal.", regra="menor_representante")
+        if rep is not None and (rep.id == b.id or _menor(sessao, rep)):
+            raise RegraViolada("O representante precisa ser outra pessoa, maior de idade.")
+        reps.append(rep)
+
+    quando = instante or agora(sessao, sb)
+    ultima = sessao.scalar(select(func.max(Instrucao.versao)).where(Instrucao.titular_id == ator.id)) or 0
+    nova = Instrucao(sandbox_id=sb, titular_id=ator.id, versao=ultima + 1, estado="RASCUNHO",
+                     observacao=observacao, criada_em=quando)
+    for b, pb, rep in zip(benefs, pbs, reps):
+        nova.indicacoes.append(Indicacao(beneficiario_id=b.id, percentual_pb=pb,
+                                         representante_id=rep.id if rep else None))
+    for g in guards:
+        nova.guardioes.append(Guardiao(pessoa_id=g.id))
+    sessao.add(nova)
+    sessao.flush()
+
+    anterior = instrucao_vigente(sessao, ator.id)
+    if anterior is not None:
+        transicionar(sessao, anterior, "substituir", "SUBSTITUIDA", papel="titular", ator_id=ator.id,
+                     detalhe={"substituida_por_versao": nova.versao}, instante=quando)
+
+    nova.publicada_em = quando
+    nova.hash = auditoria.calcular_hash("", {
+        "titular": ator.id, "versao": nova.versao,
+        "indicacoes": [[b.id, pb, rep.id if rep else None] for b, pb, rep in zip(benefs, pbs, reps)],
+        "guardioes": [g.id for g in guards],
+    })
+    transicionar(sessao, nova, "publicar", "VIGENTE", papel="titular", ator_id=ator.id, instante=quando,
+                 detalhe={"versao": nova.versao, "indicacoes": len(benefs), "hash_instrucao": nova.hash})
+    return nova
+
+
+def revogar_instrucao(sessao: Session, sb: str, ator: Pessoa) -> Instrucao:
+    vig = instrucao_vigente(sessao, ator.id)
+    if vig is None:
+        raise RegraViolada("Não há instrução vigente para revogar.")
+    if caso_ativo(sessao, ator.id):
+        raise RegraViolada("Há um caso aberto; a instrução está congelada.", regra="instrucao_congelada")
+    transicionar(sessao, vig, "revogar", "REVOGADA", papel="titular", ator_id=ator.id)
+    return vig
+
+
+# ====================================================================== inatividade e prova de vida
+
+
+def verificar_inatividade(sessao: Session, sb: str) -> list[int]:
+    """Inatividade NUNCA transfere nada: só pede prova de vida e avisa os guardiões."""
+    est = motor_regras.estrutura()
+    limite = agora(sessao, sb) - timedelta(days=est.inatividade_dias)
+    abertos = []
+    for pos in sessao.scalars(select(Posicao).where(Posicao.sandbox_id == sb)):
+        if utc(pos.ultimo_acesso) > limite or caso_ativo(sessao, pos.titular_id):
+            continue
+        ja = sessao.scalars(select(AlertaProvaDeVida).where(
+            AlertaProvaDeVida.titular_id == pos.titular_id, AlertaProvaDeVida.estado == "ABERTO")).first()
+        if ja:
+            continue
+        titular = sessao.get(Pessoa, pos.titular_id)
+        alerta = AlertaProvaDeVida(sandbox_id=sb, titular_id=titular.id, aberto_em=agora(sessao, sb))
+        sessao.add(alerta)
+        sessao.flush()
+        _mensagem(sessao, sb, titular, "Está tudo bem?",
+                  f"Olá, {_primeiro_nome(titular)}. Aqui é a Lina. Faz {est.inatividade_dias} dias que você não acessa "
+                  "sua conta. Entre no app e toque em 'Estou bem' para confirmar. Mensagem FICTÍCIA.")
+        vig = instrucao_vigente(sessao, titular.id)
+        for g in (vig.guardioes if vig else []):
+            _mensagem(sessao, sb, sessao.get(Pessoa, g.pessoa_id), "Aviso de inatividade",
+                      "Uma pessoa que indicou você como guardião(ã) está sem acessar a conta. Nada será transferido "
+                      "por isso. Se souber de algo, fale com a estrutura. Mensagem FICTÍCIA.", canais=("email",))
+        auditoria.registrar(sessao, sb, objeto=f"titular:{titular.id}", acao="alerta_prova_de_vida",
+                            papel="sistema", detalhe={"dias_sem_acesso_min": est.inatividade_dias,
+                                                      "transferencia": "nenhuma"})
+        abertos.append(alerta.id)
+    return abertos
+
+
+def provar_vida(sessao: Session, sb: str, ator: Pessoa) -> dict:
+    """Titular prova que está vivo: fecha alertas e REVOGA qualquer caso em andamento."""
+    pos = sessao.scalars(select(Posicao).where(Posicao.titular_id == ator.id)).first()
+    if pos is None:
+        raise PermissaoNegada("Só o titular pode fazer prova de vida.")
+    pos.ultimo_acesso = agora(sessao, sb)
+    fechados = 0
+    for al in sessao.scalars(select(AlertaProvaDeVida).where(
+            AlertaProvaDeVida.titular_id == ator.id, AlertaProvaDeVida.estado == "ABERTO")):
+        al.estado, al.respondido_em = "RESPONDIDO", agora(sessao, sb)
+        fechados += 1
+    if fechados:
+        auditoria.registrar(sessao, sb, objeto=f"titular:{ator.id}", acao="prova_de_vida", papel="titular",
+                            ator_id=ator.id, detalhe={"alertas_fechados": fechados})
+    caso = caso_ativo(sessao, ator.id)
+    if caso is None:
+        return {"alertas_fechados": fechados, "caso_revogado": None}
+    quinhoes = sessao.scalars(select(Quinhao).where(Quinhao.caso_id == caso.id)).all()
+    if any(q.estado == "EXECUTADO" for q in quinhoes):
+        raise RegraViolada("Já houve execução neste caso. Desfazer exige processo humano e jurídico.",
+                           regra="revogacao_apos_execucao")
+    transicionar(sessao, caso, "revogar", "REVOGADO", papel="titular", ator_id=ator.id,
+                 detalhe={"motivo": "prova_de_vida"})
+    for q in quinhoes:
+        if q.estado not in estados.QUINHAO_FINAIS:
+            transicionar(sessao, q, "revogar", "REVOGADO", papel="titular", ator_id=ator.id)
+    return {"alertas_fechados": fechados, "caso_revogado": caso.id}
+
+
+# ====================================================================== evento sucessório
+
+
+def _regra_caso(sessao: Session, caso: Caso) -> motor_regras.RegraCaso:
+    inst = sessao.get(Instrucao, caso.instrucao_id)
+    residencias = [sessao.get(Pessoa, i.beneficiario_id).jurisdicao for i in inst.indicacoes]
+    return motor_regras.combinar_caso(sessao, caso.sandbox_id, hoje(sessao, caso.sandbox_id),
+                                      caso.jurisdicao_obito, residencias)
+
+
+def _registrar_evidencia(sessao: Session, sb: str, caso: Caso, quinhao: Quinhao | None, doc: dict,
+                         ator: Pessoa, sobre_esperado: set[str], placar: float | None = None) -> Evidencia:
+    if not isinstance(doc, dict) or "tipo" not in doc:
+        raise RegraViolada("Documento em formato inválido.")
+    if doc.get("sobre") not in sobre_esperado:
+        raise RegraViolada("Este documento é sobre outra pessoa e não serve para este pedido.",
+                           regra="documento_pertinente")
+    ev = Evidencia(sandbox_id=sb, caso_id=caso.id, quinhao_id=quinhao.id if quinhao else None,
+                   tipo=doc["tipo"], emissor=doc.get("emissor"), hash=documentos.hash_documento(doc),
+                   assinatura_valida=documentos.verificar(doc), placar_facial=placar,
+                   enviada_por_id=ator.id, instante=agora(sessao, sb))
+    sessao.add(ev)
+    sessao.flush()
+    auditoria.registrar(sessao, sb, objeto=f"evidencia:{ev.id}", acao="enviar_documento",
+                        papel="beneficiario" if quinhao else "comunicante", ator_id=ator.id, caso_id=caso.id,
+                        detalhe={"tipo": ev.tipo, "hash": ev.hash, "assinatura_valida": ev.assinatura_valida})
+    return ev
+
+
+def _docs_validos(sessao: Session, caso_id: int, quinhao_id: int | None) -> tuple[set[str], set[str]]:
+    q = select(Evidencia).where(Evidencia.caso_id == caso_id, Evidencia.quinhao_id.is_(None)
+                                if quinhao_id is None else Evidencia.quinhao_id == quinhao_id)
+    validos, invalidos = set(), set()
+    for ev in sessao.scalars(q):
+        (validos if ev.assinatura_valida else invalidos).add(ev.tipo)
+    return validos, invalidos
+
+
+def _docs_evento_faltando(sessao: Session, caso: Caso, regra: motor_regras.RegraCaso) -> list[str]:
+    validos, _ = _docs_validos(sessao, caso.id, None)
+    return [d for d in regra.documentos_evento if d not in validos]
+
+
+def comunicar_evento(sessao: Session, sb: str, ator: Pessoa, titular_chave: str, jurisdicao_obito: str,
+                     docs: list[dict]) -> Caso:
+    titular = pessoa(sessao, sb, titular_chave)
+    if titular.id == ator.id:
+        raise RegraViolada("O próprio titular não pode comunicar o seu falecimento.")
+    if caso_ativo(sessao, titular.id):
+        raise RegraViolada("Já existe um caso aberto para este titular.", regra="caso_unico")
+    inst = instrucao_vigente(sessao, titular.id)
+    if inst is None:
+        raise RegraViolada("Não há instrução vigente: a sucessão segue o processo jurídico tradicional.")
+    caso = Caso(sandbox_id=sb, protocolo=f"SUC-{secrets.token_hex(3).upper()}", titular_id=titular.id,
+                instrucao_id=inst.id, comunicante_id=ator.id, jurisdicao_obito=jurisdicao_obito,
+                estado="COMUNICADO", comunicado_em=agora(sessao, sb))
+    sessao.add(caso)
+    sessao.flush()
+    regra = _regra_caso(sessao, caso)  # valida que há regra vigente para todas as jurisdições
+    caso.confirmacoes_necessarias = min(int(regra.confirmacoes.valor), len(inst.guardioes))
+    auditoria.registrar(sessao, sb, objeto=f"caso:{caso.id}", acao="comunicar_evento",
+                        papel="assessor" if ator.tipo == "assessor" else "comunicante", ator_id=ator.id,
+                        caso_id=caso.id, estado_novo="COMUNICADO", versoes_regras=regra.versoes,
+                        detalhe={"instrucao_congelada_versao": inst.versao,
+                                 "confirmacoes_necessarias": caso.confirmacoes_necessarias})
+    for d in docs:
+        _registrar_evidencia(sessao, sb, caso, None, d, ator, {titular.chave})
+    _talvez_aceitar_documentos_evento(sessao, caso, regra)
+    return caso
+
+
+def enviar_documento_evento(sessao: Session, sb: str, ator: Pessoa, caso_id: int, doc: dict) -> Caso:
+    caso = _obter(sessao, Caso, caso_id, sb)
+    if caso.estado != "COMUNICADO":
+        raise TransicaoInvalida("Os documentos do evento já foram aceitos ou o caso está encerrado.")
+    if ator.id != caso.comunicante_id and ator.tipo != "assessor":
+        raise PermissaoNegada("Só quem comunicou o evento ou um assessor pode completar os documentos.")
+    titular = sessao.get(Pessoa, caso.titular_id)
+    _registrar_evidencia(sessao, sb, caso, None, doc, ator, {titular.chave})
+    _talvez_aceitar_documentos_evento(sessao, caso, _regra_caso(sessao, caso))
+    return caso
+
+
+def _talvez_aceitar_documentos_evento(sessao: Session, caso: Caso, regra: motor_regras.RegraCaso) -> None:
+    if _docs_evento_faltando(sessao, caso, regra):
+        return
+    transicionar(sessao, caso, "aceitar_documentos_evento", "AGUARDANDO_CONFIRMACOES", papel="sistema",
+                 versoes_regras=regra.versoes,
+                 detalhe={"documentos": sorted(regra.documentos_evento)})
+    inst = sessao.get(Instrucao, caso.instrucao_id)
+    for g in inst.guardioes:
+        guardiao = sessao.get(Pessoa, g.pessoa_id)
+        _mensagem(sessao, caso.sandbox_id, guardiao, "Pedido de confirmação",
+                  f"Olá, {_primeiro_nome(guardiao)}. Você foi indicado(a) como pessoa de confiança. "
+                  f"Precisamos que confirme um evento no portal (protocolo {caso.protocolo}). Mensagem FICTÍCIA.")
+
+
+def confirmar_evento(sessao: Session, sb: str, ator: Pessoa, caso_id: int) -> Caso:
+    caso = _obter(sessao, Caso, caso_id, sb)
+    inst = sessao.get(Instrucao, caso.instrucao_id)
+    if ator.id not in {g.pessoa_id for g in inst.guardioes}:
+        raise PermissaoNegada("Só os guardiões da instrução congelada podem confirmar o evento.")
+    if ator.id == caso.comunicante_id:
+        raise PermissaoNegada("Quem comunicou o evento não pode confirmá-lo (segregação de funções).",
+                              regra="segregacao")
+    if caso.estado != "AGUARDANDO_CONFIRMACOES":
+        raise TransicaoInvalida(f"O caso está em {caso.estado}; não aceita confirmações agora.")
+    ja = sessao.scalars(select(Confirmacao).where(Confirmacao.caso_id == caso.id,
+                                                  Confirmacao.guardiao_id == ator.id)).first()
+    if ja:
+        raise RegraViolada("Você já confirmou. Cada guardião conta uma única vez.", regra="confirmacao_unica")
+    sessao.add(Confirmacao(caso_id=caso.id, guardiao_id=ator.id, instante=agora(sessao, sb)))
+    sessao.flush()
+    total = sessao.scalar(select(func.count()).select_from(Confirmacao).where(Confirmacao.caso_id == caso.id))
+    auditoria.registrar(sessao, sb, objeto=f"caso:{caso.id}", acao="confirmar", papel="guardiao",
+                        ator_id=ator.id, caso_id=caso.id,
+                        detalhe={"confirmacoes": total, "necessarias": caso.confirmacoes_necessarias})
+    if total >= caso.confirmacoes_necessarias:
+        regra = _regra_caso(sessao, caso)
+        transicionar(sessao, caso, "confirmar_evento", "EVENTO_CONFIRMADO", papel="sistema",
+                     versoes_regras=regra.versoes, detalhe={"confirmacoes": total})
+        _abrir_partilha(sessao, caso, regra)
+    return caso
+
+
+def _abrir_partilha(sessao: Session, caso: Caso, regra: motor_regras.RegraCaso) -> None:
+    transicionar(sessao, caso, "abrir_partilha", "EM_PARTILHA", papel="sistema", versoes_regras=regra.versoes)
+    pos = sessao.scalars(select(Posicao).where(Posicao.titular_id == caso.titular_id)).first()
+    inst = sessao.get(Instrucao, caso.instrucao_id)
+    for ind in inst.indicacoes:
+        q = Quinhao(sandbox_id=caso.sandbox_id, caso_id=caso.id, beneficiario_id=ind.beneficiario_id,
+                    representante_id=ind.representante_id, percentual_pb=ind.percentual_pb,
+                    cotas=pos.cotas * ind.percentual_pb // 10000, estado="LOCALIZANDO",
+                    codigo_acesso=f"{secrets.token_hex(1).upper()}-{secrets.token_hex(2).upper()}")
+        sessao.add(q)
+        sessao.flush()
+        auditoria.registrar(sessao, caso.sandbox_id, objeto=f"quinhao:{q.id}", acao="criar_quinhao",
+                            papel="sistema", caso_id=caso.id, estado_novo="LOCALIZANDO",
+                            detalhe={"percentual_pb": q.percentual_pb, "cotas": q.cotas})
+        benef = sessao.get(Pessoa, ind.beneficiario_id)
+        destinatario = sessao.get(Pessoa, ind.representante_id) if ind.representante_id else benef
+        _mensagem(sessao, caso.sandbox_id, destinatario, "Um assunto importante sobre sua família",
+                  f"Olá, {_primeiro_nome(destinatario)}. Aqui é a Lina, da estrutura Lina Global. Temos um assunto "
+                  "importante envolvendo uma pessoa da sua família. Por segurança, não damos detalhes por aqui. "
+                  f"Acesse o portal com o código {q.codigo_acesso} ou fale com o assessor Carlos. Mensagem FICTÍCIA.")
+        transicionar(sessao, q, "notificar", "NOTIFICADO", papel="sistema",
+                     detalhe={"canais": ["email", "sms"], "via_representante": bool(ind.representante_id)})
+
+
+# ====================================================================== quinhão
+
+
+def _quem_age(sessao: Session, q: Quinhao) -> Pessoa:
+    """Beneficiário maior age por si; menor age pelo representante."""
+    benef = sessao.get(Pessoa, q.beneficiario_id)
+    if _menor(sessao, benef):
+        return sessao.get(Pessoa, q.representante_id)
+    return benef
+
+
+def _exigir_beneficiario(sessao: Session, ator: Pessoa, q: Quinhao) -> str:
+    agente = _quem_age(sessao, q)
+    if agente is None or ator.id != agente.id:
+        benef = sessao.get(Pessoa, q.beneficiario_id)
+        if ator.id == benef.id and _menor(sessao, benef):
+            raise PermissaoNegada("Beneficiário menor de idade: quem age é o representante legal.", regra="menor")
+        raise PermissaoNegada("Só o beneficiário (ou seu representante legal) pode agir neste quinhão.")
+    return "representante" if ator.id != q.beneficiario_id else "beneficiario"
+
+
+def regra_do_quinhao(sessao: Session, q: Quinhao) -> motor_regras.RegraQuinhao:
+    caso = sessao.get(Caso, q.caso_id)
+    benef = sessao.get(Pessoa, q.beneficiario_id)
+    est = motor_regras.estrutura()
+    return motor_regras.combinar_quinhao(
+        sessao, q.sandbox_id, hoje(sessao, q.sandbox_id), caso.jurisdicao_obito, benef.jurisdicao,
+        idade(benef.data_nascimento, hoje(sessao, q.sandbox_id)), q.cotas * est.preco_cota_usd,
+        _regra_caso(sessao, caso).contestacao_suspende,
+    )
+
+
+def acessar_por_codigo(sessao: Session, sb: str, ator: Pessoa, codigo: str) -> Quinhao:
+    q = sessao.scalars(select(Quinhao).where(Quinhao.sandbox_id == sb,
+                                             Quinhao.codigo_acesso == codigo.strip().upper())).first()
+    if q is None:
+        raise NaoEncontrado("Código não encontrado. Confira a mensagem ou fale com o assessor.")
+    _exigir_beneficiario(sessao, ator, q)
+    return q
+
+
+def enviar_identidade(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, doc_identidade: dict,
+                      placar_facial: float, outros_docs: list[dict] | None = None) -> Quinhao:
+    q = _obter(sessao, Quinhao, quinhao_id, sb)
+    papel = _exigir_beneficiario(sessao, ator, q)
+    if q.estado != "NOTIFICADO":
+        raise TransicaoInvalida(f"Identidade já enviada (quinhão em {q.estado}).")
+    if doc_identidade.get("tipo") != "identidade":
+        raise RegraViolada("Envie um documento de identidade.")
+    regra = regra_do_quinhao(sessao, q)
+    minimo = float(regra.facial_minimo.valor)
+    caso = sessao.get(Caso, q.caso_id)
+    if not documentos.verificar(doc_identidade):
+        raise RegraViolada("Documento de identidade sem assinatura válida do emissor.", regra="autenticidade")
+    if placar_facial < minimo:
+        raise RegraViolada(
+            f"Reconhecimento facial (simulado) com semelhança {placar_facial:.2f}, abaixo do mínimo {minimo:.2f} "
+            f"exigido por {', '.join(regra.facial_minimo.fontes)}. Tente de novo com boa luz ou procure o assessor.",
+            regra="facial_minimo")
+    _registrar_evidencia(sessao, sb, caso, q, doc_identidade, ator, {ator.chave}, placar=placar_facial)
+    q.identidade_verificada = True
+    transicionar(sessao, q, "verificar_identidade", "EM_VERIFICACAO", papel=papel, ator_id=ator.id,
+                 versoes_regras=regra.versoes, detalhe={"placar_facial": placar_facial, "minimo": minimo})
+    for d in outros_docs or []:
+        _registrar_doc_quinhao(sessao, sb, ator, q, d)
+    reavaliar(sessao, q)
+    return q
+
+
+def _registrar_doc_quinhao(sessao: Session, sb: str, ator: Pessoa, q: Quinhao, doc: dict) -> None:
+    benef = sessao.get(Pessoa, q.beneficiario_id)
+    sobre = {benef.chave}
+    if doc.get("tipo") == "identidade":
+        sobre = {ator.chave}
+    _registrar_evidencia(sessao, sb, sessao.get(Caso, q.caso_id), q, doc, ator, sobre)
+
+
+def enviar_documento(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, doc: dict) -> Quinhao:
+    q = _obter(sessao, Quinhao, quinhao_id, sb)
+    _exigir_beneficiario(sessao, ator, q)
+    if q.estado not in {"NOTIFICADO", "PEDE_DOCUMENTOS"}:
+        raise TransicaoInvalida(f"O quinhão está em {q.estado} e não aceita documentos agora.")
+    _registrar_doc_quinhao(sessao, sb, ator, q, doc)
+    if q.estado == "PEDE_DOCUMENTOS":
+        reavaliar(sessao, q)
+    return q
+
+
+def _fatos(sessao: Session, q: Quinhao) -> motor_parecer.Fatos:
+    caso = sessao.get(Caso, q.caso_id)
+    validos, invalidos = _docs_validos(sessao, caso.id, q.id)
+    regra_caso = _regra_caso(sessao, caso)
+    total_conf = sessao.scalar(select(func.count()).select_from(Confirmacao).where(Confirmacao.caso_id == caso.id))
+    return motor_parecer.Fatos(
+        identidade_verificada=q.identidade_verificada,
+        docs_validos=validos,
+        docs_invalidos=invalidos,
+        representante_definido=q.representante_id is not None,
+        revisao_status=q.revisao_status,
+        confirmacoes=total_conf,
+        confirmacoes_necessarias=caso.confirmacoes_necessarias,
+        docs_evento_ok=not _docs_evento_faltando(sessao, caso, regra_caso),
+    )
+
+
+def calcular_parecer(sessao: Session, q: Quinhao) -> motor_parecer.Resultado:
+    return motor_parecer.avaliar(regra_do_quinhao(sessao, q), _fatos(sessao, q))
+
+
+_DESTINO = {"NEGA": "NEGADO", "PEDE_DOCUMENTOS": "PEDE_DOCUMENTOS", "PENDENTE": "EM_REVISAO",
+            "APROVA": "PRAZO_CONTESTACAO"}
+
+
+def reavaliar(sessao: Session, q: Quinhao) -> Parecer:
+    """-> EM_ANALISE -> parecer -> próximo estado. Sempre registra as versões das regras."""
+    transicionar(sessao, q, "analisar", "EM_ANALISE", papel="sistema")
+    return _emitir_de_analise(sessao, q)
+
+
+def _partes_do_caso(sessao: Session, caso: Caso) -> set[int]:
+    """Quem está ligado à sucessão: beneficiários e representantes de QUALQUER versão + guardiões."""
+    ids: set[int] = set()
+    for inst in sessao.scalars(select(Instrucao).where(Instrucao.titular_id == caso.titular_id)):
+        for i in inst.indicacoes:
+            ids.add(i.beneficiario_id)
+            if i.representante_id:
+                ids.add(i.representante_id)
+    return ids
+
+
+def _envolvidos_operacionais(sessao: Session, caso: Caso) -> set[int]:
+    ids = {caso.comunicante_id}
+    ids |= set(sessao.scalars(select(Confirmacao.guardiao_id).where(Confirmacao.caso_id == caso.id)))
+    return ids
+
+
+def revisar(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, decisao: str, justificativa: str) -> Quinhao:
+    _exigir_tipo(ator, "analista")
+    q = _obter(sessao, Quinhao, quinhao_id, sb)
+    caso = sessao.get(Caso, q.caso_id)
+    if ator.id in _partes_do_caso(sessao, caso) | _envolvidos_operacionais(sessao, caso):
+        raise PermissaoNegada("Analista ligado ao caso não pode revisá-lo.", regra="segregacao")
+    if q.estado != "EM_REVISAO":
+        raise TransicaoInvalida(f"O quinhão está em {q.estado}, não em revisão.")
+    if not (justificativa or "").strip():
+        raise RegraViolada("Toda decisão de revisão exige justificativa registrada.")
+    regra = regra_do_quinhao(sessao, q)
+    if decisao == "dispensar":
+        if regra.revisao.valor == "obrigatoria":
+            raise RegraViolada(
+                f"Revisão obrigatória por {', '.join(regra.revisao.fontes)}: não pode ser dispensada.",
+                regra="revisao_obrigatoria")
+        q.revisao_status = "dispensada"
+        transicionar(sessao, q, "dispensar_revisao", "EM_ANALISE", papel="analista", ator_id=ator.id,
+                     versoes_regras=regra.versoes, detalhe={"justificativa": justificativa[:500]})
+    elif decisao == "concluir":
+        q.revisao_status = "concluida"
+        transicionar(sessao, q, "concluir_revisao", "EM_ANALISE", papel="analista", ator_id=ator.id,
+                     versoes_regras=regra.versoes, detalhe={"justificativa": justificativa[:500]})
+    elif decisao == "negar":
+        transicionar(sessao, q, "negar", "NEGADO", papel="analista", ator_id=ator.id,
+                     versoes_regras=regra.versoes, detalhe={"justificativa": justificativa[:500]})
+        _talvez_encerrar(sessao, caso)
+        return q
+    else:
+        raise RegraViolada("Decisão deve ser 'concluir', 'dispensar' ou 'negar'.")
+    # volta de EM_ANALISE para o próximo estado com novo parecer
+    _emitir_de_analise(sessao, q)
+    return q
+
+
+def _emitir_de_analise(sessao: Session, q: Quinhao) -> Parecer:
+    """Parte de EM_ANALISE: calcula o parecer, guarda e move para o estado que ele manda."""
+    regra = regra_do_quinhao(sessao, q)
+    res = motor_parecer.avaliar(regra, _fatos(sessao, q))
+    p = Parecer(quinhao_id=q.id, resultado=res.resultado, itens=[i.como_dict() for i in res.itens],
+                saidas_permitidas=res.saidas_permitidas, versoes_regras=res.versoes,
+                explicacao=res.explicacao, instante=agora(sessao, q.sandbox_id))
+    sessao.add(p)
+    sessao.flush()
+    destino = _DESTINO[res.resultado]
+    if destino == "EM_REVISAO":
+        q.revisao_status = "pendente"
+    if destino == "PRAZO_CONTESTACAO":
+        q.prazo_fim = agora(sessao, q.sandbox_id) + timedelta(days=int(regra.prazo_dias.valor))
+    transicionar(sessao, q, "emitir_parecer", destino, papel="sistema", versoes_regras=res.versoes,
+                 detalhe={"parecer_id": p.id, "resultado": res.resultado,
+                          "itens_faltando": [i.codigo for i in res.faltando],
+                          "prazo_fim": q.prazo_fim.isoformat() if destino == "PRAZO_CONTESTACAO" else None})
+    if destino == "NEGADO":
+        _talvez_encerrar(sessao, sessao.get(Caso, q.caso_id))
+    return p
+
+
+def parecer_atual(sessao: Session, q: Quinhao) -> Parecer | None:
+    return sessao.scalars(select(Parecer).where(Parecer.quinhao_id == q.id).order_by(Parecer.id.desc())).first()
+
+
+# ---------------------------------------------------------------- contestação
+
+
+def contestar(sessao: Session, sb: str, ator: Pessoa, caso_id: int, motivo: str,
+              quinhao_id: int | None = None) -> Contestacao:
+    caso = _obter(sessao, Caso, caso_id, sb)
+    if ator.id not in _partes_do_caso(sessao, caso):
+        raise PermissaoNegada("Só partes interessadas (beneficiários de qualquer versão ou representantes) "
+                              "podem contestar.")
+    if caso.estado != "EM_PARTILHA":
+        raise TransicaoInvalida(f"O caso está em {caso.estado}; não aceita contestação agora.")
+    if not (motivo or "").strip():
+        raise RegraViolada("Informe o motivo da contestação.")
+    quinhoes = sessao.scalars(select(Quinhao).where(Quinhao.caso_id == caso.id)).all()
+    if quinhao_id is not None:
+        alvos = [q for q in quinhoes if q.id == quinhao_id]
+        if not alvos:
+            raise NaoEncontrado("Quinhão não pertence a este caso.")
+    else:
+        alvos = list(quinhoes)
+    momento = agora(sessao, sb)
+    no_prazo = [q for q in alvos if (q.estado, "contestar") in estados.QUINHAO
+                and (q.prazo_fim is None or momento < utc(q.prazo_fim))]
+    if not no_prazo:
+        raise RegraViolada("O prazo de contestação já terminou (ou não há parte contestável).",
+                           regra="prazo_contestacao")
+    alcance = str(_regra_caso(sessao, caso).contestacao_suspende.valor)
+    c = Contestacao(sandbox_id=sb, caso_id=caso.id, quinhao_id=quinhao_id, alcance=alcance, autor_id=ator.id,
+                    motivo=motivo[:1000], aberta_em=momento)
+    sessao.add(c)
+    sessao.flush()
+    regra_c = _regra_caso(sessao, caso)
+    auditoria.registrar(sessao, sb, objeto=f"contestacao:{c.id}", acao="contestar", papel="parte_interessada",
+                        ator_id=ator.id, caso_id=caso.id, versoes_regras=regra_c.versoes,
+                        detalhe={"alcance": alcance, "quinhao_id": quinhao_id,
+                                 "fontes": regra_c.contestacao_suspende.fontes})
+    if alcance == "caso":
+        transicionar(sessao, caso, "suspender", "SUSPENSO", papel="sistema", versoes_regras=regra_c.versoes,
+                     detalhe={"contestacao_id": c.id})
+        afetados = [q for q in quinhoes if (q.estado, "contestar") in estados.QUINHAO
+                    and (q.prazo_fim is None or momento < utc(q.prazo_fim))]
+    else:
+        afetados = no_prazo
+    for q in afetados:
+        transicionar(sessao, q, "contestar", "CONTESTADO", papel="sistema", detalhe={"contestacao_id": c.id})
+    return c
+
+
+def decidir_contestacao(sessao: Session, sb: str, ator: Pessoa, contestacao_id: int, decisao: str,
+                        justificativa: str, documento_externo: str) -> Contestacao:
+    _exigir_tipo(ator, "analista")
+    c = _obter(sessao, Contestacao, contestacao_id, sb)
+    caso = sessao.get(Caso, c.caso_id)
+    if ator.id in _partes_do_caso(sessao, caso) | _envolvidos_operacionais(sessao, caso):
+        raise PermissaoNegada("Analista ligado ao caso não pode decidir a contestação.", regra="segregacao")
+    if c.estado != "ABERTA":
+        raise TransicaoInvalida("Contestação já decidida.")
+    if decisao not in {"procedente", "improcedente"}:
+        raise RegraViolada("Decisão deve ser 'procedente' ou 'improcedente'.")
+    if not (justificativa or "").strip() or not (documento_externo or "").strip():
+        raise RegraViolada("A decisão exige justificativa e referência ao documento externo "
+                           "(acordo ou decisão judicial, fictícios). O sistema não decide quem tem razão.")
+    c.estado, c.decisao, c.justificativa = "DECIDIDA", decisao, justificativa[:1000]
+    c.documento_externo, c.decidida_por_id, c.decidida_em = documento_externo[:120], ator.id, agora(sessao, sb)
+    auditoria.registrar(sessao, sb, objeto=f"contestacao:{c.id}", acao="decidir_contestacao", papel="analista",
+                        ator_id=ator.id, caso_id=caso.id,
+                        detalhe={"decisao": decisao, "documento_externo": c.documento_externo})
+    abertas = sessao.scalars(select(Contestacao).where(Contestacao.caso_id == caso.id,
+                                                       Contestacao.estado == "ABERTA")).all()
+    if caso.estado == "SUSPENSO" and not abertas:
+        transicionar(sessao, caso, "retomar", "EM_PARTILHA", papel="analista", ator_id=ator.id,
+                     detalhe={"contestacao_id": c.id})
+    contestados = sessao.scalars(select(Quinhao).where(Quinhao.caso_id == caso.id,
+                                                       Quinhao.estado == "CONTESTADO")).all()
+    if decisao == "procedente":
+        negados = [q for q in contestados if c.quinhao_id is None or q.id == c.quinhao_id]
+        for q in negados:
+            transicionar(sessao, q, "decidir_procedente", "NEGADO", papel="analista", ator_id=ator.id,
+                         detalhe={"contestacao_id": c.id})
+    if not abertas:  # sem outra contestação aberta: o que sobrou volta para a análise
+        for q in [q for q in contestados if q.estado == "CONTESTADO"]:
+            if not q.identidade_verificada:   # ainda nem tinha começado: volta a esperar o beneficiário
+                transicionar(sessao, q, "retomar_notificacao", "NOTIFICADO", papel="analista", ator_id=ator.id,
+                             detalhe={"contestacao_id": c.id})
+                continue
+            transicionar(sessao, q, "retomar_analise", "EM_ANALISE", papel="analista", ator_id=ator.id,
+                         detalhe={"contestacao_id": c.id})
+            _emitir_de_analise(sessao, q)
+    _talvez_encerrar(sessao, caso)
+    return c
+
+
+# ---------------------------------------------------------------- escolha, prazo e execução
+
+
+def simular_saidas(sessao: Session, q: Quinhao) -> list[dict]:
+    p = parecer_atual(sessao, q)
+    saidas = p.saidas_permitidas if p else motor_parecer.saidas_permitidas(regra_do_quinhao(sessao, q))
+    pos = sessao.scalars(select(Posicao).where(Posicao.titular_id == sessao.get(Caso, q.caso_id).titular_id)).first()
+    return penalidade.simular(saidas, q.cotas, pos.data_aplicacao, hoje(sessao, q.sandbox_id),
+                              motor_regras.estrutura())
+
+
+def escolher_saida(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, saida: str) -> Quinhao:
+    q = _obter(sessao, Quinhao, quinhao_id, sb)
+    papel = _exigir_beneficiario(sessao, ator, q)
+    if q.estado != "PRAZO_CONTESTACAO":
+        raise TransicaoInvalida("A escolha só é feita depois da aprovação, durante o prazo de contestação.")
+    p = parecer_atual(sessao, q)
+    if p is None or p.resultado != "APROVA" or saida not in p.saidas_permitidas:
+        raise RegraViolada(f"Saída '{saida}' não é permitida pelo parecer. Permitidas: "
+                           f"{', '.join(p.saidas_permitidas) if p else 'nenhuma'}.", regra="saida_permitida")
+    q.saida_escolhida = saida
+    sim = next(s for s in simular_saidas(sessao, q) if s["saida"] == saida)
+    auditoria.registrar(sessao, sb, objeto=f"quinhao:{q.id}", acao="escolher_saida", papel=papel,
+                        ator_id=ator.id, caso_id=q.caso_id, versoes_regras=p.versoes_regras,
+                        detalhe={"saida": saida, "penalidade_usd": sim["penalidade_usd"],
+                                 "liquido_usd": sim["liquido_usd"], "formula": "penalidade_v1"})
+    sincronizar(sessao, sb)
+    return q
+
+
+def sincronizar(sessao: Session, sb: str) -> int:
+    """Relógio: quinhões com prazo vencido, sem contestação aberta e com escolha -> PRONTO."""
+    momento = agora(sessao, sb)
+    n = 0
+    for q in sessao.scalars(select(Quinhao).where(Quinhao.sandbox_id == sb, Quinhao.estado == "PRAZO_CONTESTACAO")):
+        caso = sessao.get(Caso, q.caso_id)
+        if caso.estado != "EM_PARTILHA" or q.saida_escolhida is None or momento < utc(q.prazo_fim):
+            continue
+        if _contestacoes_abertas(sessao, q):
+            continue
+        transicionar(sessao, q, "expirar_prazo", "PRONTO", papel="sistema",
+                     detalhe={"prazo_fim": utc(q.prazo_fim).isoformat()})
+        n += 1
+    return n
+
+
+def _contestacoes_abertas(sessao: Session, q: Quinhao) -> list[Contestacao]:
+    return [c for c in sessao.scalars(select(Contestacao).where(Contestacao.caso_id == q.caso_id,
+                                                                Contestacao.estado == "ABERTA"))
+            if c.alcance == "caso" or c.quinhao_id in (None, q.id)]
+
+
+def condicoes_execucao(sessao: Session, q: Quinhao) -> list[dict]:
+    """Checagem independente (defesa em profundidade) antes de executar."""
+    caso = sessao.get(Caso, q.caso_id)
+    p = parecer_atual(sessao, q)
+    momento = agora(sessao, q.sandbox_id)
+    conf = sessao.scalar(select(func.count()).select_from(Confirmacao).where(Confirmacao.caso_id == caso.id))
+    revisao_item = next((i for i in (p.itens if p else []) if i["codigo"] == "revisao_humana"), None)
+    benef = sessao.get(Pessoa, q.beneficiario_id)
+    menor = _menor(sessao, benef)
+    return [
+        {"condicao": "caso_em_partilha", "ok": caso.estado == "EM_PARTILHA",
+         "detalhe": f"Caso em {caso.estado} (não pode estar suspenso nem revogado)."},
+        {"condicao": "evento_confirmado", "ok": conf >= caso.confirmacoes_necessarias,
+         "detalhe": f"{conf} de {caso.confirmacoes_necessarias} guardiões distintos confirmaram."},
+        {"condicao": "parecer_aprova", "ok": bool(p and p.resultado == "APROVA"),
+         "detalhe": f"Último parecer: {p.resultado if p else 'nenhum'}."},
+        {"condicao": "revisao_concluida", "ok": bool(revisao_item and revisao_item["status"] == "cumprido"),
+         "detalhe": "Revisão humana concluída ou dispensada quando permitido."},
+        {"condicao": "prazo_vencido", "ok": bool(q.prazo_fim and momento >= utc(q.prazo_fim)),
+         "detalhe": f"Prazo de contestação até {utc(q.prazo_fim).isoformat() if q.prazo_fim else '—'}."},
+        {"condicao": "sem_contestacao_aberta", "ok": not _contestacoes_abertas(sessao, q),
+         "detalhe": "Nenhuma contestação aberta atinge este quinhão."},
+        {"condicao": "saida_escolhida", "ok": bool(q.saida_escolhida and p and q.saida_escolhida in p.saidas_permitidas),
+         "detalhe": f"Saída escolhida: {q.saida_escolhida or 'nenhuma'}."},
+        {"condicao": "menor_em_custodia", "ok": (not menor) or q.saida_escolhida == "custodia_menor",
+         "detalhe": "Beneficiário menor só recebe em custódia."},
+    ]
+
+
+def executar(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, chave_idempotencia: str) -> Execucao:
+    _exigir_tipo(ator, "executor")
+    if not chave_idempotencia or len(chave_idempotencia) > 80:
+        raise RegraViolada("Informe uma chave de idempotência (até 80 caracteres).")
+    repetida = sessao.scalars(select(Execucao).where(Execucao.chave_idempotencia == chave_idempotencia)).first()
+    if repetida:
+        if repetida.quinhao_id != quinhao_id:
+            raise RegraViolada("Chave de idempotência já usada em outra operação.")
+        return repetida  # mesmo pedido repetido: devolve o mesmo resultado, sem nova execução
+    q = _obter(sessao, Quinhao, quinhao_id, sb)
+    caso = sessao.get(Caso, q.caso_id)
+    if ator.id in _envolvidos_operacionais(sessao, caso) | _partes_do_caso(sessao, caso):
+        raise PermissaoNegada("Quem comunicou, confirmou ou é parte não pode executar.", regra="segregacao")
+    sincronizar(sessao, sb)
+    if q.estado == "EXECUTADO":
+        raise JaExecutado("Este quinhão já foi executado. Nenhuma execução duplicada.")
+    pendentes = [c for c in condicoes_execucao(sessao, q) if not c["ok"]]
+    if q.estado != "PRONTO" or pendentes:
+        raise RegraViolada("Execução bloqueada: " + "; ".join(c["detalhe"] for c in pendentes) if pendentes
+                           else f"Execução bloqueada: quinhão em {q.estado}.",
+                           regra="condicoes_execucao", pendentes=[c["condicao"] for c in pendentes])
+    pos = sessao.scalars(select(Posicao).where(Posicao.titular_id == caso.titular_id)).first()
+    valores = penalidade.calcular(q.saida_escolhida, q.cotas, pos.data_aplicacao, hoje(sessao, sb),
+                                  motor_regras.estrutura())
+    ex = Execucao(sandbox_id=sb, quinhao_id=q.id, chave_idempotencia=chave_idempotencia,
+                  tipo=q.saida_escolhida, detalhes=valores, executor_id=ator.id, instante=agora(sessao, sb))
+    sessao.add(ex)
+    sessao.flush()
+    p = parecer_atual(sessao, q)
+    transicionar(sessao, q, "executar", "EXECUTADO", papel="executor", ator_id=ator.id,
+                 versoes_regras=p.versoes_regras,
+                 detalhe={"execucao_id": ex.id, "tipo": ex.tipo, "cotas": q.cotas,
+                          "liquido_usd": valores["liquido_usd"], "penalidade_usd": valores["penalidade_usd"]})
+    _talvez_encerrar(sessao, caso)
+    return ex
+
+
+def _talvez_encerrar(sessao: Session, caso: Caso) -> None:
+    qs = sessao.scalars(select(Quinhao).where(Quinhao.caso_id == caso.id)).all()
+    if caso.estado == "EM_PARTILHA" and qs and all(q.estado in estados.QUINHAO_FINAIS for q in qs):
+        transicionar(sessao, caso, "encerrar", "ENCERRADO", papel="sistema")

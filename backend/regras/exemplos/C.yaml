@@ -1,0 +1,23 @@
+# Jurisdição C — Cora. FICTÍCIA. Não vem carregada: é enviada AO VIVO no pitch
+# (POST /regras) para mostrar que um país novo entra sem reprogramar o motor.
+jurisdicao: C
+nome: Cora
+versao: "2026.12.1"
+vigente_desde: 2026-01-01
+evento:
+  documentos: [atestado_obito, declaracao_testemunhas]
+beneficiario:
+  documentos: [identidade, vinculo]
+  facial_minimo: 0.90
+confirmacoes: {necessarias: 3, de: 3}
+revisao_humana: recomendada
+revisao_obrigatoria_acima_usd: 25000
+prazo_contestacao_dias: 45
+recebimento_direto: permitido
+maioridade: 18
+menor:
+  destino: custodia
+  resgate: vedado
+  revisao: recomendada
+  exige: [representante_legal]
+contestacao_suspende: caso

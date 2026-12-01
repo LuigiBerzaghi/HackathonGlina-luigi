@@ -1,0 +1,20 @@
+# O que o sistema resolve e o que continua dependendo da lei
+
+O cartório digital **organiza, aplica regras configuradas e registra**. Ele não substitui juiz, tabelião nem advogado. Tudo aqui é FICTÍCIO.
+
+| O sistema resolve | Continua dependendo de pessoa ou da lei |
+|---|---|
+| Guardar indicações versionadas (soma 100%, sem duplicados, histórico) e congelá-las quando o evento é comunicado | Dizer se uma indicação é válida diante de uma lei real de sucessão |
+| Avisar o beneficiário sem expor patrimônio; nunca confirmar, na página pública, se algo existe | Achar quem mudou de contato e não responde (busca ativa do assessor) |
+| Conferir integridade e emissor de um documento (assinatura) | Atestar que o fato descrito no documento é verdadeiro |
+| Aplicar regras configuradas por jurisdição e explicar cada bloqueio citando o item da regra | Escrever e manter as regras de países reais (trabalho jurídico) |
+| Impedir execução fora das condições, duplicada ou depois de uma revogação | Resolver disputa entre herdeiros e conflito real de leis |
+| Exigir revisão humana quando a regra manda e registrar quem decidiu | Decidir sobre documento controverso, fraude ou incapacidade |
+| Registrar quem fez o quê, quando, com qual regra e versão, numa trilha à prova de adulteração | Responder juridicamente pelo que foi decidido |
+
+## Onde a pessoa entra no fluxo
+
+- **Revisão do analista:** obrigatória em B, sempre que há beneficiário menor em B, ou em C acima de US$ 25.000.
+- **Contestação:** o analista só registra a decisão com referência a um documento externo, como um acordo ou uma decisão judicial (fictícios).
+- **Documento com assinatura inválida:** o parecer nega, e o caso segue para análise humana fora do sistema.
+- **Revogação depois de uma execução:** o sistema recusa, porque desfazer exige processo jurídico.

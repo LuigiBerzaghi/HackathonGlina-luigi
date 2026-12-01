@@ -1,0 +1,10 @@
+# Estrutura FICTÍCIA. Valores didáticos (cota e tarifa inspiradas nos
+# parâmetros ilustrativos do catálogo do Hacklab Glina). Não são termos reais.
+nome: Lina Global
+jurisdicao: A
+preco_cota_usd: 10
+carencia_meses: 24
+penalidade_maxima: 0.08      # 8 % no início da carência, cai linearmente até 0
+tarifa_fixa_usd: 10
+inatividade_dias: 90         # só dispara prova de vida; NUNCA transfere
+localizacao_dias: 7          # sem resposta dos canais -> busca ativa do assessor

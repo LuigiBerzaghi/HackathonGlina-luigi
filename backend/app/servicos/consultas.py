@@ -1,0 +1,195 @@
+"""Leituras para as telas. Cada visão confere quem pode ver o quê."""
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.dominio.erros import PermissaoNegada
+from app.models import (
+    AlertaProvaDeVida,
+    Auditoria,
+    Caso,
+    Confirmacao,
+    Contestacao,
+    Execucao,
+    Instrucao,
+    Mensagem,
+    Pessoa,
+    Posicao,
+    Quinhao,
+)
+from app.motor import regras as motor_regras
+from app.servicos import cartorio
+from app.servicos.relogio import agora, hoje, idade, utc
+
+EQUIPE = {"analista", "executor", "auditor", "assessor"}
+
+
+def _iso(dt):
+    return utc(dt).isoformat() if dt else None
+
+
+def personas(sessao: Session, sb: str) -> list[dict]:
+    pessoas = sessao.scalars(select(Pessoa).where(Pessoa.sandbox_id == sb).order_by(Pessoa.id)).all()
+    return [{"chave": p.chave, "nome": p.nome, "tipo": p.tipo, "jurisdicao": p.jurisdicao,
+             "idade": idade(p.data_nascimento, hoje(sessao, sb))} for p in pessoas]
+
+
+def _instrucao_dict(sessao: Session, inst: Instrucao) -> dict:
+    nome = lambda pid: sessao.get(Pessoa, pid).chave  # noqa: E731
+    return {
+        "id": inst.id, "versao": inst.versao, "estado": inst.estado, "observacao": inst.observacao,
+        "publicada_em": _iso(inst.publicada_em), "hash": inst.hash,
+        "indicacoes": [{"beneficiario": nome(i.beneficiario_id), "percentual": i.percentual_pb / 100,
+                        "representante": nome(i.representante_id) if i.representante_id else None}
+                       for i in inst.indicacoes],
+        "guardioes": [nome(g.pessoa_id) for g in inst.guardioes],
+    }
+
+
+def minha_sucessao(sessao: Session, sb: str, ator: Pessoa) -> dict:
+    pos = sessao.scalars(select(Posicao).where(Posicao.titular_id == ator.id)).first()
+    if pos is None:
+        raise PermissaoNegada("Esta tela é do titular de uma posição.")
+    est = motor_regras.estrutura()
+    versoes = sessao.scalars(select(Instrucao).where(Instrucao.titular_id == ator.id)
+                             .order_by(Instrucao.versao.desc())).all()
+    alertas = sessao.scalars(select(AlertaProvaDeVida).where(AlertaProvaDeVida.titular_id == ator.id,
+                                                             AlertaProvaDeVida.estado == "ABERTO")).all()
+    caso = cartorio.caso_ativo(sessao, ator.id)
+    return {
+        "titular": ator.chave,
+        "posicao": {"cotas": pos.cotas, "valor_usd": pos.cotas * est.preco_cota_usd,
+                    "data_aplicacao": pos.data_aplicacao.isoformat(), "ultimo_acesso": _iso(pos.ultimo_acesso)},
+        "historico": [_instrucao_dict(sessao, v) for v in versoes],
+        "alerta_prova_de_vida": bool(alertas),
+        "caso_ativo": {"id": caso.id, "estado": caso.estado} if caso else None,
+        "instrucao_congelada": caso is not None,
+    }
+
+
+def caso(sessao: Session, sb: str, ator: Pessoa, caso_id: int) -> dict:
+    c = cartorio._obter(sessao, Caso, caso_id, sb)
+    inst = sessao.get(Instrucao, c.instrucao_id)
+    guardioes = {g.pessoa_id for g in inst.guardioes}
+    if not (ator.tipo in EQUIPE or ator.id in guardioes or ator.id == c.comunicante_id
+            or ator.id in cartorio._partes_do_caso(sessao, c)):
+        raise PermissaoNegada("Você não tem relação com este caso.")
+    regra = cartorio._regra_caso(sessao, c)
+    confirmacoes = sessao.scalars(select(Confirmacao).where(Confirmacao.caso_id == c.id)).all()
+    ver_detalhes = ator.tipo in EQUIPE
+    return {
+        "id": c.id, "protocolo": c.protocolo, "estado": c.estado,
+        "titular": sessao.get(Pessoa, c.titular_id).nome,
+        "jurisdicao_obito": c.jurisdicao_obito,
+        "instrucao_congelada_versao": inst.versao,
+        "confirmacoes": {"feitas": len(confirmacoes), "necessarias": c.confirmacoes_necessarias,
+                         "fontes": regra.confirmacoes.fontes,
+                         "quem": [sessao.get(Pessoa, x.guardiao_id).chave for x in confirmacoes] if ver_detalhes else None},
+        "documentos_evento_faltando": cartorio._docs_evento_faltando(sessao, c, regra),
+        "jurisdicoes": regra.jurisdicoes, "versoes_regras": regra.versoes,
+        "contestacao_alcance": {"valor": regra.contestacao_suspende.valor, "fontes": regra.contestacao_suspende.fontes},
+        "quinhoes": [
+            {"id": q.id, "beneficiario": sessao.get(Pessoa, q.beneficiario_id).chave, "estado": q.estado}
+            for q in sessao.scalars(select(Quinhao).where(Quinhao.caso_id == c.id))
+        ] if ver_detalhes else None,
+        "contestacoes": [
+            {"id": x.id, "estado": x.estado, "alcance": x.alcance, "quinhao_id": x.quinhao_id,
+             "decisao": x.decisao} for x in sessao.scalars(select(Contestacao).where(Contestacao.caso_id == c.id))
+        ],
+    }
+
+
+def casos(sessao: Session, sb: str, ator: Pessoa) -> list[dict]:
+    if ator.tipo not in EQUIPE:
+        raise PermissaoNegada("Lista de casos é da equipe da estrutura.")
+    return [{"id": c.id, "protocolo": c.protocolo, "estado": c.estado,
+             "titular": sessao.get(Pessoa, c.titular_id).chave}
+            for c in sessao.scalars(select(Caso).where(Caso.sandbox_id == sb).order_by(Caso.id))]
+
+
+def quinhao(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int) -> dict:
+    q = cartorio._obter(sessao, Quinhao, quinhao_id, sb)
+    benef = sessao.get(Pessoa, q.beneficiario_id)
+    eh_dono = ator.id in {q.beneficiario_id, q.representante_id}
+    if not (eh_dono or ator.tipo in EQUIPE):
+        raise PermissaoNegada("Só o beneficiário, seu representante ou a equipe veem este quinhão.")
+    caso_ = sessao.get(Caso, q.caso_id)
+    base = {"id": q.id, "caso_id": q.caso_id, "protocolo": caso_.protocolo, "estado": q.estado,
+            "beneficiario": benef.chave, "identidade_verificada": q.identidade_verificada,
+            "representante": sessao.get(Pessoa, q.representante_id).chave if q.representante_id else None}
+    # Nada sobre patrimônio antes de a identidade ser verificada.
+    if eh_dono and not q.identidade_verificada:
+        return base | {"aviso": "Confirme sua identidade para ver os detalhes."}
+    p = cartorio.parecer_atual(sessao, q)
+    est = motor_regras.estrutura()
+    linha_do_tempo = sessao.scalars(select(Auditoria).where(Auditoria.objeto == f"quinhao:{q.id}")
+                                    .order_by(Auditoria.seq)).all()
+    execucao = sessao.scalars(select(Execucao).where(Execucao.quinhao_id == q.id)).first()
+    return base | {
+        "titular": sessao.get(Pessoa, caso_.titular_id).nome,
+        "percentual": q.percentual_pb / 100, "cotas": q.cotas, "valor_usd": q.cotas * est.preco_cota_usd,
+        "revisao_status": q.revisao_status,
+        "prazo_fim": _iso(q.prazo_fim), "saida_escolhida": q.saida_escolhida,
+        "parecer": None if p is None else {
+            "resultado": p.resultado, "itens": p.itens, "saidas_permitidas": p.saidas_permitidas,
+            "versoes_regras": p.versoes_regras, "explicacao": p.explicacao, "instante": _iso(p.instante)},
+        "linha_do_tempo": [{"acao": a.acao, "de": a.estado_anterior, "para": a.estado_novo,
+                            "instante": _iso(a.instante)} for a in linha_do_tempo],
+        "execucao": None if execucao is None else {"tipo": execucao.tipo, "detalhes": execucao.detalhes,
+                                                   "instante": _iso(execucao.instante)},
+    }
+
+
+def meus_quinhoes(sessao: Session, sb: str, ator: Pessoa) -> list[dict]:
+    qs = sessao.scalars(select(Quinhao).where(Quinhao.sandbox_id == sb)).all()
+    return [{"id": q.id, "estado": q.estado, "codigo_acesso_necessario": not q.identidade_verificada}
+            for q in qs if ator.id in {q.beneficiario_id, q.representante_id}]
+
+
+def fila_analista(sessao: Session, sb: str, ator: Pessoa) -> dict:
+    if ator.tipo != "analista":
+        raise PermissaoNegada("Fila exclusiva de analistas.")
+    revisoes = sessao.scalars(select(Quinhao).where(Quinhao.sandbox_id == sb, Quinhao.estado == "EM_REVISAO")).all()
+    contest = sessao.scalars(select(Contestacao).where(Contestacao.sandbox_id == sb,
+                                                       Contestacao.estado == "ABERTA")).all()
+    out_rev = []
+    for q in revisoes:
+        regra = cartorio.regra_do_quinhao(sessao, q)
+        out_rev.append({"quinhao_id": q.id, "beneficiario": sessao.get(Pessoa, q.beneficiario_id).chave,
+                        "revisao": regra.revisao.valor, "fontes": regra.revisao.fontes,
+                        "pode_dispensar": regra.revisao.valor == "recomendada"})
+    return {"revisoes": out_rev,
+            "contestacoes": [{"id": c.id, "caso_id": c.caso_id, "quinhao_id": c.quinhao_id, "alcance": c.alcance,
+                              "autor": sessao.get(Pessoa, c.autor_id).chave, "motivo": c.motivo} for c in contest]}
+
+
+def fila_executor(sessao: Session, sb: str, ator: Pessoa) -> list[dict]:
+    if ator.tipo != "executor":
+        raise PermissaoNegada("Fila exclusiva do executor.")
+    qs = sessao.scalars(select(Quinhao).where(Quinhao.sandbox_id == sb,
+                                              Quinhao.estado.in_(["PRAZO_CONTESTACAO", "PRONTO"]))).all()
+    return [{"quinhao_id": q.id, "beneficiario": sessao.get(Pessoa, q.beneficiario_id).chave, "estado": q.estado,
+             "saida": q.saida_escolhida, "condicoes": cartorio.condicoes_execucao(sessao, q)} for q in qs]
+
+
+def caixa_de_entrada(sessao: Session, sb: str, ator: Pessoa) -> list[dict]:
+    return [{"canal": m.canal, "assunto": m.assunto, "corpo": m.corpo, "instante": _iso(m.instante)}
+            for m in sessao.scalars(select(Mensagem).where(Mensagem.destinatario_id == ator.id)
+                                    .order_by(Mensagem.id.desc()))]
+
+
+def trilha(sessao: Session, sb: str, ator: Pessoa, caso_id: int | None = None, limite: int = 500) -> list[dict]:
+    if ator.tipo not in EQUIPE:
+        raise PermissaoNegada("A trilha de auditoria tem acesso controlado (equipe e auditoria).")
+    q = select(Auditoria).where(Auditoria.sandbox_id == sb)
+    if caso_id is not None:
+        q = q.where(Auditoria.caso_id == caso_id)
+    return [{"seq": a.seq, "instante": _iso(a.instante), "caso_id": a.caso_id, "objeto": a.objeto,
+             "ator_id": a.ator_id, "papel": a.papel, "acao": a.acao, "de": a.estado_anterior,
+             "para": a.estado_novo, "versoes_regras": a.versoes_regras, "detalhe": a.detalhe,
+             "hash": a.hash[:16]} for a in sessao.scalars(q.order_by(Auditoria.seq.desc()).limit(limite))]
+
+
+def relogio(sessao: Session, sb: str) -> dict:
+    return {"agora": agora(sessao, sb).isoformat()}
