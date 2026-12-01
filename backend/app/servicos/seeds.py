@@ -50,11 +50,11 @@ PESSOAS = [
 ]
 
 
-def criar_sandbox(sessao: Session, sandbox_id: str | None = None) -> str:
+def criar_sandbox(sessao: Session, sandbox_id: str | None = None, origem_hash: str | None = None) -> str:
     sb = sandbox_id or str(uuid.uuid4())
     agora = agora_real()
     hoje = agora.date()
-    sessao.add(Sandbox(id=sb, criado_em=agora, deslocamento_segundos=0))
+    sessao.add(Sandbox(id=sb, criado_em=agora, deslocamento_segundos=0, origem_hash=origem_hash))
     sessao.flush()
 
     for regra in motor_regras.regras_padrao():

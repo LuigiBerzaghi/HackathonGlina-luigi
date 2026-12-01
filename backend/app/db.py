@@ -23,9 +23,15 @@ TRIGGERS_AUDITORIA = [
     """CREATE TRIGGER IF NOT EXISTS auditoria_sem_update
        BEFORE UPDATE ON auditoria
        BEGIN SELECT RAISE(ABORT, 'trilha de auditoria aceita somente insercao'); END;""",
+    # Apagar só é possível na RETENÇÃO: sandbox inteiro expirado, marcado em limpeza_autorizada.
     """CREATE TRIGGER IF NOT EXISTS auditoria_sem_delete
        BEFORE DELETE ON auditoria
+       WHEN OLD.sandbox_id NOT IN (SELECT sandbox_id FROM limpeza_autorizada)
        BEGIN SELECT RAISE(ABORT, 'trilha de auditoria aceita somente insercao'); END;""",
+]
+_PREPARO_TRIGGERS = [
+    "CREATE TABLE IF NOT EXISTS limpeza_autorizada (sandbox_id TEXT PRIMARY KEY)",
+    "DROP TRIGGER IF EXISTS auditoria_sem_delete",  # recria com a cláusula de retenção
 ]
 
 
@@ -59,7 +65,7 @@ def criar_tabelas(engine: Engine) -> None:
 
     Base.metadata.create_all(engine)
     with engine.begin() as conn:
-        for sql in TRIGGERS_AUDITORIA:
+        for sql in _PREPARO_TRIGGERS + TRIGGERS_AUDITORIA:
             conn.execute(text(sql))
 
 

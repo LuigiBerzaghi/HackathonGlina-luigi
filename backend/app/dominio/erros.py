@@ -38,3 +38,8 @@ class NaoEncontrado(ErroDominio):
 class JaExecutado(ErroDominio):
     status = 409
     codigo = "ja_executado"
+
+
+class LimiteExcedido(ErroDominio):
+    status = 429
+    codigo = "limite_excedido"

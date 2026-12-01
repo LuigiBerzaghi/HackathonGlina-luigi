@@ -72,6 +72,16 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 
 - **Relógio da demo:** `GET /api/demo/relogio` devolve `agora_utc`, `agora_brasilia` (UTC−3) e `adiantado_em_dias`. `POST /api/demo/relogio/avancar {dias}` pula prazos; `POST /api/demo/relogio/voltar` zera o avanço e fica na trilha. A trilha nunca anda para trás: se algo já foi registrado com o relógio adiantado (por exemplo, um quinhão que virou `PRONTO`), o relógio volta só até esse registro e a resposta explica. Para recomeçar do zero, crie um sandbox novo.
 
+### Demo pública: limite e limpeza
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `SANDBOX_LIMITE_POR_HORA` | `20` | Máximo de `POST /api/demo/sandbox` por IP por hora (429 `limite_excedido` acima disso) |
+| `SANDBOX_TTL_HORAS` | `24` | Sandboxes mais velhos que isso são apagados no startup e em `POST /api/sistema/limpar-sandboxes` |
+| `SANDBOX_SAL` | aleatório por processo | Sal do hash do IP. O IP em si nunca é guardado |
+
+O IP vem do último item de `X-Forwarded-For` (o que o proxy do Render viu). A trilha continua só-inserção: o gatilho só deixa apagar linhas de um sandbox inteiro marcado para retenção (`limpeza_autorizada`), e a marca é removida logo depois.
+
 ### Erros: um formato só
 
 Toda resposta de erro tem o corpo `{"erro": codigo, "mensagem": texto em português, ...contexto}` (modelo `ErroOut`, em `app/api/erros_http.py`). Todas as rotas documentam no `/docs` as respostas 403, 404, 409 e 422.
@@ -82,6 +92,7 @@ Toda resposta de erro tem o corpo `{"erro": codigo, "mensagem": texto em portugu
 | 404 | `nao_encontrado` | Pessoa, caso, quinhão, código ou rota inexistente |
 | 405 | `metodo_nao_permitido` | Método HTTP errado na rota |
 | 409 | `transicao_invalida`, `ja_executado` | A ação não existe no estado atual |
+| 429 | `limite_excedido` | Muitas demos criadas pelo mesmo IP na última hora |
 | 422 | `regra_violada` | Regra de negócio (vem com `regra`, às vezes `pendentes`) |
 | 422 | `dados_invalidos` | Corpo ou cabeçalho fora do formato (vem com `campos`) |
 | 500 | `erro_interno` | Falha inesperada: sem stack trace na resposta, com `referencia` para achar o erro no log |

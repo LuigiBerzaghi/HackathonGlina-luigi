@@ -25,6 +25,8 @@ class Sandbox(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     deslocamento_segundos: Mapped[int] = mapped_column(Integer, default=0)
+    # hash do IP de quem criou (com sal): serve só para limitar abuso, sem guardar o IP
+    origem_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
 
 
 class Pessoa(Base):

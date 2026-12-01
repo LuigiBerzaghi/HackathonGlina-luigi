@@ -11,13 +11,13 @@ from fastapi import APIRouter, Header, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from app.api.erros_http import RESPOSTAS_ERRO
+from app.api.erros_http import RESPOSTAS_ERRO, ErroOut
 from app.db import transacao
 from app.dominio import estados
 from app.dominio.erros import PermissaoNegada
 from app.motor import parecer as motor_parecer
 from app.motor import regras as motor_regras
-from app.servicos import auditoria, cartorio, consultas, relogio, seeds
+from app.servicos import auditoria, cartorio, consultas, relogio, sandboxes, seeds
 from app.servicos.acoes import executar_acao
 
 # Toda rota documenta 403, 404, 409 e 422 com o mesmo modelo de erro (ErroOut).
@@ -138,10 +138,20 @@ class SouBeneficiarioIn(BaseModel):
 
 
 # ------------------------------------------------------------------ demo
-@r.post("/demo/sandbox", tags=["demo"], summary="Cria uma cópia só sua das duas famílias")
+_resposta_429 = {"model": ErroOut, "description": "Limite de demos por IP por hora (SANDBOX_LIMITE_POR_HORA).",
+                 "content": {"application/json": {"example": {
+                     "erro": "limite_excedido", "mensagem": "Você já criou 20 demos na última hora (limite 20).",
+                     "limite_por_hora": 20}}}}
+
+
+@r.post("/demo/sandbox", tags=["demo"], summary="Cria uma cópia só sua das duas famílias",
+        responses={429: _resposta_429})
 def criar_sandbox(request: Request):
+    origem = sandboxes.hash_origem(sandboxes.ip_da_requisicao(request.headers,
+                                                              request.client.host if request.client else None))
     with transacao(_f(request)) as s:
-        sb = seeds.criar_sandbox(s)
+        sandboxes.conferir_limite(s, origem)
+        sb = seeds.criar_sandbox(s, origem_hash=origem)
         return {"sandbox": sb, "personas": consultas.personas(s, sb)}
 
 
@@ -239,6 +249,13 @@ def prova_de_vida(request: Request, sb: str = SB, persona: str = PERSONA):
 def inatividade(request: Request, sb: str = SB):
     return _acao(request, sb, None, "verificar_inatividade", "sistema",
                  lambda s, _: {"alertas_abertos": cartorio.verificar_inatividade(s, sb)})
+
+
+@r.post("/sistema/limpar-sandboxes", tags=["sistema"],
+        summary="Apaga sandboxes com mais de SANDBOX_TTL_HORAS (24 h). Também roda ao iniciar o servidor")
+def limpar_sandboxes(request: Request):
+    with transacao(_f(request)) as s:
+        return {"removidos": sandboxes.limpar_antigos(s), "ttl_horas": sandboxes.ttl_horas()}
 
 
 @r.post("/sistema/busca-ativa", tags=["sistema"],
