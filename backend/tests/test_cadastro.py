@@ -126,7 +126,7 @@ def test_09_instrucao_individual_longa_demais_e_recusada(demo):
 
 
 def test_10_api_aceita_observacao_na_indicacao(tmp_path):
-    from fastapi.testclient import TestClient
+    from tests.cliente import TestClient
     from app.main import criar_app
     api = TestClient(criar_app(f"sqlite:///{tmp_path / 'obs.db'}"))
     sb = api.post("/api/demo/sandbox").json()["sandbox"]

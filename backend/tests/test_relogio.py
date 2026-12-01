@@ -1,7 +1,7 @@
 """Relógio da demo: UTC e Brasília, quanto está adiantado, e voltar sem quebrar a linha do tempo."""
 from datetime import datetime, timedelta
 
-from fastapi.testclient import TestClient
+from tests.cliente import TestClient
 from sqlalchemy import select
 
 from app.main import criar_app

@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 import yaml
-from fastapi.testclient import TestClient
+from tests.cliente import TestClient
 
 from app.main import criar_app
 
@@ -28,3 +28,11 @@ def test_dependencias_de_producao_fixadas():
     linhas = [ln.split("#")[0].strip() for ln in (RAIZ / "backend" / "requirements.txt").read_text().splitlines()]
     pacotes = [ln for ln in linhas if ln]
     assert pacotes and all("==" in p for p in pacotes), pacotes
+
+
+def test_sem_dependencia_copyleft_conhecida_nos_requirements():
+    """httpx puxa certifi (MPL-2.0) e Hypothesis é MPL-2.0: nenhum dos dois pode voltar."""
+    texto = "\n".join((RAIZ / "backend" / f).read_text().lower() for f in ("requirements.txt", "requirements-dev.txt"))
+    pacotes = {ln.split("#")[0].split("==")[0].strip() for ln in texto.splitlines()}
+    assert not pacotes & {"httpx", "hypothesis", "certifi", "requests"}
+    assert (RAIZ / "docs" / "licencas.md").exists()

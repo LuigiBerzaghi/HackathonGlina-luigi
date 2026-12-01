@@ -7,7 +7,7 @@ O backend é feito em Python, com FastAPI e SQLite. Tudo o que o enunciado pede 
 ```bash
 cd backend
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
+pip install -r requirements-dev.txt                      # só pytest; sem httpx (ver docs/licencas.md)
 pytest                                                   # todos os testes
 uvicorn app.main:app --reload                            # http://localhost:8000/docs
 ```

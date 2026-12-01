@@ -55,7 +55,7 @@ def test_canal_desconhecido_e_recusado(demo):
 
 
 def test_api_caixa_mostra_whatsapp(tmp_path):
-    from fastapi.testclient import TestClient
+    from tests.cliente import TestClient
     from app.main import criar_app
     from app.servicos import seeds
     api = TestClient(criar_app(f"sqlite:///{tmp_path / 'wa.db'}"))

@@ -2,7 +2,7 @@
 from datetime import timedelta
 
 import pytest
-from fastapi.testclient import TestClient
+from tests.cliente import TestClient
 from sqlalchemy import func, select, text
 
 from app.db import criar_engine, criar_tabelas, fabrica_sessoes, transacao

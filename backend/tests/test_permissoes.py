@@ -2,7 +2,7 @@
 para cada rota, uma persona que PODE (não recebe 403) e personas que NÃO podem (recebem 403).
 A checagem é sempre no servidor, a partir da persona — o front não decide nada."""
 import pytest
-from fastapi.testclient import TestClient
+from tests.cliente import TestClient
 
 from app.main import criar_app
 from app.servicos import seeds

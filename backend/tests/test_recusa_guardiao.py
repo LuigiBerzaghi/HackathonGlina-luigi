@@ -184,7 +184,7 @@ def test_concorrente_mesmo_guardiao_confirma_e_recusa_so_uma_vale(demo):
 
 
 def test_api_recusa_e_arquivamento(tmp_path):
-    from fastapi.testclient import TestClient
+    from tests.cliente import TestClient
     from app.main import criar_app
     from app.servicos import seeds
     api = TestClient(criar_app(f"sqlite:///{tmp_path / 'rec.db'}"))

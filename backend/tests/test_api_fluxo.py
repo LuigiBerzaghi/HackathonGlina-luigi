@@ -1,7 +1,7 @@
 """A história da Sofia pela API, do jeito que o front vai chamar."""
 import re
 
-from fastapi.testclient import TestClient
+from tests.cliente import TestClient
 
 from app.main import criar_app
 

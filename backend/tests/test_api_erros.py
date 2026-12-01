@@ -1,6 +1,6 @@
 """Contrato de erros: um único formato {erro, mensagem, ...}, documentado em todas as rotas."""
 import pytest
-from fastapi.testclient import TestClient
+from tests.cliente import TestClient
 
 from app.main import criar_app
 
