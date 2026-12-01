@@ -121,8 +121,8 @@ def _acao_caotica(demo: Demo, rnd: random.Random):
     escolha = rnd.choices(
         ["comunicar", "doc_evento", "confirmar", "identidade", "doc", "revisar", "contestar", "decidir",
          "escolher", "relogio", "executar", "prova_de_vida", "instrucao", "inatividade", "recusar", "arquivar",
-         "contato"],
-        weights=[4, 2, 10, 8, 6, 7, 2, 2, 7, 4, 8, 1, 2, 1, 3, 1, 2])[0]
+         "contato", "voltar"],
+        weights=[4, 2, 10, 8, 6, 7, 2, 2, 7, 4, 8, 1, 2, 1, 3, 1, 2, 2])[0]
 
     if escolha == "comunicar":
         titular, jur = rnd.choice([("antonio", "A"), ("giulia", "B"), ("antonio", "B")])
@@ -184,6 +184,8 @@ def _acao_caotica(demo: Demo, rnd: random.Random):
         quem = rnd.choice(["sofia", "pedro", "chiara", "marco", "luca", quem])
         qid, saida = rnd.choice(quinhoes), rnd.choice(SAIDAS)
         return quem, lambda s, a: c.escolher_saida(s, sb, a, qid, saida)
+    if escolha == "voltar":
+        return None, lambda s, a: c.relogio.voltar(s, sb)
     if escolha == "relogio":
         dias = rnd.choice([1, 5, 16, 31, 46])
         return None, lambda s, a: (c.relogio.avancar(s, sb, dias), c.sincronizar(s, sb))

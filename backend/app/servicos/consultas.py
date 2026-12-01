@@ -249,4 +249,5 @@ def trilha(sessao: Session, sb: str, ator: Pessoa, caso_id: int | None = None, l
 
 
 def relogio(sessao: Session, sb: str) -> dict:
-    return {"agora": agora(sessao, sb).isoformat()}
+    from app.servicos import relogio as rel
+    return rel.estado(sessao, sb)

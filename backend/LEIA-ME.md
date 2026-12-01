@@ -48,7 +48,7 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 
 | Tela | Rotas |
 |---|---|
-| Início da demo | `POST /api/demo/sandbox`, `GET /api/demo/personas`, `POST /api/demo/relogio/avancar` |
+| Início da demo | `POST /api/demo/sandbox`, `GET /api/demo/personas`, `GET /api/demo/relogio`, `POST /api/demo/relogio/avancar`, `POST /api/demo/relogio/voltar` |
 | Minha sucessão (titular) | `GET /api/titular/sucessao`, `POST /api/titular/instrucoes`, `POST /api/titular/prova-de-vida` |
 | Comunicar falecimento | `POST /api/eventos`, `POST /api/casos/{id}/documentos` |
 | Caixa de entrada | `GET /api/caixa-de-entrada` |
@@ -69,6 +69,8 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 - **Guardião discorda do evento:** `POST /api/casos/{id}/recusas {motivo}`. Cada guardião se manifesta uma vez (confirma **ou** discorda). A recusa vai para a trilha (sem o motivo, que só o analista vê na fila), avisa os analistas e torna a revisão humana **obrigatória** em todos os quinhões, mesmo em A. Se as recusas tornarem impossível chegar a k confirmações, o caso vai para `ANALISE_HUMANA`: nada é executado, e o analista arquiva com `POST /api/casos/{id}/arquivamento {justificativa, documento_externo}` (caso `ARQUIVADO`) ou o titular prova que está vivo (caso `REVOGADO`). `GET /api/analista/fila` traz `recusas` e `impasses`; `GET /api/casos/{id}` traz `recusas` e `minha_manifestacao`.
 
 - **Busca ativa:** quinhão `NOTIFICADO` há mais de `localizacao_dias` (7, em `regras/estrutura.yaml`) sem uso do código entra em `GET /api/assessor/fila`, com os dados de contato (do representante, se o beneficiário for menor). Roda dentro de `sincronizar()` (chamado ao avançar o relógio, escolher e executar) e na rota `POST /api/sistema/busca-ativa`. O assessor registra cada tentativa em `POST /api/quinhoes/{id}/contatos {canal, resultado, nota?}`; a trilha guarda canal e resultado, nunca a nota. `localizado` reenvia o código e conclui a busca; usar o código ou sair de `NOTIFICADO` também a conclui.
+
+- **Relógio da demo:** `GET /api/demo/relogio` devolve `agora_utc`, `agora_brasilia` (UTC−3) e `adiantado_em_dias`. `POST /api/demo/relogio/avancar {dias}` pula prazos; `POST /api/demo/relogio/voltar` zera o avanço e fica na trilha. A trilha nunca anda para trás: se algo já foi registrado com o relógio adiantado (por exemplo, um quinhão que virou `PRONTO`), o relógio volta só até esse registro e a resposta explica. Para recomeçar do zero, crie um sandbox novo.
 
 ### Erros: um formato só
 

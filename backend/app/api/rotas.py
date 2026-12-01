@@ -156,7 +156,7 @@ def biblioteca(persona: str = PERSONA):
     return [d | {"assinatura_confere": documentos.verificar(d)} for d in seeds.biblioteca(persona)]
 
 
-@r.get("/demo/relogio", tags=["demo"])
+@r.get("/demo/relogio", tags=["demo"], summary="Hora do sandbox em UTC e em Brasília, e quanto está adiantado")
 def ver_relogio(request: Request, sb: str = SB):
     return _ler(request, sb, None, lambda s, _: consultas.relogio(s, sb))
 
@@ -168,8 +168,24 @@ def avancar_relogio(corpo: RelogioIn, request: Request, sb: str = SB):
         auditoria.registrar(s, sb, objeto=f"sandbox:{sb[:8]}", acao="avancar_relogio_demo", papel="sistema",
                             detalhe={"dias": corpo.dias})
         prontos = cartorio.sincronizar(s, sb)
-        return {"agora": novo.isoformat(), "quinhoes_prontos": prontos}
+        return relogio.estado(s, sb) | {"quinhoes_prontos": prontos}
     return _acao(request, sb, None, "avancar_relogio", "sandbox", fn)
+
+
+@r.post("/demo/relogio/voltar", tags=["demo"],
+        summary="Zera o avanço do relógio (auditado). Nunca volta antes do último registro da trilha")
+def voltar_relogio(request: Request, sb: str = SB):
+    def fn(s, _):
+        res = relogio.voltar(s, sb)
+        auditoria.registrar(s, sb, objeto=f"sandbox:{sb[:8]}", acao="voltar_relogio_demo", papel="sistema",
+                            detalhe=res)
+        est = relogio.estado(s, sb)
+        msg = ("Relógio de volta ao horário real." if res["zerado"] else
+               f"Já há registros feitos com o relógio adiantado; ele voltou só até o último deles "
+               f"(ainda {est['adiantado_em_dias']:g} dia(s) à frente) para a trilha nunca andar para trás. "
+               "Para recomeçar do zero, crie um sandbox novo.")
+        return est | res | {"mensagem": msg}
+    return _acao(request, sb, None, "voltar_relogio", "sandbox", fn)
 
 
 @r.post("/demo/simular-adulteracao", tags=["demo"],
