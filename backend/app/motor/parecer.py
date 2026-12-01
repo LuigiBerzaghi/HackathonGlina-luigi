@@ -23,6 +23,7 @@ NOMES_SAIDA = {
     "portabilidade_custodiante": "portabilidade para um custodiante habilitado",
     "resgate": "resgate (com penalidade de saída antecipada)",
     "custodia_menor": "portabilidade para conta de custódia até a maioridade",
+    "venda_secundario": "venda no mercado secundário (simulado, com deságio; ponte com o D-9)",
 }
 
 
@@ -68,15 +69,17 @@ def _fonte(jurs: list[str], campo: str) -> str:
 
 
 def saidas_permitidas(regra: RegraQuinhao) -> list[str]:
+    """Saídas que a regra permite. A venda no secundário é uma liquidação, como o resgate:
+    vale onde o resgate vale (adulto; menor só se a regra dele permitir resgate)."""
     if regra.menor:
         saidas = ["custodia_menor"]
         if regra.menor_regra and regra.menor_regra.resgate == "permitido":
-            saidas.append("resgate")
+            saidas += ["resgate", "venda_secundario"]
         return saidas
     saidas = []
     if regra.recebimento_direto.valor == "permitido":
         saidas.append("portabilidade_propria")
-    saidas += ["portabilidade_custodiante", "resgate"]
+    saidas += ["portabilidade_custodiante", "resgate", "venda_secundario"]
     return saidas
 
 

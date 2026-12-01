@@ -26,6 +26,8 @@ class Resposta:
 
 
 class ClienteTeste:
+    __test__ = False  # não é uma classe de testes (o pytest não deve coletá-la)
+
     def __init__(self, app, raise_server_exceptions: bool = True):
         self.app = app
         self.raise_server_exceptions = raise_server_exceptions

@@ -62,7 +62,7 @@ def test_14_sofia_em_B_nao_recebe_em_carteira_propria(demo):
     p = _parecer(demo, q["sofia"])
     assert p.resultado == "APROVA"
     assert "portabilidade_propria" not in p.saidas_permitidas
-    assert set(p.saidas_permitidas) == {"portabilidade_custodiante", "resgate"}
+    assert set(p.saidas_permitidas) == {"portabilidade_custodiante", "resgate", "venda_secundario"}
     e = demo.recusa("sofia", lambda s, a: c.escolher_saida(s, demo.sb, a, q["sofia"], "portabilidade_propria"),
                     RegraViolada)
     assert e.contexto["regra"] == "saida_permitida"

@@ -86,6 +86,7 @@ class Estrutura(BaseModel):
     tarifa_fixa_usd: float
     inatividade_dias: int
     localizacao_dias: int
+    desagio_secundario: float = Field(default=0.03, ge=0, lt=1)
 
 
 @lru_cache

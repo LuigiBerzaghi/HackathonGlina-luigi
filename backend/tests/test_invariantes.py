@@ -25,7 +25,7 @@ PASSOS = int(os.getenv("INVARIANTES_PASSOS", "60"))
 
 CLIENTES = [p[0] for p in seeds.PESSOAS if p[4] == "cliente"]
 TODOS = [p[0] for p in seeds.PESSOAS]
-SAIDAS = ["portabilidade_propria", "portabilidade_custodiante", "resgate", "custodia_menor"]
+SAIDAS = ["portabilidade_propria", "portabilidade_custodiante", "resgate", "custodia_menor", "venda_secundario"]
 
 
 def _docs_de(persona):

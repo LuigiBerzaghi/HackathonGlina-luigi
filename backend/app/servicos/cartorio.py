@@ -856,7 +856,9 @@ def escolher_saida(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, said
     auditoria.registrar(sessao, sb, objeto=f"quinhao:{q.id}", acao="escolher_saida", papel=papel,
                         ator_id=ator.id, caso_id=q.caso_id, versoes_regras=p.versoes_regras,
                         detalhe={"saida": saida, "penalidade_usd": sim["penalidade_usd"],
-                                 "liquido_usd": sim["liquido_usd"], "formula": "penalidade_v1"})
+                                 "desagio_usd": sim.get("desagio_usd", 0.0),
+                                 "liquido_usd": sim["liquido_usd"],
+                                 "formula": "desagio_v1" if saida == "venda_secundario" else "penalidade_v1"})
     sincronizar(sessao, sb)
     return q
 

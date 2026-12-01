@@ -8,3 +8,7 @@ penalidade_maxima: 0.08      # 8 % no início da carência, cai linearmente até
 tarifa_fixa_usd: 10
 inatividade_dias: 90         # só dispara prova de vida; NUNCA transfere
 localizacao_dias: 7          # sem resposta dos canais -> busca ativa do assessor
+# Ponte com o D-9 (FICTÍCIO): vender as cotas no mercado secundário simulado.
+# preço por cota = preco_cota_usd × (1 − desagio_secundario); sem penalidade de carência
+# (quem compra herda a carência), mas paga o deságio e a tarifa fixa.
+desagio_secundario: 0.03
