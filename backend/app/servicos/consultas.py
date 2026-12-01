@@ -12,6 +12,7 @@ from app.models import (
     Confirmacao,
     Contestacao,
     Execucao,
+    Indicacao,
     Instrucao,
     Mensagem,
     Pessoa,
@@ -41,7 +42,8 @@ def _instrucao_dict(sessao: Session, inst: Instrucao) -> dict:
         "id": inst.id, "versao": inst.versao, "estado": inst.estado, "observacao": inst.observacao,
         "publicada_em": _iso(inst.publicada_em), "hash": inst.hash,
         "indicacoes": [{"beneficiario": nome(i.beneficiario_id), "percentual": i.percentual_pb / 100,
-                        "representante": nome(i.representante_id) if i.representante_id else None}
+                        "representante": nome(i.representante_id) if i.representante_id else None,
+                        "observacao": i.observacao}
                        for i in inst.indicacoes],
         "guardioes": [nome(g.pessoa_id) for g in inst.guardioes],
     }
@@ -126,7 +128,12 @@ def quinhao(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int) -> dict:
     linha_do_tempo = sessao.scalars(select(Auditoria).where(Auditoria.objeto == f"quinhao:{q.id}")
                                     .order_by(Auditoria.seq)).all()
     execucao = sessao.scalars(select(Execucao).where(Execucao.quinhao_id == q.id)).first()
-    return base | {
+    extra = {}
+    if eh_dono:  # a instrução individual é só de quem recebe; nem a equipe precisa lê-la
+        ind = sessao.scalars(select(Indicacao).where(Indicacao.instrucao_id == caso_.instrucao_id,
+                                                     Indicacao.beneficiario_id == q.beneficiario_id)).first()
+        extra["instrucao_do_titular"] = ind.observacao if ind else None
+    return base | extra | {
         "titular": sessao.get(Pessoa, caso_.titular_id).nome,
         "percentual": q.percentual_pb / 100, "cotas": q.cotas, "valor_usd": q.cotas * est.preco_cota_usd,
         "revisao_status": q.revisao_status,

@@ -104,7 +104,8 @@ def publicar_instrucao(
 ) -> Instrucao:
     """Cria uma nova versão e a publica. A versão anterior vira SUBSTITUIDA.
 
-    indicacoes: [{"beneficiario": "sofia", "percentual": 60, "representante": None}, ...]
+    indicacoes: [{"beneficiario": "sofia", "percentual": 60, "representante": None,
+                  "observacao": "texto livre para este beneficiário"}, ...]
     """
     posicao = sessao.scalars(select(Posicao).where(Posicao.titular_id == ator.id)).first()
     if posicao is None:
@@ -154,13 +155,20 @@ def publicar_instrucao(
             raise RegraViolada("O representante precisa ser outra pessoa, maior de idade.")
         reps.append(rep)
 
+    obs = []
+    for i in indicacoes:
+        texto = (i.get("observacao") or "").strip()
+        if len(texto) > 500:
+            raise RegraViolada("A instrução para cada beneficiário tem no máximo 500 caracteres.")
+        obs.append(texto or None)
+
     quando = instante or agora(sessao, sb)
     ultima = sessao.scalar(select(func.max(Instrucao.versao)).where(Instrucao.titular_id == ator.id)) or 0
     nova = Instrucao(sandbox_id=sb, titular_id=ator.id, versao=ultima + 1, estado="RASCUNHO",
                      observacao=observacao, criada_em=quando)
-    for b, pb, rep in zip(benefs, pbs, reps):
+    for b, pb, rep, ob in zip(benefs, pbs, reps, obs):
         nova.indicacoes.append(Indicacao(beneficiario_id=b.id, percentual_pb=pb,
-                                         representante_id=rep.id if rep else None))
+                                         representante_id=rep.id if rep else None, observacao=ob))
     for g in guards:
         nova.guardioes.append(Guardiao(pessoa_id=g.id))
     sessao.add(nova)
@@ -176,9 +184,12 @@ def publicar_instrucao(
         "titular": ator.id, "versao": nova.versao,
         "indicacoes": [[b.id, pb, rep.id if rep else None] for b, pb, rep in zip(benefs, pbs, reps)],
         "guardioes": [g.id for g in guards],
+        # o texto das instruções entra só como hash: integridade sem expor conteúdo
+        "observacoes": [auditoria.calcular_hash("", {"t": ob}) if ob else None for ob in obs],
     })
     transicionar(sessao, nova, "publicar", "VIGENTE", papel="titular", ator_id=ator.id, instante=quando,
-                 detalhe={"versao": nova.versao, "indicacoes": len(benefs), "hash_instrucao": nova.hash})
+                 detalhe={"versao": nova.versao, "indicacoes": len(benefs), "hash_instrucao": nova.hash,
+                         "com_instrucao_individual": sum(1 for ob in obs if ob)})
     return nova
 
 

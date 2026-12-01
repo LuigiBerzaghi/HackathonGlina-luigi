@@ -88,3 +88,54 @@ def test_so_titular_cadastra(demo):
     demo.recusa("sofia", _publicar(demo, "sofia", ind, ["helena", "rui", "beatriz"]))
     with demo.s() as s:
         assert s.scalars(select(Pessoa).where(Pessoa.chave == "sofia")).first() is not None
+
+
+# ---------------------------------------------------------------- instrução individual por beneficiário
+def test_08_instrucao_por_beneficiario_no_historico_e_so_depois_da_identidade(demo):
+    from app.models import Auditoria
+    from app.servicos import consultas
+    from .conftest import doc
+
+    ind = [{"beneficiario": "sofia", "percentual": 60, "observacao": "  Use para a escola de música.  "},
+           {"beneficiario": "pedro", "percentual": 40}]
+    demo.a("antonio", _publicar(demo, "antonio", ind, ["helena", "rui", "beatriz"]))
+    with demo.s() as s:
+        hist = consultas.minha_sucessao(s, demo.sb, c.pessoa(s, demo.sb, "antonio"))["historico"]
+        atual = {i["beneficiario"]: i["observacao"] for i in hist[0]["indicacoes"]}
+        assert atual == {"sofia": "Use para a escola de música.", "pedro": None}
+        # a trilha nunca guarda o texto, só que ele existe (e o hash da instrução o cobre)
+        trilha = " ".join(str(a.detalhe) for a in s.scalars(select(Auditoria).where(Auditoria.sandbox_id == demo.sb)))
+        assert "escola de música" not in trilha
+
+    cid, q = demo.almeida_partilha()
+    with demo.s() as s:
+        antes = consultas.quinhao(s, demo.sb, c.pessoa(s, demo.sb, "sofia"), q["sofia"])
+        assert "instrucao_do_titular" not in antes
+    demo.a("sofia", lambda s, a: c.enviar_identidade(s, demo.sb, a, q["sofia"], doc("sofia", "identidade"), 0.95))
+    with demo.s() as s:
+        depois = consultas.quinhao(s, demo.sb, c.pessoa(s, demo.sb, "sofia"), q["sofia"])
+        assert depois["instrucao_do_titular"] == "Use para a escola de música."
+        equipe = consultas.quinhao(s, demo.sb, c.pessoa(s, demo.sb, "ana"), q["sofia"])
+        assert "instrucao_do_titular" not in equipe
+
+
+def test_09_instrucao_individual_longa_demais_e_recusada(demo):
+    ind = [{"beneficiario": "sofia", "percentual": 100, "observacao": "x" * 501}]
+    e = demo.recusa("antonio", _publicar(demo, "antonio", ind, ["helena", "rui", "beatriz"]), RegraViolada)
+    assert "500" in e.mensagem
+
+
+def test_10_api_aceita_observacao_na_indicacao(tmp_path):
+    from fastapi.testclient import TestClient
+    from app.main import criar_app
+    api = TestClient(criar_app(f"sqlite:///{tmp_path / 'obs.db'}"))
+    sb = api.post("/api/demo/sandbox").json()["sandbox"]
+    h = {"X-Sandbox": sb, "X-Persona": "giulia"}
+    r = api.post("/api/titular/instrucoes", headers=h, json={
+        "indicacoes": [{"beneficiario": "chiara", "percentual": 100, "observacao": "Para a Chiara."}],
+        "guardioes": ["paolo", "elena", "bianchi"]})
+    assert r.status_code == 200 and r.json()["indicacoes"][0]["observacao"] == "Para a Chiara."
+    longa = api.post("/api/titular/instrucoes", headers=h, json={
+        "indicacoes": [{"beneficiario": "chiara", "percentual": 100, "observacao": "x" * 501}],
+        "guardioes": ["paolo", "elena", "bianchi"]})
+    assert longa.status_code == 422 and longa.json()["erro"] == "dados_invalidos"

@@ -47,6 +47,10 @@ class IndicacaoIn(BaseModel):
     beneficiario: str
     percentual: float
     representante: str | None = None
+    observacao: str | None = Field(
+        None, max_length=500,
+        description="Instrução do titular para ESTE beneficiário. Só ele (ou o representante) vê, "
+                    "e só depois de verificar a identidade. Nunca entra na trilha de auditoria.")
 
 
 class InstrucaoIn(BaseModel):

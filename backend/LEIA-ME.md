@@ -60,6 +60,10 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 | Regras | `GET /api/regras`, `GET /api/regras/exemplo-C`, `POST /api/regras` (analista), `POST /api/motor/simular` |
 | Diagrama | `GET /api/maquinas` (as máquinas em JSON) |
 
+### Detalhes do contrato
+
+- **Instrução por beneficiário:** cada item de `indicacoes` em `POST /api/titular/instrucoes` aceita `observacao` (até 500 caracteres). Ela aparece no histórico do titular (`GET /api/titular/sucessao`) e, para o beneficiário ou o representante, em `GET /api/quinhoes/{id}` → `instrucao_do_titular`, **só depois da identidade verificada**. O texto nunca entra na trilha; só o hash da instrução o cobre.
+
 ### Erros: um formato só
 
 Toda resposta de erro tem o corpo `{"erro": codigo, "mensagem": texto em português, ...contexto}` (modelo `ErroOut`, em `app/api/erros_http.py`). Todas as rotas documentam no `/docs` as respostas 403, 404, 409 e 422.
