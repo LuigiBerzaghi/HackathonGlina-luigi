@@ -170,8 +170,37 @@ class Quinhao(Base):
     revisao_status: Mapped[str] = mapped_column(String(20), default="nao_exigida")
     prazo_fim: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     saida_escolhida: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    notificado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    codigo_usado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     lock_versao: Mapped[int] = mapped_column(Integer, default=1)
     __mapper_args__ = {"version_id_col": lock_versao}
+
+
+class BuscaAtiva(Base):
+    """Beneficiário notificado que não usou o código no prazo: vai para a fila do assessor."""
+
+    __tablename__ = "busca_ativa"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sandbox_id: Mapped[str] = mapped_column(ForeignKey("sandbox.id"), index=True)
+    quinhao_id: Mapped[int] = mapped_column(ForeignKey("quinhao.id"), unique=True)
+    estado: Mapped[str] = mapped_column(String(12), default="ABERTA")  # ABERTA | CONCLUIDA
+    aberta_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    concluida_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    motivo_conclusao: Mapped[str | None] = mapped_column(String(30), nullable=True)
+
+
+class ContatoAssessor(Base):
+    """Tentativa de contato do assessor. A nota livre fica aqui; na trilha vão só canal e resultado."""
+
+    __tablename__ = "contato_assessor"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sandbox_id: Mapped[str] = mapped_column(ForeignKey("sandbox.id"), index=True)
+    busca_id: Mapped[int] = mapped_column(ForeignKey("busca_ativa.id"), index=True)
+    assessor_id: Mapped[int] = mapped_column(ForeignKey("pessoa.id"))
+    canal: Mapped[str] = mapped_column(String(20))
+    resultado: Mapped[str] = mapped_column(String(30))
+    nota: Mapped[str | None] = mapped_column(Text, nullable=True)
+    instante: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Evidencia(Base):

@@ -18,8 +18,10 @@ from app.dominio import estados
 from app.dominio.erros import JaExecutado, NaoEncontrado, PermissaoNegada, RegraViolada, TransicaoInvalida
 from app.models import (
     AlertaProvaDeVida,
+    BuscaAtiva,
     Caso,
     Confirmacao,
+    ContatoAssessor,
     Contestacao,
     Evidencia,
     Execucao,
@@ -514,6 +516,7 @@ def _abrir_partilha(sessao: Session, caso: Caso, regra: motor_regras.RegraCaso) 
                   f"Olá, {_primeiro_nome(destinatario)}. Aqui é a Lina, da estrutura Lina Global. Temos um assunto "
                   "importante envolvendo uma pessoa da sua família. Por segurança, não damos detalhes por aqui. "
                   f"Acesse o portal com o código {q.codigo_acesso} ou fale com o assessor Carlos. Mensagem FICTÍCIA.")
+        q.notificado_em = agora(sessao, caso.sandbox_id)
         transicionar(sessao, q, "notificar", "NOTIFICADO", papel="sistema",
                      detalhe={"canais": ["email", "sms"], "via_representante": bool(ind.representante_id)})
 
@@ -556,6 +559,11 @@ def acessar_por_codigo(sessao: Session, sb: str, ator: Pessoa, codigo: str) -> Q
     if q is None:
         raise NaoEncontrado("Código não encontrado. Confira a mensagem ou fale com o assessor.")
     _exigir_beneficiario(sessao, ator, q)
+    if q.codigo_usado_em is None:
+        q.codigo_usado_em = agora(sessao, sb)
+        auditoria.registrar(sessao, sb, objeto=f"quinhao:{q.id}", acao="usar_codigo", papel="beneficiario",
+                            ator_id=ator.id, caso_id=q.caso_id)
+        _concluir_busca(sessao, q, "codigo_usado")
     return q
 
 
@@ -844,8 +852,10 @@ def escolher_saida(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, said
 
 
 def sincronizar(sessao: Session, sb: str) -> int:
-    """Relógio: quinhões com prazo vencido, sem contestação aberta e com escolha -> PRONTO."""
+    """Relógio: quinhões com prazo vencido, sem contestação aberta e com escolha -> PRONTO.
+    Também abre (e fecha) as buscas ativas do assessor."""
     momento = agora(sessao, sb)
+    atualizar_buscas_ativas(sessao, sb)
     n = 0
     for q in sessao.scalars(select(Quinhao).where(Quinhao.sandbox_id == sb, Quinhao.estado == "PRAZO_CONTESTACAO")):
         caso = sessao.get(Caso, q.caso_id)
@@ -857,6 +867,95 @@ def sincronizar(sessao: Session, sb: str) -> int:
                      detalhe={"prazo_fim": utc(q.prazo_fim).isoformat()})
         n += 1
     return n
+
+
+# ---------------------------------------------------------------- busca ativa do assessor
+
+CANAIS_CONTATO = {"telefone", "email", "whatsapp", "sms", "presencial", "carta"}
+RESULTADOS_CONTATO = {"localizado", "sem_resposta", "dados_desatualizados"}
+
+
+def canais_do_quinhao(sessao: Session, q: Quinhao) -> tuple[str, ...]:
+    return ("email", "sms")
+
+
+def _busca_aberta(sessao: Session, q: Quinhao) -> BuscaAtiva | None:
+    return sessao.scalars(select(BuscaAtiva).where(BuscaAtiva.quinhao_id == q.id,
+                                                   BuscaAtiva.estado == "ABERTA")).first()
+
+
+def _concluir_busca(sessao: Session, q: Quinhao, motivo: str, ator: Pessoa | None = None) -> None:
+    busca = _busca_aberta(sessao, q)
+    if busca is None:
+        return
+    busca.estado, busca.concluida_em, busca.motivo_conclusao = "CONCLUIDA", agora(sessao, q.sandbox_id), motivo
+    auditoria.registrar(sessao, q.sandbox_id, objeto=f"quinhao:{q.id}", acao="concluir_busca_ativa",
+                        papel="assessor" if ator else "sistema", ator_id=ator.id if ator else None,
+                        caso_id=q.caso_id, detalhe={"busca_id": busca.id, "motivo": motivo})
+
+
+def atualizar_buscas_ativas(sessao: Session, sb: str) -> int:
+    """Quinhão NOTIFICADO há mais de `localizacao_dias` sem uso do código -> fila do assessor.
+    Quem já respondeu (saiu de NOTIFICADO) tem a busca encerrada automaticamente."""
+    est = motor_regras.estrutura()
+    momento = agora(sessao, sb)
+    abertas = 0
+    for busca in sessao.scalars(select(BuscaAtiva).where(BuscaAtiva.sandbox_id == sb, BuscaAtiva.estado == "ABERTA")):
+        q = sessao.get(Quinhao, busca.quinhao_id)
+        if q.estado != "NOTIFICADO":
+            _concluir_busca(sessao, q, "beneficiario_respondeu" if q.estado not in estados.QUINHAO_FINAIS
+                            else "quinhao_encerrado")
+    for q in sessao.scalars(select(Quinhao).where(Quinhao.sandbox_id == sb, Quinhao.estado == "NOTIFICADO",
+                                                  Quinhao.codigo_usado_em.is_(None))):
+        if q.notificado_em is None or momento - utc(q.notificado_em) < timedelta(days=est.localizacao_dias):
+            continue
+        if sessao.scalars(select(BuscaAtiva).where(BuscaAtiva.quinhao_id == q.id)).first():
+            continue
+        caso = sessao.get(Caso, q.caso_id)
+        busca = BuscaAtiva(sandbox_id=sb, quinhao_id=q.id, aberta_em=momento)
+        sessao.add(busca)
+        sessao.flush()
+        auditoria.registrar(sessao, sb, objeto=f"quinhao:{q.id}", acao="abrir_busca_ativa", papel="sistema",
+                            caso_id=q.caso_id, detalhe={"busca_id": busca.id,
+                                                        "dias_sem_resposta_min": est.localizacao_dias})
+        for assessor in sessao.scalars(select(Pessoa).where(Pessoa.sandbox_id == sb, Pessoa.tipo == "assessor")):
+            _mensagem(sessao, sb, assessor, "Busca ativa",
+                      f"Um beneficiário do protocolo {caso.protocolo} não respondeu em {est.localizacao_dias} dias. "
+                      "Veja a sua fila e tente outro canal.", canais=("email",))
+        abertas += 1
+    return abertas
+
+
+def registrar_contato(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, canal: str, resultado: str,
+                      nota: str | None = None) -> ContatoAssessor:
+    _exigir_tipo(ator, "assessor")
+    q = _obter(sessao, Quinhao, quinhao_id, sb)
+    busca = _busca_aberta(sessao, q)
+    if busca is None:
+        raise TransicaoInvalida("Não há busca ativa aberta para este quinhão.")
+    if canal not in CANAIS_CONTATO:
+        raise RegraViolada(f"Canal deve ser um destes: {', '.join(sorted(CANAIS_CONTATO))}.")
+    if resultado not in RESULTADOS_CONTATO:
+        raise RegraViolada(f"Resultado deve ser um destes: {', '.join(sorted(RESULTADOS_CONTATO))}.")
+    contato = ContatoAssessor(sandbox_id=sb, busca_id=busca.id, assessor_id=ator.id, canal=canal,
+                              resultado=resultado, nota=(nota or "").strip()[:500] or None,
+                              instante=agora(sessao, sb))
+    sessao.add(contato)
+    sessao.flush()
+    reenviado = resultado == "localizado"
+    # na trilha: só canal e resultado (a nota pode ter dado pessoal)
+    auditoria.registrar(sessao, sb, objeto=f"quinhao:{q.id}", acao="registrar_contato", papel="assessor",
+                        ator_id=ator.id, caso_id=q.caso_id,
+                        detalhe={"busca_id": busca.id, "canal": canal, "resultado": resultado,
+                                 "codigo_reenviado": reenviado})
+    if reenviado:
+        benef = sessao.get(Pessoa, q.beneficiario_id)
+        destinatario = sessao.get(Pessoa, q.representante_id) if q.representante_id else benef
+        _mensagem(sessao, sb, destinatario, "Seu código de acesso",
+                  f"Olá, {_primeiro_nome(destinatario)}. Conforme falamos, aqui está o seu código de acesso ao "
+                  f"portal: {q.codigo_acesso}. Mensagem FICTÍCIA.", canais=canais_do_quinhao(sessao, q))
+        _concluir_busca(sessao, q, "localizado", ator)
+    return contato
 
 
 def _contestacoes_abertas(sessao: Session, q: Quinhao) -> list[Contestacao]:

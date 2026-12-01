@@ -89,6 +89,12 @@ class ContestacaoIn(BaseModel):
     quinhao_id: int | None = None
 
 
+class ContatoIn(BaseModel):
+    canal: str = Field(description="telefone | email | whatsapp | sms | presencial | carta")
+    resultado: str = Field(description="localizado | sem_resposta | dados_desatualizados")
+    nota: str | None = Field(None, max_length=500, description="Anotação livre. NÃO vai para a trilha.")
+
+
 class RecusaIn(BaseModel):
     motivo: str = Field(min_length=1, max_length=1000)
 
@@ -214,6 +220,29 @@ def prova_de_vida(request: Request, sb: str = SB, persona: str = PERSONA):
 def inatividade(request: Request, sb: str = SB):
     return _acao(request, sb, None, "verificar_inatividade", "sistema",
                  lambda s, _: {"alertas_abertos": cartorio.verificar_inatividade(s, sb)})
+
+
+@r.post("/sistema/busca-ativa", tags=["sistema"],
+        summary="Abre a busca ativa de quem não usou o código em `localizacao_dias` (também roda no sincronizar)")
+def busca_ativa(request: Request, sb: str = SB):
+    return _acao(request, sb, None, "busca_ativa", "sistema",
+                 lambda s, _: {"buscas_abertas": cartorio.atualizar_buscas_ativas(s, sb)})
+
+
+# ------------------------------------------------------------------ assessor
+@r.get("/assessor/fila", tags=["assessor"], summary="Busca ativa: beneficiários que não responderam")
+def fila_assessor(request: Request, sb: str = SB, persona: str = PERSONA):
+    return _ler(request, sb, persona, lambda s, a: consultas.fila_assessor(s, sb, a))
+
+
+@r.post("/quinhoes/{quinhao_id}/contatos", tags=["assessor"],
+        summary="Assessor registra uma tentativa de contato (auditada; 'localizado' reenvia o código)")
+def contato(quinhao_id: int, corpo: ContatoIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        ct = cartorio.registrar_contato(s, sb, a, quinhao_id, corpo.canal, corpo.resultado, corpo.nota)
+        return {"contato_id": ct.id, "resultado": ct.resultado,
+                "busca_concluida": ct.resultado == "localizado"}
+    return _acao(request, sb, persona, "registrar_contato", f"quinhao:{quinhao_id}", fn)
 
 
 # ------------------------------------------------------------------ evento / caso

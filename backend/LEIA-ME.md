@@ -52,6 +52,7 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 | Minha sucessão (titular) | `GET /api/titular/sucessao`, `POST /api/titular/instrucoes`, `POST /api/titular/prova-de-vida` |
 | Comunicar falecimento | `POST /api/eventos`, `POST /api/casos/{id}/documentos` |
 | Caixa de entrada | `GET /api/caixa-de-entrada` |
+| Assessor (busca ativa) | `GET /api/assessor/fila`, `POST /api/quinhoes/{id}/contatos`, `POST /api/sistema/busca-ativa` |
 | Portal do beneficiário | `POST /api/acesso`, `GET /api/quinhoes/{id}`, `POST .../identidade`, `POST .../documentos`, `GET .../simulacao`, `POST .../escolha` |
 | Guardião | `GET /api/casos/{id}`, `POST /api/casos/{id}/confirmacoes`, `POST /api/casos/{id}/recusas` |
 | Analista | `GET /api/analista/fila`, `POST /api/quinhoes/{id}/revisao`, `POST /api/contestacoes/{id}/decisao`, `POST /api/casos/{id}/arquivamento` |
@@ -65,6 +66,8 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 - **Instrução por beneficiário:** cada item de `indicacoes` em `POST /api/titular/instrucoes` aceita `observacao` (até 500 caracteres). Ela aparece no histórico do titular (`GET /api/titular/sucessao`) e, para o beneficiário ou o representante, em `GET /api/quinhoes/{id}` → `instrucao_do_titular`, **só depois da identidade verificada**. O texto nunca entra na trilha; só o hash da instrução o cobre.
 
 - **Guardião discorda do evento:** `POST /api/casos/{id}/recusas {motivo}`. Cada guardião se manifesta uma vez (confirma **ou** discorda). A recusa vai para a trilha (sem o motivo, que só o analista vê na fila), avisa os analistas e torna a revisão humana **obrigatória** em todos os quinhões, mesmo em A. Se as recusas tornarem impossível chegar a k confirmações, o caso vai para `ANALISE_HUMANA`: nada é executado, e o analista arquiva com `POST /api/casos/{id}/arquivamento {justificativa, documento_externo}` (caso `ARQUIVADO`) ou o titular prova que está vivo (caso `REVOGADO`). `GET /api/analista/fila` traz `recusas` e `impasses`; `GET /api/casos/{id}` traz `recusas` e `minha_manifestacao`.
+
+- **Busca ativa:** quinhão `NOTIFICADO` há mais de `localizacao_dias` (7, em `regras/estrutura.yaml`) sem uso do código entra em `GET /api/assessor/fila`, com os dados de contato (do representante, se o beneficiário for menor). Roda dentro de `sincronizar()` (chamado ao avançar o relógio, escolher e executar) e na rota `POST /api/sistema/busca-ativa`. O assessor registra cada tentativa em `POST /api/quinhoes/{id}/contatos {canal, resultado, nota?}`; a trilha guarda canal e resultado, nunca a nota. `localizado` reenvia o código e conclui a busca; usar o código ou sair de `NOTIFICADO` também a conclui.
 
 ### Erros: um formato só
 

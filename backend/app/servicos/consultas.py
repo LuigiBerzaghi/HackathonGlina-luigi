@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 from app.dominio.erros import PermissaoNegada
 from app.models import (
     AlertaProvaDeVida,
+    BuscaAtiva,
+    ContatoAssessor,
     Auditoria,
     Caso,
     Confirmacao,
@@ -197,6 +199,35 @@ def fila_executor(sessao: Session, sb: str, ator: Pessoa) -> list[dict]:
                                               Quinhao.estado.in_(["PRAZO_CONTESTACAO", "PRONTO"]))).all()
     return [{"quinhao_id": q.id, "beneficiario": sessao.get(Pessoa, q.beneficiario_id).chave, "estado": q.estado,
              "saida": q.saida_escolhida, "condicoes": cartorio.condicoes_execucao(sessao, q)} for q in qs]
+
+
+def fila_assessor(sessao: Session, sb: str, ator: Pessoa) -> list[dict]:
+    """Buscas ativas abertas: quem não respondeu, por onde já se tentou e como contatar."""
+    if ator.tipo != "assessor":
+        raise PermissaoNegada("Fila exclusiva do assessor.")
+    momento = agora(sessao, sb)
+    saida = []
+    for b in sessao.scalars(select(BuscaAtiva).where(BuscaAtiva.sandbox_id == sb, BuscaAtiva.estado == "ABERTA")
+                            .order_by(BuscaAtiva.id)):
+        q = sessao.get(Quinhao, b.quinhao_id)
+        caso_ = sessao.get(Caso, q.caso_id)
+        benef = sessao.get(Pessoa, q.beneficiario_id)
+        contato = sessao.get(Pessoa, q.representante_id) if q.representante_id else benef
+        tentativas = sessao.scalars(select(ContatoAssessor).where(ContatoAssessor.busca_id == b.id)
+                                    .order_by(ContatoAssessor.id)).all()
+        saida.append({
+            "busca_id": b.id, "quinhao_id": q.id, "protocolo": caso_.protocolo,
+            "beneficiario": benef.chave, "falar_com": {"chave": contato.chave, "nome": contato.nome,
+                                                       "email": contato.email, "telefone": contato.telefone,
+                                                       "e_representante": contato.id != benef.id},
+            "canais_ja_usados": list(cartorio.canais_do_quinhao(sessao, q)),
+            "notificado_em": _iso(q.notificado_em),
+            "dias_sem_resposta": (momento - utc(q.notificado_em)).days if q.notificado_em else None,
+            "aberta_em": _iso(b.aberta_em),
+            "tentativas": [{"canal": t.canal, "resultado": t.resultado, "nota": t.nota,
+                            "instante": _iso(t.instante)} for t in tentativas],
+        })
+    return saida
 
 
 def caixa_de_entrada(sessao: Session, sb: str, ator: Pessoa) -> list[dict]:
