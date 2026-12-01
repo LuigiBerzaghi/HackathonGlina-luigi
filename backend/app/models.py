@@ -266,6 +266,81 @@ class Execucao(Base):
     instante: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class Carteira(Base):
+    """Carteira no mercado secundário (espelho do que os contratos guardariam na rede de teste).
+
+    O ÚNICO dado sobre a pessoa que iria para a rede é `aprovada` (sim/não) ligado a um endereço
+    pseudônimo. O vínculo `pessoa_id` fica só aqui, no cadastro do cartório, fora da rede."""
+
+    __tablename__ = "carteira"
+    __table_args__ = (UniqueConstraint("sandbox_id", "endereco"), UniqueConstraint("sandbox_id", "rotulo"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sandbox_id: Mapped[str] = mapped_column(ForeignKey("sandbox.id"), index=True)
+    pessoa_id: Mapped[int | None] = mapped_column(ForeignKey("pessoa.id"), nullable=True, unique=True)
+    rotulo: Mapped[str] = mapped_column(String(40))  # chave da persona, "tesouraria" ou "custodiante"
+    endereco: Mapped[str] = mapped_column(String(42))
+    aprovada: Mapped[bool] = mapped_column(Boolean, default=False)
+    em_sucessao: Mapped[bool] = mapped_column(Boolean, default=False)
+    isenta_concentracao: Mapped[bool] = mapped_column(Boolean, default=False)
+    cotas: Mapped[int] = mapped_column(Integer, default=0)
+    reservado: Mapped[int] = mapped_column(Integer, default=0)
+    centavos: Mapped[int] = mapped_column(Integer, default=0)  # dólar de teste (tUSD)
+    # a carência viaja com as cotas: guardamos o início mais recente (o que deixa mais meses faltando)
+    carencia_inicio: Mapped[date | None] = mapped_column(Date, nullable=True)
+    ultima_entrada: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class OfertaMercado(Base):
+    """Oferta de venda. De sucessão: o cartório vende o quinhão e o dinheiro vai para o beneficiário."""
+
+    __tablename__ = "oferta_mercado"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sandbox_id: Mapped[str] = mapped_column(ForeignKey("sandbox.id"), index=True)
+    vendedor_id: Mapped[int] = mapped_column(ForeignKey("carteira.id"))
+    recebedor_id: Mapped[int] = mapped_column(ForeignKey("carteira.id"))
+    quantidade: Mapped[int] = mapped_column(Integer)
+    estado: Mapped[str] = mapped_column(String(14), default="ABERTA")  # ABERTA|COMPROMETIDA|LIQUIDADA|CANCELADA
+    sucessao: Mapped[bool] = mapped_column(Boolean, default=False)
+    quinhao_id: Mapped[int | None] = mapped_column(ForeignKey("quinhao.id"), nullable=True, index=True)
+    referencia: Mapped[str | None] = mapped_column(String(66), nullable=True)
+    proposta_aceita_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PropostaMercado(Base):
+    __tablename__ = "proposta_mercado"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sandbox_id: Mapped[str] = mapped_column(ForeignKey("sandbox.id"), index=True)
+    oferta_id: Mapped[int] = mapped_column(ForeignKey("oferta_mercado.id"), index=True)
+    comprador_id: Mapped[int] = mapped_column(ForeignKey("carteira.id"))
+    preco_centavos: Mapped[int] = mapped_column(Integer)
+    estado: Mapped[str] = mapped_column(String(12), default="PENDENTE")  # PENDENTE|ACEITA|LIQUIDADA|CANCELADA
+    criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class MovimentoMercado(Base):
+    """Livro de movimentos (o que a rede registraria). Só endereços (carteiras) e valores.
+
+    `ref_sucessao` é única por sandbox: cada quinhão movimenta cotas UMA vez (como `referenciaUsada`
+    no contrato). Fica preenchida só no movimento de cotas da execução de um quinhão."""
+
+    __tablename__ = "movimento_mercado"
+    __table_args__ = (UniqueConstraint("sandbox_id", "ref_sucessao"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sandbox_id: Mapped[str] = mapped_column(ForeignKey("sandbox.id"), index=True)
+    ativo: Mapped[str] = mapped_column(String(4))  # COTA | USD
+    # emissao | transferencia | sucessao | resgate | liquidacao | pagamento | spread
+    tipo: Mapped[str] = mapped_column(String(14))
+    modo: Mapped[int] = mapped_column(Integer, default=0)
+    de_id: Mapped[int | None] = mapped_column(ForeignKey("carteira.id"), nullable=True)
+    para_id: Mapped[int | None] = mapped_column(ForeignKey("carteira.id"), nullable=True)
+    quantidade: Mapped[int] = mapped_column(Integer)
+    oferta_id: Mapped[int | None] = mapped_column(ForeignKey("oferta_mercado.id"), nullable=True)
+    quinhao_id: Mapped[int | None] = mapped_column(ForeignKey("quinhao.id"), nullable=True)
+    ref_sucessao: Mapped[str | None] = mapped_column(String(66), nullable=True)
+    instante: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class AlertaProvaDeVida(Base):
     __tablename__ = "alerta_prova_de_vida"
     id: Mapped[int] = mapped_column(primary_key=True)

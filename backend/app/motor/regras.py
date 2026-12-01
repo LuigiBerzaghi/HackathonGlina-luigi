@@ -77,6 +77,23 @@ class Regra(BaseModel):
     contestacao_suspende: Literal["quinhao", "caso"]
 
 
+class MercadoSecundario(BaseModel):
+    """Parâmetros do mercado secundário (ponte com o D-9). Os mesmos valores iniciais dos contratos."""
+    cotacao_tela_usd: float = Field(default=10.0, gt=0)      # publicada pelo oráculo
+    spread_bps: int = Field(default=100, ge=0, le=500)         # receita da estrutura (máx. 5 %, como no contrato)
+    tarifa_usd: float = Field(default=10.0, ge=0, le=100)      # por liquidação
+    permanencia_minima_dias: int = Field(default=30, ge=0, le=180)
+    limite_concentracao_bps: int = Field(default=1000, ge=100, le=10_000)
+
+    @property
+    def tela_centavos(self) -> int:
+        return round(self.cotacao_tela_usd * 100)
+
+    @property
+    def tarifa_centavos(self) -> int:
+        return round(self.tarifa_usd * 100)
+
+
 class Estrutura(BaseModel):
     nome: str
     jurisdicao: str
@@ -86,7 +103,11 @@ class Estrutura(BaseModel):
     tarifa_fixa_usd: float
     inatividade_dias: int
     localizacao_dias: int
-    desagio_secundario: float = Field(default=0.03, ge=0, lt=1)
+    mercado: MercadoSecundario = MercadoSecundario()
+
+    @property
+    def penalidade_maxima_bps(self) -> int:
+        return round(self.penalidade_maxima * 10_000)
 
 
 @lru_cache

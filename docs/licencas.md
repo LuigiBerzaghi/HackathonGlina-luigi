@@ -87,3 +87,15 @@ pip-licenses --fail-on="GPL;LGPL;AGPL;MPL;Mozilla;EPL;CDDL;EUPL;SSPL" --ignore-p
 ```
 
 O front (P2) deve listar aqui as próprias dependências (por exemplo, com `npx license-checker --summary`).
+
+## Contratos Solidity (pasta `contracts/`)
+
+As bibliotecas dos contratos estão **copiadas** em `contracts/lib/`, só os arquivos usados, com os textos de licença, para o projeto compilar sem `git submodule`:
+
+| Biblioteca | Versão | Licença | Fonte |
+|---|---|---|---|
+| OpenZeppelin Contracts (AccessControl, ERC20, Pausable, ReentrancyGuard, Math, Strings) | 5.1.0 | MIT | https://github.com/OpenZeppelin/openzeppelin-contracts/tree/v5.1.0 |
+| forge-std (só nos testes e scripts) | 1.9.4 | MIT ou Apache-2.0 (usamos sob MIT) | https://github.com/foundry-rs/forge-std/tree/v1.9.4 |
+| Foundry (ferramenta, não vai junto) | 1.5.1 | MIT ou Apache-2.0 | https://github.com/foundry-rs/foundry |
+
+Nada copyleft. Os contratos do projeto são MIT (`// SPDX-License-Identifier: MIT`).

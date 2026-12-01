@@ -13,11 +13,14 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     Auditoria,
+    Carteira,
     Caso,
     Confirmacao,
     Contestacao,
     Execucao,
     Instrucao,
+    MovimentoMercado,
+    OfertaMercado,
     Parecer,
     Pessoa,
     Quinhao,
@@ -36,7 +39,19 @@ DESCRICAO = {
     6: "Caso revogado ou arquivado nunca executa.",
     7: "Menor nunca recebe em carteira própria, resgata nem vende no mercado secundário.",
     8: "Toda mudança de estado está na trilha e a cadeia de hash fecha.",
+    9: "Mercado secundário: nenhuma cota ou dólar de teste se move se a carteira de origem ou a de destino não "
+       "estava na lista de aprovados naquele momento; a carteira do titular em sucessão só se move pelo cartório.",
+    10: "Mercado secundário: cotas e dólares se conservam (o saldo de cada carteira é a soma dos seus movimentos) "
+        "e o reservado em ofertas nunca passa do saldo.",
+    11: "Sucessão no mercado: cada quinhão movimenta cotas uma única vez, sempre junto com a sua execução, para o "
+        "destino que a saída escolhida manda (beneficiário, custodiante, queima no resgate ou comprador na venda).",
 }
+
+# ação na trilha -> efeito na lista de aprovados / no bloqueio de sucessão (relidos de forma independente)
+_LISTA = {"aprovar_carteira": True, "desaprovar_carteira": False}
+_SUCESSAO = {"bloquear_carteira": True, "desbloquear_carteira": False}
+_DESTINO_DA_SAIDA = {"portabilidade_propria": "beneficiario", "portabilidade_custodiante": "custodiante",
+                     "custodia_menor": "custodiante", "resgate": None, "venda_secundario": "comprador"}
 
 
 def checar(s: Session, sb: str) -> list[str]:
@@ -127,6 +142,8 @@ def checar(s: Session, sb: str) -> list[str]:
                 if q.estado == "EXECUTADO":
                     v.append(f"I6: quinhão {q.id} executado em caso revogado")
 
+    v += _mercado(s, sb, execs)
+
     # I8
     cadeia = auditoria.verificar(s, sb)
     if not cadeia["integra"]:
@@ -139,4 +156,78 @@ def checar(s: Session, sb: str) -> list[str]:
         for obj in s.scalars(select(modelo).where(modelo.sandbox_id == sb)):
             if ultimos.get(f"{nome}:{obj.id}") != obj.estado:
                 v.append(f"I8: {nome} {obj.id} em {obj.estado} sem evento na trilha")
+    return v
+
+
+def _mercado(s: Session, sb: str, execs: list[Execucao]) -> list[str]:
+    """I9, I10 e I11 — relendo a trilha e o livro de movimentos, sem usar o serviço do mercado."""
+    v: list[str] = []
+    carteiras = {c.id: c for c in s.scalars(select(Carteira).where(Carteira.sandbox_id == sb))}
+
+
+    # I9: reproduz a trilha em ordem e confere cada movimento contra a lista daquele instante
+    aprovada: dict[str, bool] = {}
+    em_sucessao: dict[str, bool] = {}
+    for a in s.scalars(select(Auditoria).where(Auditoria.sandbox_id == sb).order_by(Auditoria.seq)):
+        d = a.detalhe or {}
+        if a.acao in _LISTA:
+            aprovada[d["endereco"]] = _LISTA[a.acao]
+        elif a.acao in _SUCESSAO:
+            em_sucessao[d["endereco"]] = _SUCESSAO[a.acao]
+        elif a.acao in ("mover_cota", "mover_usd"):
+            de, para = d.get("de"), d.get("para")
+            if de and not aprovada.get(de):
+                v.append(f"I9: {a.objeto} saiu de carteira fora da lista ({de[:10]}…)")
+            if para and not aprovada.get(para):
+                v.append(f"I9: {a.objeto} entrou em carteira fora da lista ({para[:10]}…)")
+            if a.acao == "mover_cota":
+                pelo_cartorio = bool(d.get("modo", 0) & 1)
+                if de and em_sucessao.get(de) and not pelo_cartorio:
+                    v.append(f"I9: {a.objeto} moveu a carteira em sucessão sem ser pelo cartório")
+                if para and em_sucessao.get(para):
+                    v.append(f"I9: {a.objeto} entrou numa carteira em sucessão")
+
+    # I10: conservação por carteira e reservas cobertas
+    movs = s.scalars(select(MovimentoMercado).where(MovimentoMercado.sandbox_id == sb)).all()
+    for cid, c in carteiras.items():
+        for ativo, saldo in (("COTA", c.cotas), ("USD", c.centavos)):
+            soma = sum(m.quantidade for m in movs if m.ativo == ativo and m.para_id == cid) - \
+                sum(m.quantidade for m in movs if m.ativo == ativo and m.de_id == cid)
+            if soma != saldo:
+                v.append(f"I10: carteira {cid} com saldo de {ativo} {saldo} diferente dos movimentos ({soma})")
+        reservado = sum(o.quantidade for o in s.scalars(select(OfertaMercado).where(
+            OfertaMercado.vendedor_id == cid, OfertaMercado.estado.in_(("ABERTA", "COMPROMETIDA")))))
+        if c.reservado != reservado or not 0 <= c.reservado <= c.cotas:
+            v.append(f"I10: carteira {cid} com reservado {c.reservado} (ofertas: {reservado}, saldo: {c.cotas})")
+
+    # I11: movimento de sucessão <-> execução, um por quinhão, para o destino certo
+    sucessao = [m for m in movs if m.ativo == "COTA" and m.ref_sucessao]
+    por_quinhao = Counter(m.quinhao_id for m in sucessao)
+    for qid, n in por_quinhao.items():
+        if n > 1:
+            v.append(f"I11: quinhão {qid} movimentou cotas {n} vezes")
+    exec_por_quinhao = {e.quinhao_id: e for e in execs}
+    for m in sucessao:
+        ex = exec_por_quinhao.get(m.quinhao_id)
+        if ex is None:
+            v.append(f"I11: movimento {m.id} de sucessão sem execução do quinhão {m.quinhao_id}")
+            continue
+        q = s.get(Quinhao, m.quinhao_id)
+        destino = _DESTINO_DA_SAIDA.get(ex.tipo)
+        para = carteiras.get(m.para_id)
+        if destino is None and m.para_id is not None:
+            v.append(f"I11: resgate do quinhão {q.id} mandou cotas para uma carteira")
+        elif destino == "beneficiario" and (para is None or para.pessoa_id != q.beneficiario_id):
+            v.append(f"I11: portabilidade do quinhão {q.id} não foi para a carteira do beneficiário")
+        elif destino == "custodiante" and (para is None or para.rotulo != "custodiante"):
+            v.append(f"I11: custódia do quinhão {q.id} não foi para o custodiante")
+        elif destino == "comprador" and m.tipo != "liquidacao":
+            v.append(f"I11: venda do quinhão {q.id} sem liquidação no mercado")
+        benef = s.get(Pessoa, q.beneficiario_id)
+        i = idade(benef.data_nascimento, utc(m.instante).date())
+        if para is not None and para.pessoa_id == benef.id and i is not None and i < 18:
+            v.append(f"I7: menor recebeu cotas na carteira própria (movimento {m.id})")
+    for qid, ex in exec_por_quinhao.items():
+        if por_quinhao.get(qid, 0) != 1:
+            v.append(f"I11: execução {ex.id} sem exatamente um movimento de cotas na carteira")
     return v

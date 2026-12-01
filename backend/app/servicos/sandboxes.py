@@ -26,6 +26,10 @@ _SAL_PROCESSO = secrets.token_hex(16)
 
 # Ordem de remoção respeitando as chaves estrangeiras. ":sb" é o sandbox expirado.
 _LIMPEZA = [
+    "DELETE FROM movimento_mercado WHERE sandbox_id = :sb",
+    "DELETE FROM proposta_mercado WHERE sandbox_id = :sb",
+    "DELETE FROM oferta_mercado WHERE sandbox_id = :sb",
+    "DELETE FROM carteira WHERE sandbox_id = :sb",
     "DELETE FROM contato_assessor WHERE sandbox_id = :sb",
     "DELETE FROM busca_ativa WHERE sandbox_id = :sb",
     "DELETE FROM execucao WHERE sandbox_id = :sb",

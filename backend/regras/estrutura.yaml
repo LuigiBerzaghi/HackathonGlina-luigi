@@ -8,7 +8,15 @@ penalidade_maxima: 0.08      # 8 % no início da carência, cai linearmente até
 tarifa_fixa_usd: 10
 inatividade_dias: 90         # só dispara prova de vida; NUNCA transfere
 localizacao_dias: 7          # sem resposta dos canais -> busca ativa do assessor
-# Ponte com o D-9 (FICTÍCIO): vender as cotas no mercado secundário simulado.
-# preço por cota = preco_cota_usd × (1 − desagio_secundario); sem penalidade de carência
-# (quem compra herda a carência), mas paga o deságio e a tarifa fixa.
-desagio_secundario: 0.03
+# Ponte com o D-9 (FICTÍCIO): mercado secundário fechado às carteiras aprovadas.
+# Os mesmos parâmetros iniciais dos contratos (contracts/src/MercadoSecundario.sol e CotaLina.sol).
+#   piso       = cotação de tela × (1 − penalidade de saída antecipada que falta)  -> valor de resgate de hoje
+#   teto       = cotação de tela                                                  -> nunca mais caro que cota nova
+#   referência = meio da faixa (quem vende e quem compra dividem a penalidade evitada)
+#   quem vende recebe preço × cotas − spread − tarifa; quem compra herda a carência que falta
+mercado:
+  cotacao_tela_usd: 10.00        # publicada pelo oráculo (na demo, fixa)
+  spread_bps: 100                # 1 % do valor negociado fica com a estrutura
+  tarifa_usd: 10.00              # por liquidação
+  permanencia_minima_dias: 30    # depois de receber cotas, só revende depois disso
+  limite_concentracao_bps: 1000  # nenhuma carteira comum passa de 10 % das cotas emitidas

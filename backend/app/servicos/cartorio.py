@@ -38,7 +38,7 @@ from app.models import (
 from app.motor import parecer as motor_parecer
 from app.motor import penalidade
 from app.motor import regras as motor_regras
-from app.servicos import auditoria, documentos
+from app.servicos import auditoria, documentos, mercado
 from app.servicos import relogio  # noqa: F401  (usado pelos testes de invariantes)
 from app.servicos.relogio import agora, hoje, idade, utc
 from app.servicos.transicoes import transicionar
@@ -276,6 +276,7 @@ def provar_vida(sessao: Session, sb: str, ator: Pessoa) -> dict:
     for q in quinhoes:
         if q.estado not in estados.QUINHAO_FINAIS:
             transicionar(sessao, q, "revogar", "REVOGADO", papel="titular", ator_id=ator.id)
+    mercado.encerrar_sucessao(sessao, sb, caso, "prova_de_vida")  # carteira volta a movimentar; ofertas caem
     return {"alertas_fechados": fechados, "caso_revogado": caso.id}
 
 
@@ -346,6 +347,8 @@ def comunicar_evento(sessao: Session, sb: str, ator: Pessoa, titular_chave: str,
                                  "confirmacoes_necessarias": caso.confirmacoes_necessarias})
     for d in docs:
         _registrar_evidencia(sessao, sb, caso, None, d, ator, {titular.chave})
+    # a carteira do titular para de se mover sozinha: só o cartório a movimenta (mercado secundário)
+    mercado.bloquear_para_sucessao(sessao, sb, caso)
     _talvez_aceitar_documentos_evento(sessao, caso, regra)
     return caso
 
@@ -467,6 +470,7 @@ def arquivar_caso(sessao: Session, sb: str, ator: Pessoa, caso_id: int, justific
         raise RegraViolada("O arquivamento exige justificativa e referência ao documento externo (fictício).")
     transicionar(sessao, caso, "arquivar", "ARQUIVADO", papel="analista", ator_id=ator.id,
                  detalhe={"documento_externo": documento_externo.strip()[:120], "recusas": total_recusas(sessao, caso.id)})
+    mercado.encerrar_sucessao(sessao, sb, caso, "arquivamento")
     _mensagem(sessao, sb, sessao.get(Pessoa, caso.comunicante_id), "Atualização do seu comunicado",
               f"O protocolo {caso.protocolo} foi encerrado sem nenhuma transferência. A sucessão segue pelo "
               "processo jurídico tradicional. Mensagem FICTÍCIA.")
@@ -599,6 +603,8 @@ def enviar_identidade(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, d
     q.identidade_verificada = True
     transicionar(sessao, q, "verificar_identidade", "EM_VERIFICACAO", papel=papel, ator_id=ator.id,
                  versoes_regras=regra.versoes, detalhe={"placar_facial": placar_facial, "minimo": minimo})
+    # identidade verificada: a carteira do beneficiário adulto entra na lista de aprovados (um sim, na rede)
+    mercado.aprovar_por_identidade(sessao, sb, q)
     for d in outros_docs or []:
         _registrar_doc_quinhao(sessao, sb, ator, q, d)
     reavaliar(sessao, q)
@@ -845,20 +851,23 @@ def simular_saidas(sessao: Session, q: Quinhao) -> list[dict]:
 def escolher_saida(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, saida: str) -> Quinhao:
     q = _obter(sessao, Quinhao, quinhao_id, sb)
     papel = _exigir_beneficiario(sessao, ator, q)
-    if q.estado != "PRAZO_CONTESTACAO":
-        raise TransicaoInvalida("A escolha só é feita depois da aprovação, durante o prazo de contestação.")
+    if q.estado not in ("PRAZO_CONTESTACAO", "PRONTO"):
+        raise TransicaoInvalida("A escolha só é feita depois da aprovação (durante o prazo de contestação ou "
+                                "enquanto a execução não acontece).")
     p = parecer_atual(sessao, q)
     if p is None or p.resultado != "APROVA" or saida not in p.saidas_permitidas:
         raise RegraViolada(f"Saída '{saida}' não é permitida pelo parecer. Permitidas: "
                            f"{', '.join(p.saidas_permitidas) if p else 'nenhuma'}.", regra="saida_permitida")
     q.saida_escolhida = saida
+    oferta = mercado.sincronizar_escolha(sessao, sb, q, ator.id)  # venda: o cartório oferta o quinhão
     sim = next(s for s in simular_saidas(sessao, q) if s["saida"] == saida)
     auditoria.registrar(sessao, sb, objeto=f"quinhao:{q.id}", acao="escolher_saida", papel=papel,
                         ator_id=ator.id, caso_id=q.caso_id, versoes_regras=p.versoes_regras,
                         detalhe={"saida": saida, "penalidade_usd": sim["penalidade_usd"],
                                  "desagio_usd": sim.get("desagio_usd", 0.0),
                                  "liquido_usd": sim["liquido_usd"],
-                                 "formula": "desagio_v1" if saida == "venda_secundario" else "penalidade_v1"})
+                                 "oferta_mercado": oferta.id if oferta else None,
+                                 "formula": "mercado_v2" if saida == "venda_secundario" else "penalidade_v1"})
     sincronizar(sessao, sb)
     return q
 
@@ -868,6 +877,7 @@ def sincronizar(sessao: Session, sb: str) -> int:
     Também abre (e fecha) as buscas ativas do assessor."""
     momento = agora(sessao, sb)
     atualizar_buscas_ativas(sessao, sb)
+    mercado.limpar_ofertas_de_sucessao(sessao, sb)
     n = 0
     for q in sessao.scalars(select(Quinhao).where(Quinhao.sandbox_id == sb, Quinhao.estado == "PRAZO_CONTESTACAO")):
         caso = sessao.get(Caso, q.caso_id)
@@ -1006,7 +1016,15 @@ def condicoes_execucao(sessao: Session, q: Quinhao) -> list[dict]:
          "detalhe": f"Saída escolhida: {q.saida_escolhida or 'nenhuma'}."},
         {"condicao": "menor_em_custodia", "ok": (not menor) or q.saida_escolhida == "custodia_menor",
          "detalhe": "Beneficiário menor só recebe em custódia."},
+        _condicao_mercado(sessao, q),
     ]
+
+
+def _condicao_mercado(sessao: Session, q: Quinhao) -> dict:
+    """As regras de transferência do mercado (as mesmas do contrato) também precisam deixar o movimento passar."""
+    b = mercado.checar_execucao(sessao, q.sandbox_id, q, q.saida_escolhida)
+    return {"condicao": "regras_de_transferencia", "ok": b is None, "codigo_bloqueio": b.codigo if b else 0,
+            "detalhe": b.motivo if b else "Carteiras aprovadas e regras de transferência permitem o movimento."}
 
 
 def executar(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, chave_idempotencia: str) -> Execucao:
@@ -1027,12 +1045,19 @@ def executar(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, chave_idem
         raise JaExecutado("Este quinhão já foi executado. Nenhuma execução duplicada.")
     pendentes = [c for c in condicoes_execucao(sessao, q) if not c["ok"]]
     if q.estado != "PRONTO" or pendentes:
+        extra = {"codigo_bloqueio": c["codigo_bloqueio"] for c in pendentes if c.get("codigo_bloqueio")}
         raise RegraViolada("Execução bloqueada: " + "; ".join(c["detalhe"] for c in pendentes) if pendentes
                            else f"Execução bloqueada: quinhão em {q.estado}.",
-                           regra="condicoes_execucao", pendentes=[c["condicao"] for c in pendentes])
+                           regra="condicoes_execucao", pendentes=[c["condicao"] for c in pendentes], **extra)
     pos = sessao.scalars(select(Posicao).where(Posicao.titular_id == caso.titular_id)).first()
     valores = penalidade.calcular(q.saida_escolhida, q.cotas, pos.data_aplicacao, hoje(sessao, sb),
                                   motor_regras.estrutura())
+    # o movimento na carteira (portabilidade, custódia, resgate ou liquidação da venda), pelas regras do mercado
+    movimento = mercado.executar_saida(sessao, sb, q, q.saida_escolhida, valores, ator.id)
+    if q.saida_escolhida == "venda_secundario":
+        valores = valores | movimento | {"preco_referencia_usd": valores["preco_referencia_usd"]}
+    else:
+        valores = valores | {"movimento": movimento}
     ex = Execucao(sandbox_id=sb, quinhao_id=q.id, chave_idempotencia=chave_idempotencia,
                   tipo=q.saida_escolhida, detalhes=valores, executor_id=ator.id, instante=agora(sessao, sb))
     sessao.add(ex)

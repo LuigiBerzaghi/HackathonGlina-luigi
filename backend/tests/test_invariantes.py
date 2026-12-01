@@ -1,8 +1,9 @@
 """Teste 27: milhares de ações aleatórias, por atores aleatórios, em ordem aleatória.
 
 Depois de CADA passo, o verificador independente (app/servicos/invariantes.py)
-confere as 8 invariantes. Se alguma ação levar a uma transferência fora das
-regras, o teste mostra a semente e a sequência para reproduzir.
+confere as 11 invariantes (as 3 últimas são do mercado secundário). Se alguma ação
+levar a uma transferência fora das regras, o teste mostra a semente e a sequência
+para reproduzir.
 
     INVARIANTES_SEQUENCIAS=200 INVARIANTES_PASSOS=60 pytest tests/test_invariantes.py
 """
@@ -15,8 +16,8 @@ import pytest
 from sqlalchemy import select
 
 from app.dominio.erros import ErroDominio
-from app.models import Caso, Contestacao, Quinhao
-from app.servicos import documentos, seeds
+from app.models import Carteira, Caso, Contestacao, OfertaMercado, PropostaMercado, Quinhao
+from app.servicos import documentos, mercado, seeds
 
 from .conftest import Demo, c
 
@@ -93,6 +94,16 @@ def _acao_guiada(demo: Demo, rnd: random.Random):
                 parte = rnd.choice(["chiara", "pedro", "sofia"])
                 opcoes.append((parte, lambda s_, a, cid=q.caso_id, qid=rnd.choice([None, q.id]):
                                c.contestar(s_, sb, a, cid, "Discordo da partilha", qid)))
+            if q.estado in {"PRAZO_CONTESTACAO", "PRONTO"} and q.saida_escolhida == "venda_secundario":
+                o = mercado.oferta_ativa_do_quinhao(s, q)
+                if o is not None and o.estado == "ABERTA":
+                    pend = s.scalars(select(PropostaMercado).where(PropostaMercado.oferta_id == o.id,
+                                                                   PropostaMercado.estado == "PENDENTE")).first()
+                    if pend is not None:
+                        opcoes.append((agente, lambda s_, a, pid=pend.id: mercado.aceitar(s_, sb, a, pid)))
+                    else:
+                        ref = mercado.faixa_de(s, sb, s.get(Carteira, o.vendedor_id))["referencia_centavos"]
+                        opcoes.append(("ines", lambda s_, a, oid=o.id, p=ref: mercado.propor(s_, sb, a, oid, p)))
             if q.estado == "PRAZO_CONTESTACAO" and q.saida_escolhida is None:
                 p = s.scalars(select(Parecer).where(Parecer.quinhao_id == q.id).order_by(Parecer.id.desc())).first()
                 if p and p.saidas_permitidas:
@@ -121,8 +132,11 @@ def _acao_caotica(demo: Demo, rnd: random.Random):
     escolha = rnd.choices(
         ["comunicar", "doc_evento", "confirmar", "identidade", "doc", "revisar", "contestar", "decidir",
          "escolher", "relogio", "executar", "prova_de_vida", "instrucao", "inatividade", "recusar", "arquivar",
-         "contato", "voltar"],
-        weights=[4, 2, 10, 8, 6, 7, 2, 2, 7, 4, 8, 1, 2, 1, 3, 1, 2, 2])[0]
+         "contato", "voltar", "mercado"],
+        weights=[4, 2, 10, 8, 6, 7, 2, 2, 7, 4, 8, 1, 2, 1, 3, 1, 2, 2, 14])[0]
+
+    if escolha == "mercado":
+        return _acao_mercado(demo, rnd, quem)
 
     if escolha == "comunicar":
         titular, jur = rnd.choice([("antonio", "A"), ("giulia", "B"), ("antonio", "B")])
@@ -206,6 +220,48 @@ def _acao_caotica(demo: Demo, rnd: random.Random):
     return None, lambda s, a: c.verificar_inatividade(s, sb)
 
 
+CLIENTES_MERCADO = ["ines", "otto", "antonio", "giulia", "sofia", "pedro", "chiara", "marco", "luca"]
+
+
+def _acao_mercado(demo: Demo, rnd: random.Random, quem: str):
+    """Ações caóticas no mercado secundário: transferir, ofertar, propor, aceitar, liquidar, cancelar e mexer
+    na lista. Atores e valores aleatórios; as regras decidem o que passa."""
+    sb = demo.sb
+    ofertas, propostas = _ids(demo, OfertaMercado), _ids(demo, PropostaMercado)
+    with demo.s() as s:
+        enderecos = [c.endereco for c in s.scalars(select(Carteira).where(Carteira.sandbox_id == sb))]
+    quem = rnd.choice(CLIENTES_MERCADO + [quem])
+    tipo = rnd.choice(["transferir", "ofertar", "propor", "aceitar", "liquidar", "cancelar", "lista", "cancelar_p"])
+    if tipo == "transferir":
+        with demo.s() as s:  # metade das vezes para carteiras da lista (tesouraria, Inês, António)
+            aprovadas = [c.endereco for c in s.scalars(select(Carteira).where(Carteira.sandbox_id == sb,
+                                                                              Carteira.aprovada))]
+        para = rnd.choice(aprovadas if rnd.random() < 0.5 else enderecos)
+        q = rnd.choice([0, 1, 10, 50, 50, 900, 3000, 12_000])
+        return rnd.choice(["ines", "ines", quem]), lambda s, a: mercado.transferir(s, sb, a, para, q)
+    if tipo == "ofertar":
+        q = rnd.choice([0, 10, 500, 2000, 6000])
+        return quem, lambda s, a: mercado.ofertar(s, sb, a, q)
+    if tipo == "propor" and ofertas:
+        oid, preco = rnd.choice(ofertas), rnd.choice([900, 949, 950, 975, 987, 993, 1000, 1001])
+        return rnd.choice(["ines", "ines", quem]), lambda s, a: mercado.propor(s, sb, a, oid, preco)
+    if tipo == "aceitar" and propostas:
+        pid = rnd.choice(propostas)
+        return quem, lambda s, a: mercado.aceitar(s, sb, a, pid)
+    if tipo == "liquidar" and propostas:
+        pid = rnd.choice(propostas)
+        return rnd.choice(["ines", quem]), lambda s, a: mercado.liquidar(s, sb, a, pid)
+    if tipo == "cancelar" and ofertas:
+        oid = rnd.choice(ofertas)
+        return quem, lambda s, a: mercado.cancelar_oferta(s, sb, a, oid)
+    if tipo == "cancelar_p" and propostas:
+        pid = rnd.choice(propostas)
+        return quem, lambda s, a: mercado.cancelar_proposta(s, sb, a, pid)
+    alvo, sim = rnd.choice(enderecos), rnd.random() < 0.6
+    return rnd.choice(["ana", "ana", quem]), lambda s, a: mercado.gestor_definir_aprovacao(
+        s, sb, a, alvo, sim, "sorteio_do_teste")
+
+
 @pytest.mark.parametrize("semente", range(SEQUENCIAS))
 def test_27_nenhuma_transferencia_fora_das_regras(fabrica, semente):
     rnd = random.Random(semente)
@@ -241,3 +297,26 @@ def test_27b_o_caminho_aleatorio_chega_a_executar(fabrica):
             total += s.scalar(select(func.count()).select_from(Execucao).where(Execucao.sandbox_id == demo.sb))
         assert demo.violacoes() == []
     assert total > 0, "nenhuma sequência chegou a executar: o gerador aleatório precisa de ajuste"
+
+
+def test_27c_o_caminho_aleatorio_chega_a_liquidar_vendas(fabrica):
+    """Sanidade: as sequências aleatórias também movimentam o mercado (não testam só recusas)."""
+    from app.models import MovimentoMercado
+    from sqlalchemy import func
+    total = {"liquidacao": 0, "sucessao": 0, "transferencia": 0}
+    for semente in range(15):
+        rnd = random.Random(20_000 + semente)
+        demo = Demo(fabrica)
+        for _ in range(120):
+            persona, fn = _acao_aleatoria(demo, rnd)
+            try:
+                demo.a(persona, fn)
+            except ErroDominio:
+                pass
+        with demo.s() as s:
+            for tipo in total:
+                total[tipo] += s.scalar(select(func.count()).select_from(MovimentoMercado).where(
+                    MovimentoMercado.sandbox_id == demo.sb, MovimentoMercado.tipo == tipo,
+                    MovimentoMercado.ativo == "COTA"))
+        assert demo.violacoes() == []
+    assert all(n > 0 for n in total.values()), total

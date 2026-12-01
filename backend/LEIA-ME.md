@@ -1,6 +1,6 @@
 # Backend — guia rápido (frente P1)
 
-O backend é feito em Python, com FastAPI e SQLite. Tudo o que o enunciado pede do lado do servidor já funciona e está testado: são **179 testes, que rodam em cerca de 1 minuto**, e o roteiro da demo é executado inteiro pelos testes.
+O backend é feito em Python, com FastAPI e SQLite. Tudo o que o enunciado pede do lado do servidor já funciona e está testado: são **218 testes, que rodam em cerca de 2 minutos**, e o roteiro da demo é executado inteiro pelos testes.
 
 ## Rodar
 
@@ -24,7 +24,9 @@ uvicorn app.main:app --reload                            # http://localhost:8000
 | `app/motor/parecer.py` | Função **pura**: regra + fatos → APROVA, NEGA, PEDE_DOCUMENTOS ou PENDENTE, com a fala da Lina | Explicável e fácil de testar |
 | `app/motor/penalidade.py` | Penalidade e simulação das saídas | `8% × meses restantes / 24` |
 | `app/servicos/cartorio.py` | Todas as ações: permissão → condição → transição | O coração do sistema |
-| `app/servicos/invariantes.py` | Verificador **independente** das 8 invariantes | "Provamos que nada sai fora das regras" |
+| `app/servicos/invariantes.py` | Verificador **independente** das 11 invariantes (3 do mercado) | "Provamos que nada sai fora das regras" |
+| `app/motor/mercado.py` | Regras de transferência e de preço do mercado secundário, **espelho dos contratos** | Mesmo código e mesmo motivo na rede e no cartório |
+| `app/servicos/mercado.py` | Carteiras aprovadas, ofertas, propostas, liquidação e a ponte com a sucessão | "Na rede, uma carteira aprovada é um endereço com um sim ou um não" |
 | `app/servicos/documentos.py` | Documentos fictícios assinados (Ed25519) | Autenticidade ≠ validade ≠ autorização |
 | `app/servicos/seeds.py` | As duas famílias e a "gaveta" de documentos de cada persona | Os dados da demo |
 | `app/api/rotas.py` | Rotas REST | O contrato com o front |
@@ -41,7 +43,7 @@ uvicorn app.main:app --reload                            # http://localhost:8000
   - índice único em `execucao.quinhao_id`;
   - chave de idempotência por pedido;
   - trava otimista (`lock_versao`).
-- **Defesa em profundidade:** antes de executar, `condicoes_execucao()` refaz as 8 checagens, mesmo que o estado já seja PRONTO.
+- **Defesa em profundidade:** antes de executar, `condicoes_execucao()` refaz as 9 checagens (a última é a das regras de transferência do mercado), mesmo que o estado já seja PRONTO.
 - **Recusas também vão para a trilha** (`recusado:<acao>`), sem dado pessoal: dizem quem tentou, o quê e qual regra barrou.
 - **O sistema não decide disputa:** para decidir uma contestação, o analista precisa citar um documento externo (fictício).
 - **Inatividade nunca transfere nada:** ela só abre um alerta de prova de vida. E a prova de vida revoga qualquer caso em andamento.
@@ -62,6 +64,7 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 | Guardião | `GET /api/casos/{id}`, `POST /api/casos/{id}/confirmacoes`, `POST /api/casos/{id}/recusas` |
 | Analista | `GET /api/analista/fila`, `POST /api/quinhoes/{id}/revisao`, `POST /api/contestacoes/{id}/decisao`, `POST /api/casos/{id}/arquivamento` |
 | Executor | `GET /api/executor/fila` (com a lista de condições), `POST /api/quinhoes/{id}/executar` + `Idempotency-Key` |
+| Mercado secundário | `GET /api/mercado`, `GET /api/mercado/carteiras`, `GET /api/mercado/minha-carteira`, `GET /api/mercado/ofertas/{id}`, `GET /api/mercado/simulacao`, `POST /api/mercado/verificar`, `POST /api/mercado/transferencias`, `POST /api/mercado/ofertas`, `POST /api/mercado/ofertas/{id}/propostas`, `POST /api/mercado/propostas/{id}/aceite`, `POST /api/mercado/propostas/{id}/liquidacao`, `POST .../cancelamento`, `POST /api/mercado/carteiras/{endereco}/aprovacao` (analista), `GET /api/mercado/codigos` |
 | Trilha | `GET /api/auditoria`, `GET /api/auditoria/verificar`, `GET /api/auditoria/invariantes`, `POST /api/demo/simular-adulteracao`, `GET /api/auditoria/ancora`, `POST /api/auditoria/ancorar` |
 | Regras | `GET /api/regras`, `GET /api/regras/exemplo-C`, `POST /api/regras` (analista), `POST /api/motor/simular` |
 | Diagrama | `GET /api/maquinas` (as máquinas em JSON) |
@@ -75,9 +78,15 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 
 - **Busca ativa:** quinhão `NOTIFICADO` há mais de `localizacao_dias` (7, em `regras/estrutura.yaml`) sem uso do código entra em `GET /api/assessor/fila`, com os dados de contato (do representante, se o beneficiário for menor). Roda dentro de `sincronizar()` (chamado ao avançar o relógio, escolher e executar) e na rota `POST /api/sistema/busca-ativa`. O assessor registra cada tentativa em `POST /api/quinhoes/{id}/contatos {canal, resultado, nota?}`; a trilha guarda canal e resultado, nunca a nota. `localizado` reenvia o código e conclui a busca; usar o código ou sair de `NOTIFICADO` também a conclui.
 
-- **Venda no mercado secundário (ponte com o D-9):** nova saída `venda_secundario`, permitida onde o resgate é permitido (nunca para menor). Preço por cota = US$ 10 × (1 − `desagio_secundario`), com 3% em `regras/estrutura.yaml`, sem penalidade de carência (quem compra a herda), menos a tarifa. `GET /api/quinhoes/{id}/simulacao` agora compara as saídas: cada item traz `recebe` (dinheiro ou cotas), `valor_hoje_usd` e `diferenca_vs_resgate_usd`, e a explicação da venda diz por que ela ganha ou perde do resgate. Sofia: resgate US$ 28.490 × venda US$ 29.090. Chiara: resgate US$ 5.910 × venda US$ 5.810.
+- **Mercado secundário (ponte com o D-9):** veja `../docs/mercado-secundario.md`.
+  - **Carteiras.** Cada persona cliente tem uma carteira com endereço pseudônimo. `GET /api/demo/personas` traz `carteira: {endereco, aprovada}`. Titulares e a investidora Inês começam aprovados. O Otto nunca fez cadastro. Os beneficiários entram na lista quando o cartório verifica a identidade deles; o menor nunca entra.
+  - **Sucessão.** O evento bloqueia a carteira do titular. A prova de vida e o arquivamento desbloqueiam e cancelam as ofertas.
+  - **Venda.** Ao escolher `venda_secundario` (`POST /api/quinhoes/{id}/escolha`), o cartório cria a oferta do quinhão: `GET /api/quinhoes/{id}` → `oferta_no_mercado`, com `faixa` (piso, tela, referência) e `historico` de propostas. Quem compra propõe (`POST /api/mercado/ofertas/{id}/propostas {preco_por_cota_usd}`) e o beneficiário aceita (`POST /api/mercado/propostas/{id}/aceite`). A liquidação acontece na execução do quinhão (`POST /api/quinhoes/{id}/executar`), e os `detalhes` trazem o preço, o spread, a tarifa, o líquido e o comprador. Sem proposta aceita, a execução fica bloqueada com o motivo; o beneficiário pode mudar a escolha enquanto nada foi executado.
+  - **Outras saídas.** A portabilidade move as cotas para a carteira aprovada do beneficiário; a custódia, para o custodiante; o resgate queima as cotas e paga em dólar de teste. Em todas, `detalhes.movimento` traz os endereços e a referência do quinhão.
+  - **Bloqueios.** São 422 `regra_violada` com `codigo_bloqueio` (o mesmo número do contrato), `regra: "mercado:<nome>"` e a mensagem em português com o próximo passo. A lista completa está em `GET /api/mercado/codigos`.
+  - **Simulador.** `GET /api/quinhoes/{id}/simulacao` mostra a venda pela referência (meio da faixa). Sofia: resgate US$ 28.490,00 × venda US$ 28.947,50. Chiara: resgate US$ 5.910,00 × venda US$ 5.888,42.
 - **Âncora na Sepolia (opcional):** contrato `AncoraAuditoria` em `contracts/` (Solidity + testes Foundry; veja `contracts/README.md`). `GET /api/auditoria/ancora` mostra o estado e as ancoragens; `POST /api/auditoria/ancorar` (persona `auditoria` ou analista) publica o último hash da trilha. Só liga com `SEPOLIA_RPC_URL`, `ANCORA_PRIVATE_KEY` e `ANCORA_CONTRATO`; sem elas, responde "âncora desativada". Só assina se o nó for da Sepolia (chainId 11155111), recusa trilha adulterada e nunca expõe a chave. O RPC usa a biblioteca padrão; a assinatura usa `eth-account` (MIT), em `requirements-ancora.txt`.
-- **Roteiro da demo:** `GET /api/demo/roteiro` devolve três jornadas como dados: `sofia` (caminho feliz, D-9, adulteração), `moretti` (menor, v3 bloqueada, contestação) e `extras` (alarme falso, guardiões que discordam, Jurisdição C ao vivo). Cada passo traz `persona`, `persona_nome`, `metodo`, `rota`, `corpo` (com os documentos fictícios reais), `cabecalhos`, `espera` (status e campos), `guardar` (o que capturar para os passos seguintes, como o código da mensagem) e, nos momentos-chave, uma `fala` para o vídeo. O front monta o tour guiado a partir disso. `tests/test_roteiro.py` executa todos os passos pela API, então o roteiro nunca fica desatualizado.
+- **Roteiro da demo:** `GET /api/demo/roteiro` devolve três jornadas como dados: `sofia` (caminho feliz com a venda no mercado secundário, bloqueios de carteira e de preço, adulteração), `moretti` (menor, v3 bloqueada, contestação) e `extras` (alarme falso, guardiões que discordam, Jurisdição C ao vivo). Cada passo traz `persona`, `persona_nome`, `metodo`, `rota`, `corpo` (com os documentos fictícios reais), `cabecalhos`, `espera` (status e campos), `guardar` (o que capturar para os passos seguintes, como o código da mensagem) e, nos momentos-chave, uma `fala` para o vídeo. O front monta o tour guiado a partir disso. `tests/test_roteiro.py` executa todos os passos pela API, então o roteiro nunca fica desatualizado.
 - **Relógio da demo:** `GET /api/demo/relogio` devolve `agora_utc`, `agora_brasilia` (UTC−3) e `adiantado_em_dias`. `POST /api/demo/relogio/avancar {dias}` pula prazos; `POST /api/demo/relogio/voltar` zera o avanço e fica na trilha. A trilha nunca anda para trás: se algo já foi registrado com o relógio adiantado (por exemplo, um quinhão que virou `PRONTO`), o relógio volta só até esse registro e a resposta explica. Para recomeçar do zero, crie um sandbox novo.
 
 ### Demo pública: limite e limpeza

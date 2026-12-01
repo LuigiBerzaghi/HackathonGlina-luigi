@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Pessoa, Posicao, Sandbox
 from app.motor import regras as motor_regras
-from app.servicos import auditoria, documentos
+from app.servicos import auditoria, documentos, mercado
 from app.servicos.cartorio import publicar_instrucao
 from app.servicos.relogio import agora_real
 
@@ -41,6 +41,9 @@ PESSOAS = [
     ("paolo", "Paolo Moretti", "B", date(1969, 10, 21), "cliente"),
     ("elena", "Elena Ricci", "B", date(1975, 3, 9), "cliente"),
     ("bianchi", "Dr. Bianchi", "B", date(1960, 8, 15), "cliente"),
+    # Mercado secundário (ponte com o D-9): quem compra
+    ("ines", "Inês Duarte (investidora)", "A", date(1985, 2, 10), "cliente"),         # carteira aprovada
+    ("otto", "Otto Brandt (sem cadastro)", "B", date(1979, 7, 7), "cliente"),          # carteira NÃO aprovada
     # Equipe da estrutura
     ("carlos", "Carlos Lima (assessor)", "A", None, "assessor"),
     ("ana", "Ana Souza (analista)", "A", None, "analista"),
@@ -103,6 +106,14 @@ def criar_sandbox(sessao: Session, sandbox_id: str | None = None, origem_hash: s
                          "canais": ["email", "sms", "whatsapp"]},
                         {"beneficiario": "chiara", "percentual": 30}],
                        ["paolo", "elena", "bianchi"], "Inclui o filho Luca", instante=quando(_menos_meses(hoje, 8)))
+
+    # Carteiras do mercado secundário: titulares e investidora aprovados; beneficiários entram na lista
+    # quando o cartório verifica a identidade deles; o Otto nunca fez cadastro.
+    mercado.semear(sessao, sb, p, {
+        "antonio": (5000, _menos_meses(hoje, 9)),
+        "giulia": (2000, _menos_meses(hoje, 20)),
+        "ines": (2000, _menos_meses(hoje, 30)),
+    })
 
     auditoria.registrar(sessao, sb, objeto=f"sandbox:{sb[:8]}", acao="criar_sandbox", papel="sistema",
                         detalhe={"familias": ["almeida", "moretti"], "dados": "FICTICIOS"})

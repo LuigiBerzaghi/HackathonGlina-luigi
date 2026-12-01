@@ -1,6 +1,6 @@
 # Invariantes — o que nunca pode acontecer
 
-Cada invariante é conferida por um verificador independente (`backend/app/servicos/invariantes.py`), que relê o banco e a trilha sem usar a lógica dos serviços. O teste `test_27` roda sequências aleatórias de ações (incluindo recusas de guardiões, arquivamento, busca ativa, venda no secundário e o relógio voltando) e confere tudo **depois de cada ação**. A rota `GET /api/auditoria/invariantes` faz o mesmo na demo.
+Cada invariante é conferida por um verificador independente (`backend/app/servicos/invariantes.py`), que relê o banco e a trilha sem usar a lógica dos serviços. O teste `test_27` roda sequências aleatórias de ações (incluindo recusas de guardiões, arquivamento, busca ativa, o relógio voltando e ações aleatórias no mercado secundário: transferir, ofertar, propor, aceitar, liquidar, cancelar e mexer na lista de aprovados) e confere tudo **depois de cada ação**. A rota `GET /api/auditoria/invariantes` faz o mesmo na demo.
 
 | # | Invariante | Testes dedicados |
 |---|---|---|
@@ -12,5 +12,10 @@ Cada invariante é conferida por um verificador independente (`backend/app/servi
 | 6 | Caso revogado ou arquivado nunca executa; revogação × execução tem um único vencedor | `test_25`, `test_revogacao_pelo_titular_antes_da_execucao`, `test_analista_arquiva_o_impasse_citando_documento_externo` |
 | 7 | Menor nunca recebe em carteira própria, resgata nem vende no mercado secundário | `test_21`, `test_menor_nao_vende` |
 | 8 | Toda mudança de estado está na trilha e a cadeia de hash fecha | `test_26`, `test_toda_transicao_gera_evento_com_estados_e_versao` |
+| 9 | Mercado: nenhuma cota ou dólar de teste se move se a carteira de origem ou a de destino não estava na lista de aprovados naquele momento; a carteira do titular em sucessão só se move pelo cartório | `test_mercado_regras.py`, `test_titular_em_sucessao_nao_vende_nem_transfere_por_fora`, `Invariantes.t.sol` |
+| 10 | Mercado: cotas e dólares se conservam (o saldo de cada carteira é a soma dos seus movimentos) e o reservado em ofertas nunca passa do saldo | `test_R6_saldo_insuficiente_e_reserva_de_oferta`, `invariant_conservacao`, `invariant_reserva_coberta_pelo_saldo` |
+| 11 | Sucessão no mercado: cada quinhão move cotas uma única vez, sempre junto com a sua execução, para o destino que a saída manda (beneficiário, custodiante, queima no resgate ou comprador na venda) | `test_cada_quinhao_move_cotas_uma_vez_mesmo_chamando_o_mercado_direto`, `test_mesma_venda_nao_liquida_duas_vezes`, `invariant_cada_quinhao_executa_uma_vez` |
+
+As invariantes 9 a 11 releem a trilha (aprovações, bloqueios de sucessão e movimentos, em ordem) e o livro de movimentos, sem usar o serviço do mercado. Na rede de teste, `contracts/test/Invariantes.t.sol` confere o equivalente depois de cada ação aleatória de um ator (128 rodadas × 60 ações), além de preço sempre na faixa e concentração respeitada.
 
 **Prova de que o verificador funciona:** se a checagem de prazo for removida de propósito do serviço, o teste aleatório falha logo no início com `I1: execução antes do fim do prazo de contestação`.

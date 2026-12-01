@@ -18,7 +18,7 @@ from app.dominio import estados
 from app.dominio.erros import PermissaoNegada, RegraViolada
 from app.motor import parecer as motor_parecer
 from app.motor import regras as motor_regras
-from app.servicos import auditoria, cartorio, consultas, relogio, sandboxes, seeds
+from app.servicos import auditoria, cartorio, consultas, mercado, relogio, sandboxes, seeds
 from app.servicos.acoes import executar_acao
 
 # Toda rota documenta 403, 404, 409 e 422 com o mesmo modelo de erro (ErroOut).
@@ -136,6 +136,34 @@ class SimularIn(BaseModel):
 class SouBeneficiarioIn(BaseModel):
     nome: str
     data_nascimento: str
+
+
+class TransferenciaIn(BaseModel):
+    para: str = Field(description="Endereço (0x…) da carteira de destino, como em GET /mercado/carteiras")
+    cotas: int = Field(ge=0)
+
+
+class OfertaIn(BaseModel):
+    cotas: int = Field(ge=0, description="Quantas cotas pôr à venda (ficam reservadas até cancelar ou liquidar)")
+
+
+class PropostaIn(BaseModel):
+    preco_por_cota_usd: float = Field(gt=0, le=1_000_000, description="Preço por cota, em dólares (ex.: 9.75)")
+
+
+class AprovacaoIn(BaseModel):
+    aprovada: bool
+    motivo: str = Field(description="Código curto, sem dados pessoais: cadastro_concluido, cadastro_vencido…")
+
+
+class VerificarIn(BaseModel):
+    de: str
+    para: str
+    cotas: int = Field(ge=0)
+
+
+def _centavos(usd: float) -> int:
+    return round(usd * 100)
 
 
 # ------------------------------------------------------------------ demo
@@ -511,6 +539,114 @@ def ancorar(request: Request, sb: str = SB, persona: str = PERSONA):
                                      "contrato": res["contrato"]})
         return st | res | {"ancorado": True, "eventos_cobertos": cadeia["eventos"]}
     return _acao(request, sb, persona, "ancorar_trilha", "auditoria", fn)
+
+
+# ------------------------------------------------------------------ mercado secundário (ponte com o D-9)
+@r.get("/mercado", tags=["mercado"],
+       summary="Parâmetros, regra de preço e ofertas com o histórico de propostas")
+def mercado_painel(request: Request, sb: str = SB):
+    return _ler(request, sb, None, lambda s, _: mercado.painel(s, sb))
+
+
+@r.get("/mercado/carteiras", tags=["mercado"],
+       summary="A lista de aprovados como a rede a veria: endereço -> sim/não, sem nome nem país")
+def mercado_carteiras(request: Request, sb: str = SB):
+    return _ler(request, sb, None, lambda s, _: mercado.lista_publica(s, sb))
+
+
+@r.get("/mercado/minha-carteira", tags=["mercado"],
+       summary="Saldo, reservado, permanência, carência herdada e movimentos da persona")
+def mercado_minha_carteira(request: Request, sb: str = SB, persona: str = PERSONA):
+    return _ler(request, sb, persona, lambda s, a: mercado.minha_carteira(s, sb, a))
+
+
+@r.get("/mercado/ofertas/{oferta_id}", tags=["mercado"], summary="Uma oferta e o histórico de propostas")
+def mercado_oferta(oferta_id: int, request: Request, sb: str = SB):
+    return _ler(request, sb, None, lambda s, _: mercado.oferta(s, sb, oferta_id))
+
+
+@r.get("/mercado/simulacao", tags=["mercado"],
+       summary="A regra econômica com números: faixa de preço, conta da venda e comparação com o resgate")
+def mercado_simulacao(request: Request, vendedor: str, cotas: int, preco_por_cota_usd: float | None = None,
+                      sb: str = SB):
+    preco = None if preco_por_cota_usd is None else _centavos(preco_por_cota_usd)
+    return _ler(request, sb, None, lambda s, _: mercado.simular_preco(s, sb, vendedor, cotas, preco))
+
+
+@r.post("/mercado/verificar", tags=["mercado"],
+        summary="Esta transferência passaria agora? Se não, o código e o motivo (como explicarTransferencia)")
+def mercado_verificar(corpo: VerificarIn, request: Request, sb: str = SB):
+    return _ler(request, sb, None, lambda s, _: mercado.verificar(s, sb, corpo.de, corpo.para, corpo.cotas))
+
+
+@r.post("/mercado/transferencias", tags=["mercado"],
+        summary="Transferência direta entre clientes: só passa se as duas carteiras estão aprovadas e as regras deixam")
+def mercado_transferir(corpo: TransferenciaIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "transferir_cotas", "mercado",
+                 lambda s, a: mercado.transferir(s, sb, a, corpo.para, corpo.cotas))
+
+
+@r.post("/mercado/ofertas", tags=["mercado"], summary="Pôr cotas à venda (ficam reservadas)")
+def mercado_ofertar(corpo: OfertaIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        o = mercado.ofertar(s, sb, a, corpo.cotas)
+        return mercado.oferta(s, sb, o.id)
+    return _acao(request, sb, persona, "ofertar", "mercado", fn)
+
+
+@r.post("/mercado/ofertas/{oferta_id}/propostas", tags=["mercado"],
+        summary="Propor um preço por cota, dentro da faixa [piso, cotação de tela]")
+def mercado_propor(oferta_id: int, corpo: PropostaIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        p = mercado.propor(s, sb, a, oferta_id, _centavos(corpo.preco_por_cota_usd))
+        return {"proposta_id": p.id, "estado": p.estado, "oferta": mercado.oferta(s, sb, oferta_id)}
+    return _acao(request, sb, persona, "propor", f"oferta:{oferta_id}", fn)
+
+
+@r.post("/mercado/propostas/{proposta_id}/aceite", tags=["mercado"],
+        summary="Quem vende aceita (na venda de um quinhão, o beneficiário ou o representante)")
+def mercado_aceitar(proposta_id: int, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        p = mercado.aceitar(s, sb, a, proposta_id)
+        return {"proposta_id": p.id, "estado": p.estado, "oferta": mercado.oferta(s, sb, p.oferta_id)}
+    return _acao(request, sb, persona, "aceitar_proposta", f"proposta:{proposta_id}", fn)
+
+
+@r.post("/mercado/propostas/{proposta_id}/liquidacao", tags=["mercado"],
+        summary="Liquida a proposta aceita (oferta comum). A venda de um quinhão é liquidada pelo executor")
+def mercado_liquidar(proposta_id: int, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "liquidar", f"proposta:{proposta_id}",
+                 lambda s, a: mercado.liquidar(s, sb, a, proposta_id))
+
+
+@r.post("/mercado/ofertas/{oferta_id}/cancelamento", tags=["mercado"], summary="Quem vende cancela a oferta")
+def mercado_cancelar_oferta(oferta_id: int, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "cancelar_oferta", f"oferta:{oferta_id}",
+                 lambda s, a: {"estado": mercado.cancelar_oferta(s, sb, a, oferta_id).estado})
+
+
+@r.post("/mercado/propostas/{proposta_id}/cancelamento", tags=["mercado"],
+        summary="Quem propôs desiste de uma proposta pendente")
+def mercado_cancelar_proposta(proposta_id: int, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "cancelar_proposta", f"proposta:{proposta_id}",
+                 lambda s, a: {"estado": mercado.cancelar_proposta(s, sb, a, proposta_id).estado})
+
+
+@r.post("/mercado/carteiras/{endereco}/aprovacao", tags=["mercado"],
+        summary="Gestão (analista) põe ou tira uma carteira da lista de aprovados")
+def mercado_aprovacao(endereco: str, corpo: AprovacaoIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        c = mercado.gestor_definir_aprovacao(s, sb, a, endereco, corpo.aprovada, corpo.motivo)
+        return {"endereco": c.endereco, "aprovada": c.aprovada}
+    return _acao(request, sb, persona, "definir_aprovacao", "mercado", fn)
+
+
+@r.get("/mercado/codigos", tags=["mercado"],
+       summary="Os códigos de bloqueio (iguais aos dos contratos) com o motivo em português")
+def mercado_codigos():
+    from app.motor import mercado as motor_mercado
+    return [{"codigo": c, "nome": motor_mercado.NOMES[c], "motivo": motor_mercado.MENSAGENS[c]}
+            for c in sorted(motor_mercado.NOMES) if c != motor_mercado.OK]
 
 
 # ------------------------------------------------------------------ regras e motor

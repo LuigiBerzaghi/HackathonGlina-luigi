@@ -8,7 +8,8 @@ Um cartório digital para a estrutura fictícia **Lina Global**:
 - o titular cadastra e altera beneficiários, com percentuais, instruções individuais e histórico;
 - quando alguém comunica o falecimento, guardiões de confiança confirmam o evento (ou discordam dele);
 - o beneficiário, mesmo quem não sabia de nada, é avisado com discrição pelos canais que o titular escolheu (e-mail, SMS, WhatsApp), localizado pelo assessor se não responder, prova quem é e recebe um **parecer explicado**;
-- um motor de múltiplas jurisdições aplica a regra certa antes de qualquer portabilidade, resgate ou venda no mercado secundário.
+- um motor de múltiplas jurisdições aplica a regra certa antes de qualquer portabilidade, resgate ou venda no mercado secundário;
+- o **mercado secundário** (ponte com o D-9) é fechado às carteiras aprovadas: uma cota só se move se as duas carteiras estiverem na lista e as regras permitirem, e na rede uma carteira aprovada é só um endereço com um sim ou um não. Contratos em Solidity, testados com Foundry, e o mesmo comportamento espelhado no cartório.
 
 Tudo fica numa trilha de auditoria à prova de adulteração, que pode ser ancorada numa rede de teste.
 
@@ -48,9 +49,10 @@ Não precisa instalar nada nem criar conta. Ao abrir a demo, você recebe uma **
 3. **Persona Sofia:** abra a **Caixa de entrada simulada** (a mensagem chega por WhatsApp e e-mail, sem valores), use o código e envie identidade e selfie. O reconhecimento facial é simulado: force um placar baixo para ver a recusa explicada.
 4. Leia o **parecer**: Bruma exige comprovante de residência fiscal e veda recebimento direto em carteira própria. Veja também o recado que o pai deixou para ela.
 5. **Persona Ana (analista):** conclua a revisão, obrigatória em B.
-6. **Persona Sofia:** compare portabilidade, resgate e venda no mercado secundário no simulador, e escolha.
-7. Clique em **"Avançar o prazo"** (30 dias). **Persona Eduardo (executor):** execute, e tente clicar duas vezes.
-8. Abra a **Trilha de auditoria** e clique em **"Verificar integridade"**.
+6. **Persona Sofia:** compare portabilidade, resgate e venda no mercado secundário no simulador, e escolha **vender**.
+7. **Mercado secundário:** como **Otto** (sem cadastro), tente comprar e veja o bloqueio; como **Inês**, proponha US$ 9,49 (abaixo do piso) e depois US$ 9,75; como **Sofia**, aceite.
+8. Clique em **"Avançar o prazo"** (30 dias). **Persona Eduardo (executor):** execute (é a liquidação da venda) e tente clicar duas vezes.
+9. Abra a **Trilha de auditoria** e clique em **"Verificar integridade"**.
 
 Depois, repita com a **Família Moretti** (menor de idade e contestação) e abra a tela **Regras**, onde a Jurisdição C entra sem mudar código.
 
@@ -158,21 +160,48 @@ Uma regra fora de vigência não é aplicada, e o parecer diz qual versão valeu
 ```
 resgate:        penalidade = 8% × (meses restantes de carência / 24)
                 líquido    = bruto − penalidade − US$ 10 (tarifa fixa)
-venda (D-9):    preço/cota = US$ 10 × (1 − deságio de 3%)
-                líquido    = bruto − deságio − US$ 10   (quem compra herda a carência)
+venda (D-9):    piso       = cotação de tela × (1 − penalidade que falta)   = valor de resgate de hoje
+                teto       = cotação de tela (US$ 10,00)
+                referência = (piso + teto) / 2      (quem vende e quem compra dividem a penalidade evitada)
+                líquido    = preço × cotas − spread de 1% da estrutura − US$ 10   (quem compra herda a carência)
 portabilidade:  sem penalidade; tarifa de US$ 10; o beneficiário herda a carência que falta
 ```
 
-A penalidade cai em linha reta conforme a carência passa. A **venda no mercado secundário simulado** é a ponte com o desafio D-9: o deságio é fictício e configurável (`desagio_secundario` em `regras/estrutura.yaml`). O simulador põe as saídas lado a lado e explica quando a venda ganha ou perde do resgate. Isso **não é recomendação financeira**.
+A penalidade cai em linha reta conforme a carência passa. Na **venda no mercado secundário** (ponte com o desafio D-9), o preço final é o da proposta que o beneficiário aceitar, sempre entre o piso e a cotação de tela; o simulador usa a referência. Vender compensa quando metade da penalidade que falta passa do spread (na prática, com 6 meses ou mais de carência pela frente). O simulador põe as saídas lado a lado e explica quando a venda ganha ou perde do resgate. Isso **não é recomendação financeira**.
 
 | Beneficiário | Cotas | Bruto (US$) | Carência restante | Resgate líquido (US$) | Venda no secundário (US$) | Portabilidade |
 |---|---|---|---|---|---|---|
-| Sofia (60%) | 3.000 | 30.000 | 15/24 → 5% | 28.490 | **29.090** (+600) | Para custodiante habilitado, tarifa US$ 10 |
-| Pedro (40%) | 2.000 | 20.000 | 15/24 → 5% | 18.990 | **19.390** (+400) | Para a carteira dele, tarifa US$ 10 |
-| Chiara (30%) | 600 | 6.000 | 4/24 → 1,33% | **5.910** | 5.810 (−100) | Para custodiante, tarifa US$ 10 |
+| Sofia (60%) | 3.000 | 30.000 | 15/24 → 5% | 28.490 | **28.947,50** (+457,50) | Para custodiante habilitado, tarifa US$ 10 |
+| Pedro (40%) | 2.000 | 20.000 | 15/24 → 5% | 18.990 | **19.295** (+305) | Para a carteira dele, tarifa US$ 10 |
+| Chiara (30%) | 600 | 6.000 | 4/24 → 1,33% | **5.910** | 5.888,42 (−21,58) | Para custodiante, tarifa US$ 10 |
 | Luca (70%, menor) | 1.400 | 14.000 | 4/24 | **Vedado** | **Vedada** | Obrigatória, para custódia |
 
 Os valores são fictícios e a cota fica em US$ 10 na demo. **O valor é calculado na data da execução**, então pode diferir do simulado no dia da escolha. A escolha, a conta, a versão da fórmula, a autorização e a execução vão para a trilha.
+
+### Mercado secundário fechado às carteiras aprovadas
+
+Detalhes, exemplo numérico, custo de gás e como ver na Sepolia: [`docs/mercado-secundario.md`](docs/mercado-secundario.md).
+
+- **Lista de aprovados:** na rede, cada carteira é um endereço com um sim ou um não (`RegistroCarteiras.sol`). A carteira do beneficiário entra na lista quando o cartório verifica a identidade dele; a do menor nunca entra.
+- **Regras de toda transferência**, na rede e no cartório, com o mesmo código e o mesmo motivo em português:
+  - as duas carteiras aprovadas;
+  - nenhuma bloqueada por caso de sucessão;
+  - prazo mínimo de permanência de 30 dias;
+  - saldo livre (o reservado em ofertas não conta);
+  - limite de 10% por carteira;
+  - pausa do gestor.
+- **Fluxo:** oferta → proposta → aceite → liquidação, com histórico de propostas. Na sucessão, quem oferta é o cartório (a partir da carteira bloqueada do titular), quem aceita é o beneficiário, e quem liquida é o executor, na execução do quinhão.
+- **Cada saída do cartório move cotas pelas mesmas regras:**
+  - portabilidade para a carteira aprovada;
+  - custódia para o custodiante;
+  - resgate queima as cotas;
+  - venda liquida a proposta aceita.
+
+  A referência do quinhão (um hash) só pode ser usada uma vez.
+- **Rotas:**
+  - `GET /api/mercado`, `GET /api/mercado/carteiras` (a lista como a rede veria: endereço e sim/não), `GET /api/mercado/minha-carteira` e `GET /api/mercado/simulacao`;
+  - `POST /api/mercado/verificar`, `POST /api/mercado/transferencias`, `POST /api/mercado/ofertas`, `…/propostas`, `…/aceite` e `…/liquidacao`;
+  - `POST /api/mercado/carteiras/{endereco}/aprovacao` (gestão).
 
 ---
 
@@ -287,6 +316,7 @@ Cada evento registra: caso, ator, papel, ação, instante, estado anterior e nov
 - **Regras:** YAML (PyYAML), validadas por esquema Pydantic.
 - **Documentos fictícios:** assinatura Ed25519 com a biblioteca `cryptography`.
 - **Âncora (opcional):** contrato Solidity testado com Foundry; assinatura com `eth-account` e RPC só com a biblioteca padrão.
+- **Mercado secundário (rede de teste):** `RegistroCarteiras`, `CotaLina` (ERC-20 permissionado, inspirado no ERC-3643), `DolarTeste` e `MercadoSecundario`, com o AccessControl da OpenZeppelin 5.1 e testes Foundry (unitários, fuzz e invariantes). O backend espelha as mesmas regras (`app/motor/mercado.py`).
 - **Frontend (P2):** React + Vite + TypeScript + Tailwind, servido pelo próprio FastAPI a partir de `frontend/dist`.
 - **Deploy:** um único serviço web no Render (`render.yaml`, Python fixado, healthcheck `/api/saude`).
 
@@ -302,13 +332,15 @@ Cada evento registra: caso, ator, papel, ação, instante, estado anterior e nov
 
 ```
 backend/app/dominio/     estados (como dados) e erros
-backend/app/motor/       regras, parecer (função pura), penalidade e venda
-backend/app/servicos/    cartorio (ações), transicoes, auditoria, invariantes, ancora, roteiro, sandboxes, seeds
+backend/app/motor/       regras, parecer (função pura), penalidade e venda, mercado (espelho dos contratos)
+backend/app/servicos/    cartorio (ações), mercado, transicoes, auditoria, invariantes, ancora, roteiro, sandboxes, seeds
 backend/app/api/         rotas REST e modelo de erro
 backend/regras/          A.yaml, B.yaml, estrutura.yaml, exemplos/C.yaml
 backend/tests/           testes + cliente ASGI próprio
-contracts/               AncoraAuditoria.sol + testes Foundry
-docs/                    invariantes, o que resolve, licenças
+contracts/src/           AncoraAuditoria, RegistroCarteiras, CotaLina, DolarTeste, MercadoSecundario, Bloqueios
+contracts/test/          testes Foundry (por regra, fuzz e invariantes)
+contracts/demo/          roteiro na rede de teste com operações aprovadas e bloqueadas
+docs/                    invariantes, o que resolve, mercado secundário, licenças
 render.yaml              deploy
 ```
 
@@ -328,8 +360,8 @@ Se existir `frontend/dist`, o mesmo serviço também entrega o front. O guia do 
 ## Testes
 
 ```bash
-cd backend && pytest                 # 179 testes, cerca de 1 minuto
-cd contracts && forge test -vv       # testes do contrato da âncora (Foundry)
+cd backend && pytest                 # 218 testes, cerca de 2 minutos
+cd contracts && forge test -vv       # 86 testes Foundry: âncora e mercado secundário (unitários, fuzz e invariantes)
 ```
 
 Os testes cobrem:
@@ -341,9 +373,17 @@ Os testes cobrem:
 - **Motor:** facial mínimo por jurisdição; documento autêntico mas insuficiente; documento adulterado → NEGA; recebimento direto vedado em B; B pendente sem analista mesmo com 2 confirmações; revisão recomendada × obrigatória; regra fora de vigência; Jurisdição C por YAML.
 - **Exceções:** menor só em custódia e pelo representante; contestação suspende o caso; contestação procedente nega o quinhão; alcance "quinhão" quando só há A; contestação fora do prazo.
 - **Execução e saídas:** fluxo completo; 20 execuções simultâneas → 1; mesma chave de idempotência → mesma execução; revogação × execução → um vencedor; contas de resgate e de venda no secundário.
+- **Mercado secundário:**
+  - cada regra com um caso que permite e um que bloqueia, no backend e na rede (Foundry);
+  - a venda do quinhão da Sofia de ponta a ponta, com a mesma conta nos dois lados;
+  - portabilidade, custódia e resgate movendo cotas;
+  - prova de vida cancelando a oferta;
+  - beneficiária desaprovada bloqueando o pagamento;
+  - consulta e execução concordando em sequências aleatórias;
+  - e um teste de paridade que lê os `.sol` e confere códigos, motivos, ordem das regras e parâmetros.
 - **Auditoria:** gatilho recusa UPDATE e DELETE; adulteração quebra a cadeia; trilha sem dados pessoais; recusas registradas; âncora com nó RPC simulado.
 - **API e demo:** matriz de permissões (OWASP), modelo único de erro e OpenAPI, erro 500 sem stack trace, relógio, limite e limpeza de sandboxes, `DEMO_MODE`, `render.yaml` coerente, nenhuma dependência copyleft, e o **roteiro da demo executado passo a passo**.
-- **Invariantes:** 30 sequências × 60 ações aleatórias (guiadas e caóticas, incluindo recusas, arquivamento, busca ativa e relógio voltando), com as 8 invariantes conferidas **depois de cada ação** por um verificador independente. Para rodar mais: `INVARIANTES_SEQUENCIAS=300 pytest tests/test_invariantes.py`.
+- **Invariantes:** 30 sequências × 60 ações aleatórias (guiadas e caóticas, incluindo recusas, arquivamento, busca ativa, relógio voltando e o mercado secundário), com as 11 invariantes conferidas **depois de cada ação** por um verificador independente. As 3 últimas são do mercado: ninguém fora da lista movimenta, tudo se conserva, e cada quinhão move cotas uma vez, junto com a execução. Na rede, o teste de invariantes do Foundry faz o mesmo com 128 rodadas × 60 ações. Para rodar mais: `INVARIANTES_SEQUENCIAS=300 pytest tests/test_invariantes.py`.
 
 O verificador de invariantes também está na API: `GET /api/auditoria/invariantes`.
 
@@ -391,9 +431,9 @@ Rotas com o prefixo `/api`. Os testes ficam em `backend/tests/`.
 | Guardiões substituíveis | `POST /titular/instrucoes` | `test_07_substituir_guardiao` |
 | Beneficiário menor | `POST /acesso` (representante) | `test_21`, `test_21b`, `test_menor_nao_vende` |
 | País novo sem reprogramar | `GET /regras/exemplo-C`, `POST /regras` | `test_20`, `test_jurisdicao_C_ao_vivo` |
-| Portabilidade e resgate ligados ao mercado secundário do D-9 | `GET /quinhoes/{id}/simulacao` (`venda_secundario`) | `tests/test_mercado_secundario.py` (8 testes) |
-| Testes que provam que nenhuma transferência acontece fora das regras | `GET /auditoria/invariantes` | `test_27`, `test_27b` |
-| Rede de teste (tag do desafio) | `GET /auditoria/ancora`, `POST /auditoria/ancorar` | `tests/test_ancora.py`, `contracts/test/AncoraAuditoria.t.sol` |
+| Portabilidade e resgate ligados ao mercado secundário do D-9 | `GET /quinhoes/{id}/simulacao`, `POST /quinhoes/{id}/escolha` (`venda_secundario`), `/api/mercado/*`, `POST /quinhoes/{id}/executar` | `tests/test_mercado_secundario.py`, `test_mercado_regras.py`, `test_mercado_api.py`, `test_mercado_paridade.py`, `contracts/test/MercadoSecundario.t.sol`, `CotaLina.t.sol`, `RegistroCarteiras.t.sol`, `Invariantes.t.sol` |
+| Testes que provam que nenhuma transferência acontece fora das regras | `GET /auditoria/invariantes` | `test_27`, `test_27b`, `test_27c`, `contracts/test/Invariantes.t.sol` |
+| Rede de teste (tag do desafio) | `GET /auditoria/ancora`, `POST /auditoria/ancorar`, `contracts/demo/demo-rede-de-teste.sh` | `tests/test_ancora.py`, `contracts/test/*.t.sol` |
 
 ---
 
@@ -415,7 +455,8 @@ Detalhes em [`docs/o-que-resolve.md`](docs/o-que-resolve.md).
 - **Persona por cabeçalho, sem autenticação real.** O acesso de teste troca de persona pelo cabeçalho `X-Persona`, como pede o edital (demo sem conta). As permissões são checadas no servidor a cada ação, mas qualquer visitante pode escolher qualquer persona do seu sandbox. Em produção, isso seria login com identidade verificada.
 - **Biometria simulada.** O reconhecimento facial é um placar enviado pelo front (`placar_facial_simulado`). Não há câmera nem modelo de visão.
 - **Regras fictícias.** As Jurisdições A, B e C e a estrutura Lina Global são hipóteses didáticas e não representam a lei de nenhum país.
-- **Valor calculado na data da execução.** Penalidade, deságio e líquido são recalculados no dia da execução e podem diferir do simulado no dia da escolha. A cota fica em US$ 10, sem marcação a mercado nem câmbio; o mercado secundário e o deságio são simulados.
+- **Valor calculado na data da execução.** Penalidade e líquido são recalculados no dia da execução e podem diferir do simulado no dia da escolha. A cota fica em US$ 10, sem marcação a mercado nem câmbio.
+- **Mercado secundário em duas camadas.** Os contratos rodam na rede de teste (o roteiro `contracts/demo/demo-rede-de-teste.sh` implanta e mostra operações aprovadas e bloqueadas no explorador). A demo pública usa o espelho no cartório, com as mesmas regras e códigos, sem chamar a rede a cada operação. A cotação de tela é fixa na demo, e a prova de reservas do D-9 não foi feita.
 - **Documentos, emissores, custodiantes e canais de mensagem são simulados.** Não há integração com cartórios, registros civis, bancos, e-mail, SMS ou WhatsApp reais: tudo cai na caixa de entrada simulada.
 - **Demo temporária.** O banco SQLite do plano gratuito do Render é apagado a cada reinício, e os sandboxes expiram em 24 horas. O relógio da demo nunca volta para antes de um registro já feito.
 - **Âncora opcional.** Só funciona com o contrato implantado na Sepolia e as variáveis configuradas. A ancoragem é sob demanda, não automática.
@@ -433,6 +474,8 @@ Só licenças permissivas, nada copyleft (sem GPL, LGPL, AGPL ou MPL). A lista c
 | eth-account (opcional, âncora) | MIT |
 | SQLite | Domínio público |
 | Foundry (ferramenta do contrato) | MIT / Apache-2.0 |
+| OpenZeppelin Contracts 5.1 (copiados em `contracts/lib`) | MIT |
+| forge-std 1.9.4 (copiado em `contracts/lib`, usado sob MIT) | MIT ou Apache-2.0 |
 | React, Vite, TypeScript*, Tailwind CSS (front) | MIT (*TypeScript: Apache-2.0) |
 | Mascote Lina | Uso conforme orientações do Hacklab Glina |
 
@@ -445,7 +488,7 @@ Os testes da API **não** usam `httpx`, porque ele depende do `certifi` (MPL-2.0
 Usamos o **Claude (Anthropic)**, inclusive o **Claude Code**, para:
 - ler e organizar o enunciado, o guia do desafio e o edital;
 - planejar a arquitetura, as máquinas de estados, as regras fictícias das jurisdições e o plano de testes;
-- **gerar e revisar código do backend** (API, motor de regras, serviços, testes, contrato Solidity e configuração de deploy), sempre com testes automatizados rodando a cada mudança e revisão da equipe;
+- **gerar e revisar código do backend** (API, motor de regras, serviços, testes, contratos Solidity do mercado secundário e da âncora, e configuração de deploy), sempre com testes automatizados rodando a cada mudança e revisão da equipe;
 - revisar textos, o README e a documentação.
 
 🔧 *(Acrescentar outras ferramentas e finalidades, se houver: por exemplo, IA no front, em imagens ou no vídeo.)*

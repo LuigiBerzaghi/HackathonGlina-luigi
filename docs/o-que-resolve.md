@@ -11,7 +11,8 @@ O cartório digital **organiza, aplica regras configuradas e registra**. Ele nã
 | Impedir execução fora das condições, duplicada ou depois de uma revogação | Resolver disputa entre herdeiros e conflito real de leis |
 | Exigir revisão humana quando a regra manda, ou quando um guardião discorda, e registrar quem decidiu | Decidir sobre documento controverso, fraude ou incapacidade |
 | Perceber que os guardiões discordam a ponto de não haver confirmação possível, e parar tudo | Decidir o impasse: o analista arquiva citando um documento externo, ou o titular prova que está vivo |
-| Comparar resgate, portabilidade e venda no mercado secundário (simulado), com a conta | Aconselhar o beneficiário sobre o que é melhor para ele (não é recomendação financeira) |
+| Comparar resgate, portabilidade e venda no mercado secundário, com a conta | Aconselhar o beneficiário sobre o que é melhor para ele (não é recomendação financeira) |
+| Só deixar cotas circularem entre carteiras aprovadas e dentro das regras (sucessão, permanência, concentração, faixa de preço), com o motivo do bloqueio | Fazer o cadastro e a verificação real de quem entra na lista (KYC); a rede só guarda o sim ou o não |
 | Registrar quem fez o quê, quando, com qual regra e versão, numa trilha à prova de adulteração | Responder juridicamente pelo que foi decidido |
 
 ## Onde a pessoa entra no fluxo

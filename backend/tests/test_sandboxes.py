@@ -15,7 +15,8 @@ from .conftest import Demo
 
 
 TABELAS = ["contato_assessor", "busca_ativa", "execucao", "evidencia", "contestacao", "mensagem", "quinhao",
-           "caso", "instrucao", "alerta_prova_de_vida", "posicao", "regra_jurisdicao", "pessoa", "auditoria"]
+           "caso", "instrucao", "alerta_prova_de_vida", "posicao", "regra_jurisdicao", "pessoa", "auditoria",
+           "carteira", "oferta_mercado", "proposta_mercado", "movimento_mercado"]
 
 
 def _envelhecer(fabrica, sb, horas):

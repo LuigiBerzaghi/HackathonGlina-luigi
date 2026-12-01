@@ -2,9 +2,12 @@
 
     resgate:  penalidade = penalidade_maxima × (meses restantes de carência / carência)
               líquido    = bruto − penalidade − tarifa fixa
-    venda no secundário (ponte com o D-9):
-              preço/cota = preco_cota × (1 − desagio_secundario)
-              líquido    = bruto − deságio − tarifa fixa   (quem compra herda a carência)
+    venda no secundário (ponte com o D-9; mesma regra do contrato MercadoSecundario):
+              piso       = cotação de tela × (1 − penalidade residual)   (o valor de resgate de hoje)
+              teto       = cotação de tela
+              referência = (piso + teto) / 2                              (a penalidade evitada é dividida)
+              líquido    = referência × cotas − spread da estrutura − tarifa   (quem compra herda a carência)
+              O preço final é o da proposta aceita; o simulador usa a referência.
     portabilidade: sem penalidade; paga a tarifa e herda a carência que falta.
 
 `comparar()` põe as saídas lado a lado: quanto vale hoje e a diferença para o resgate.
@@ -14,6 +17,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from app.motor import mercado as m
 from app.motor.parecer import NOMES_SAIDA
 from app.motor.regras import Estrutura
 from app.servicos.relogio import meses_entre
@@ -68,22 +72,35 @@ def calcular(saida: str, cotas: int, data_aplicacao: date, hoje: date, est: Estr
             ),
         }
     if saida == "venda_secundario":
-        d = Decimal(str(est.desagio_secundario))
-        preco = Decimal(str(est.preco_cota_usd)) * (1 - d)
-        desagio = bruto * d
-        liquido = bruto - desagio - tarifa
+        par = est.mercado
+        pen_bps = m.penalidade_residual_bps(restantes, est.carencia_meses, est.penalidade_maxima_bps)
+        piso, tela, ref = m.faixa(par.tela_centavos, pen_bps)
+        bruto_v, spread, tarifa_v, liquido = m.liquidacao(ref, cotas, par.spread_bps, par.tarifa_centavos)
+        c = lambda v: Decimal(v) / 100  # noqa: E731  (centavos -> dólares)
         return base | {
             "penalidade_percentual": 0.0,
             "penalidade_usd": 0.0,
-            "desagio_percentual": _q(d * 100),
-            "desagio_usd": _q(desagio),
-            "preco_por_cota_usd": _q(preco),
-            "liquido_usd": _q(liquido),
+            "tarifa_usd": _q(c(tarifa_v)),
+            "penalidade_residual_percentual": _q(Decimal(pen_bps) / 100),
+            "cotacao_tela_usd": _q(c(tela)),
+            "piso_usd": _q(c(piso)),
+            "preco_referencia_usd": _q(c(ref)),
+            "preco_por_cota_usd": _q(c(ref)),
+            "desagio_percentual": _q(Decimal(tela - ref) * 100 / tela),
+            "desagio_usd": _q(c((tela - ref) * cotas)),
+            "spread_percentual": _q(Decimal(par.spread_bps) / 100),
+            "spread_usd": _q(c(spread)),
+            "bruto_venda_usd": _q(c(bruto_v)),
+            "liquido_usd": _q(c(liquido)),
             "explicacao": (
-                f"No mercado secundário (simulado) cada cota sai por {usd(_q(Decimal(str(est.preco_cota_usd))))} × "
-                f"(1 − {pct(_q(d * 100))}) = {usd(_q(preco))}. {cotas} cotas = {usd(_q(bruto - desagio))}; "
-                f"menos a tarifa de {usd(_q(tarifa))} = {usd(_q(liquido))}. Não há penalidade de carência: quem "
-                "compra herda os meses que faltam. Deságio FICTÍCIO; valor calculado na data da execução."
+                f"No mercado secundário, fechado às carteiras aprovadas, o preço fica entre o piso e a cotação de "
+                f"tela. O piso é o valor de resgate de hoje: {usd(_q(c(tela)))} × (1 − {pct(_q(Decimal(pen_bps) / 100))} "
+                f"de penalidade que falta) = {usd(_q(c(piso)))}. A referência é o meio da faixa, {usd(_q(c(ref)))}: "
+                f"você e quem compra dividem a penalidade evitada. {cotas} cotas × {usd(_q(c(ref)))} = "
+                f"{usd(_q(c(bruto_v)))}; menos o spread de {pct(_q(Decimal(par.spread_bps) / 100))} da estrutura "
+                f"({usd(_q(c(spread)))}) e a tarifa de {usd(_q(c(tarifa_v)))} = {usd(_q(c(liquido)))}. O preço final "
+                f"é o da proposta que você aceitar. Quem compra herda os {restantes} meses de carência. FICTÍCIO; "
+                "valor calculado na data da execução."
             ),
         }
     return base | {
@@ -110,10 +127,12 @@ def comparar(simulacoes: list[dict]) -> list[dict]:
             item["diferenca_vs_resgate_usd"] = dif
             if s["saida"] == "venda_secundario":
                 melhor = "a mais" if dif >= 0 else "a menos"
+                metade = _q(Decimal(str(s["penalidade_residual_percentual"])) / 2)
                 item["explicacao"] += (
-                    f" Comparando com o resgate ({usd(resgate['liquido_usd'])}): {usd(abs(dif))} {melhor}, porque o "
-                    f"deságio de {pct(s['desagio_percentual'])} é {'menor' if dif >= 0 else 'maior'} que a penalidade "
-                    f"de {pct(resgate['penalidade_percentual'])} de hoje.")
+                    f" Comparando com o resgate ({usd(resgate['liquido_usd'])}): {usd(abs(dif))} {melhor}, porque a "
+                    f"metade da penalidade que você evita ({pct(metade)}) é {'maior' if dif >= 0 else 'menor'} que o "
+                    f"spread da estrutura ({pct(s['spread_percentual'])}). No resgate o fundo devolve caixa antes do "
+                    "prazo e cobra a penalidade; na venda o caixa vem de quem compra e a estrutura cobra só o spread.")
         saida.append(item)
     return saida
 

@@ -34,9 +34,16 @@ def _iso(dt):
 
 
 def personas(sessao: Session, sb: str) -> list[dict]:
+    from app.servicos import mercado  # evita import circular
+
     pessoas = sessao.scalars(select(Pessoa).where(Pessoa.sandbox_id == sb).order_by(Pessoa.id)).all()
-    return [{"chave": p.chave, "nome": p.nome, "tipo": p.tipo, "jurisdicao": p.jurisdicao,
-             "idade": idade(p.data_nascimento, hoje(sessao, sb))} for p in pessoas]
+    saida = []
+    for p in pessoas:
+        c = mercado.carteira_da_pessoa(sessao, p.id)
+        saida.append({"chave": p.chave, "nome": p.nome, "tipo": p.tipo, "jurisdicao": p.jurisdicao,
+                      "idade": idade(p.data_nascimento, hoje(sessao, sb)),
+                      "carteira": None if c is None else {"endereco": c.endereco, "aprovada": c.aprovada}})
+    return saida
 
 
 def _instrucao_dict(sessao: Session, inst: Instrucao) -> dict:
@@ -154,7 +161,18 @@ def quinhao(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int) -> dict:
                             "instante": _iso(a.instante)} for a in linha_do_tempo],
         "execucao": None if execucao is None else {"tipo": execucao.tipo, "detalhes": execucao.detalhes,
                                                    "instante": _iso(execucao.instante)},
+        "oferta_no_mercado": _oferta_do_quinhao(sessao, sb, q),
     }
+
+
+def _oferta_do_quinhao(sessao: Session, sb: str, q: Quinhao) -> dict | None:
+    """Se o beneficiário escolheu vender, a oferta de sucessão com o histórico de propostas."""
+    from app.models import OfertaMercado
+    from app.servicos import mercado
+
+    o = sessao.scalars(select(OfertaMercado).where(OfertaMercado.quinhao_id == q.id)
+                       .order_by(OfertaMercado.id.desc())).first()
+    return None if o is None else mercado.oferta(sessao, sb, o.id)
 
 
 def meus_quinhoes(sessao: Session, sb: str, ator: Pessoa) -> list[dict]:
