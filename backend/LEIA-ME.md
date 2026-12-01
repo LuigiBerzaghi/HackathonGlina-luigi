@@ -1,6 +1,6 @@
 # Backend — guia rápido (frente P1)
 
-O backend é feito em Python, com FastAPI e SQLite. Tudo o que o enunciado pede do lado do servidor já funciona e está testado: são **101 testes, que rodam em cerca de 1 minuto**.
+O backend é feito em Python, com FastAPI e SQLite. Tudo o que o enunciado pede do lado do servidor já funciona e está testado: são **179 testes, que rodam em cerca de 1 minuto**, e o roteiro da demo é executado inteiro pelos testes.
 
 ## Rodar
 
@@ -28,6 +28,11 @@ uvicorn app.main:app --reload                            # http://localhost:8000
 | `app/servicos/documentos.py` | Documentos fictícios assinados (Ed25519) | Autenticidade ≠ validade ≠ autorização |
 | `app/servicos/seeds.py` | As duas famílias e a "gaveta" de documentos de cada persona | Os dados da demo |
 | `app/api/rotas.py` | Rotas REST | O contrato com o front |
+| `app/api/erros_http.py` | Modelo único de erro e tratadores (422, 404, 500…) | "Todo erro fala português e nunca mostra stack trace" |
+| `app/servicos/roteiro.py` | As jornadas da demo como dados (`GET /api/demo/roteiro`) | O tour guiado e o vídeo saem daqui |
+| `app/servicos/sandboxes.py` | Limite por IP e limpeza dos sandboxes | Demo pública que aguenta a banca |
+| `app/servicos/ancora.py` + `../contracts/` | Âncora opcional na Sepolia | "A trilha pode ser provada fora do nosso servidor" |
+| `tests/cliente.py` | Cliente de testes ASGI sem dependências | Evita o `httpx` (certifi é MPL-2.0) |
 | `app/db.py` | SQLite com `BEGIN IMMEDIATE` e gatilhos na trilha | Como a concorrência é resolvida |
 
 ## Decisões que valem pontos (para defender na banca)

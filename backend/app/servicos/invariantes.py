@@ -34,7 +34,7 @@ DESCRICAO = {
     5: "Confirmações e recusas: cada guardião se manifesta uma vez (confirma OU discorda), só guardiões da "
        "instrução congelada, nunca quem comunicou.",
     6: "Caso revogado ou arquivado nunca executa.",
-    7: "Menor nunca recebe em carteira própria nem resgata.",
+    7: "Menor nunca recebe em carteira própria, resgata nem vende no mercado secundário.",
     8: "Toda mudança de estado está na trilha e a cadeia de hash fecha.",
 }
 

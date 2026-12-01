@@ -1,9 +1,16 @@
 # Cartório Digital — sucessão de cotas tokenizadas entre jurisdições
 
-> Hacklab Glina 2026 · Desafio D-6 (Cartório digital) · protótipo educacional
-> **Demo:** `<link da demo>` · **Vídeo pitch (até 3 min):** `<link do YouTube não listado>` · **Licença:** MIT
+> Hacklab Glina 2026 · Desafio D-6 (Cartório digital) · protótipo educacional · **Licença:** MIT
+>
+> 🔧 **PREENCHER — Demo:** `<link da demo no Render>` · 🔧 **PREENCHER — Vídeo pitch (até 3 min):** `<link do YouTube não listado>`
 
-Um cartório digital para a estrutura fictícia **Lina Global**: o titular cadastra e altera beneficiários com percentuais e histórico; quando alguém comunica o falecimento, guardiões de confiança confirmam o evento; o beneficiário — mesmo quem não sabia de nada — é localizado, prova quem é e recebe um **parecer explicado**; e um motor de múltiplas jurisdições aplica a regra certa antes de qualquer portabilidade ou resgate. Tudo fica numa trilha de auditoria à prova de adulteração.
+Um cartório digital para a estrutura fictícia **Lina Global**:
+- o titular cadastra e altera beneficiários, com percentuais, instruções individuais e histórico;
+- quando alguém comunica o falecimento, guardiões de confiança confirmam o evento (ou discordam dele);
+- o beneficiário, mesmo quem não sabia de nada, é avisado com discrição pelos canais que o titular escolheu (e-mail, SMS, WhatsApp), localizado pelo assessor se não responder, prova quem é e recebe um **parecer explicado**;
+- um motor de múltiplas jurisdições aplica a regra certa antes de qualquer portabilidade, resgate ou venda no mercado secundário.
+
+Tudo fica numa trilha de auditoria à prova de adulteração, que pode ser ancorada numa rede de teste.
 
 **Princípio:** nenhuma mudança acontece fora das regras ou sem registro. O sistema **nunca** transfere nada só porque o titular ficou inativo.
 
@@ -16,14 +23,14 @@ Um cartório digital para a estrutura fictícia **Lina Global**: o titular cadas
 1. [Como testar a demo em 5 minutos](#como-testar-a-demo-em-5-minutos)
 2. [Cenário fictício](#cenário-fictício)
 3. [Motor de jurisdições](#motor-de-jurisdições)
-4. [Portabilidade ou resgate](#portabilidade-ou-resgate)
+4. [Portabilidade, resgate ou venda no secundário](#portabilidade-resgate-ou-venda-no-secundário)
 5. [Estados, papéis e invariantes](#estados-papéis-e-invariantes)
 6. [Comunicação e verificação](#comunicação-e-verificação)
-7. [Trilha de auditoria](#trilha-de-auditoria)
+7. [Trilha de auditoria e âncora na rede de teste](#trilha-de-auditoria-e-âncora-na-rede-de-teste)
 8. [Arquitetura](#arquitetura)
 9. [Como rodar localmente](#como-rodar-localmente)
 10. [Testes](#testes)
-11. [Requisito → tela → teste](#requisito--tela--teste)
+11. [Requisito → rota → teste](#requisito--rota--teste)
 12. [O que a tecnologia resolve e o que continua com a lei](#o-que-a-tecnologia-resolve-e-o-que-continua-com-a-lei)
 13. [Limitações](#limitações)
 14. [Dependências e licenças](#dependências-e-licenças)
@@ -37,46 +44,50 @@ Um cartório digital para a estrutura fictícia **Lina Global**: o titular cadas
 Não precisa instalar nada nem criar conta. Ao abrir a demo, você recebe uma **cópia só sua** das duas famílias (sandbox por visitante). No topo, escolha **"Você está vendo como: …"** para trocar de persona.
 
 1. **Família Almeida → persona Pedro:** comunique o falecimento de António (o atestado fictício já vem anexado).
-2. **Personas Helena e Rui (guardiões):** confirmem o evento. Teste: confirme duas vezes como Helena — conta uma só.
-3. **Persona Sofia:** abra a **Caixa de entrada simulada**, use o código da mensagem, envie identidade e selfie (o reconhecimento facial é simulado; você pode forçar um placar baixo para ver a recusa).
-4. Leia o **parecer**: Bruma exige comprovante de residência fiscal e veda recebimento direto em carteira própria.
-5. **Persona Analista:** conclua a revisão obrigatória de B. Clique em **"Avançar o prazo"** para pular os 30 dias de contestação.
-6. **Persona Sofia:** compare portabilidade e resgate no simulador e escolha. **Persona Executor:** execute — tente clicar duas vezes.
-7. Abra a **Trilha de auditoria** e clique em **"Verificar integridade"**.
+2. **Personas Helena e Rui (guardiões):** confirmem o evento. Teste confirmar duas vezes como Helena: conta uma só.
+3. **Persona Sofia:** abra a **Caixa de entrada simulada** (a mensagem chega por WhatsApp e e-mail, sem valores), use o código e envie identidade e selfie. O reconhecimento facial é simulado: force um placar baixo para ver a recusa explicada.
+4. Leia o **parecer**: Bruma exige comprovante de residência fiscal e veda recebimento direto em carteira própria. Veja também o recado que o pai deixou para ela.
+5. **Persona Ana (analista):** conclua a revisão, obrigatória em B.
+6. **Persona Sofia:** compare portabilidade, resgate e venda no mercado secundário no simulador, e escolha.
+7. Clique em **"Avançar o prazo"** (30 dias). **Persona Eduardo (executor):** execute, e tente clicar duas vezes.
+8. Abra a **Trilha de auditoria** e clique em **"Verificar integridade"**.
 
-Depois, repita com a **Família Moretti** (menor de idade e contestação) e veja a tela **Regras**, onde a Jurisdição C é adicionada sem mudar código. O botão **"Reiniciar demo"** volta tudo ao início.
+Depois, repita com a **Família Moretti** (menor de idade e contestação) e abra a tela **Regras**, onde a Jurisdição C entra sem mudar código.
+
+**Sem o front, pela API:** abra `/docs` na demo. `GET /api/demo/roteiro` lista os passos de três jornadas (Sofia, Moretti e extras), com persona, rota, corpo pronto e o resultado esperado. Um teste automático executa esse roteiro inteiro a cada mudança.
 
 ---
 
 ## Cenário fictício
 
-A estrutura **Lina Global** fica na **Jurisdição A (Aurora)** e emite cotas tokenizadas a **US$ 10** cada, com **carência de 24 meses**. São valores didáticos inspirados nos parâmetros ilustrativos do catálogo do Hacklab.
+A estrutura **Lina Global** fica na **Jurisdição A (Aurora)** e emite cotas tokenizadas a **US$ 10** cada, com **carência de 24 meses**. São valores didáticos inspirados nos parâmetros ilustrativos do catálogo do Hacklab. Todas as datas dos seeds são relativas ao dia em que a demo é aberta.
 
 ### Família Almeida — titular em A, filha em B (não sabia de nada)
 
-António Almeida, 68, mora em Aurora: **5.000 cotas (US$ 50.000)**, aplicadas 9 meses antes do evento.
+António Almeida, 68, mora em Aurora: **5.000 cotas (US$ 50.000)**, aplicadas 9 meses antes.
 
-| Versão | Data | Beneficiários | Guardiões | Demonstra |
+| Versão | Quando | Beneficiários | Guardiões | Demonstra |
 |---|---|---|---|---|
-| v1 | fev/2026 | Marta 100% | Helena, Rui, Joana | Primeira indicação |
-| v2 | mai/2026 | Sofia 50%, Pedro 50% | Helena, Rui, Joana | **Revogação** da indicação anterior |
-| v3 (vigente) | ago/2026 | Sofia 60%, Pedro 40% | Helena, Rui, **Beatriz** | **Guardiã substituída** (Joana → Beatriz) |
+| v1 | há 9 meses | Marta 100% | Helena, Rui, Joana | Primeira indicação |
+| v2 | há 6 meses | Sofia 50%, Pedro 50% | Helena, Rui, Joana | **Revogação** da indicação anterior |
+| v3 (vigente) | há 3 meses | Sofia 60% (aviso por WhatsApp e e-mail, com recado do pai), Pedro 40% | Helena, Rui, **Beatriz** | **Guardiã substituída** (Joana → Beatriz) |
 
-- **Alarme falso:** 90 dias sem acesso. O sistema só pede prova de vida; António responde do hospital e **nada é transferido**.
-- **Evento real:** Pedro avisa o assessor Carlos, que comunica o óbito; Helena e Rui confirmam. Pedro (A) pode receber direto. Sofia (B) é localizada pelos contatos da instrução e descobre que **Bruma veda recebimento direto em carteira própria** (regra local que impede o recebimento direto).
+- **Alarme falso:** 95 dias sem acesso. O sistema só pede prova de vida; António responde do hospital e **nada é transferido**.
+- **Guardiões que discordam:** se Beatriz e Rui disserem que ele está vivo, 2 de 3 fica impossível e o caso vai para análise humana. Nada é executado.
+- **Evento real:** Pedro comunica o óbito; Helena e Rui confirmam. Pedro (A) pode receber direto. Sofia (B) é avisada pelos canais que o pai cadastrou e descobre que **Bruma veda recebimento direto em carteira própria**. Se ela não usar o código em 7 dias, o assessor Carlos recebe a busca ativa.
 
 ### Família Moretti — titular em B, filho menor em A, contestação
 
-Giulia Moretti, 52, mora em Bruma: **2.000 cotas (US$ 20.000)**, aplicadas 20 meses antes do evento. Luca, 16, mora em Aurora com o pai, Marco.
+Giulia Moretti, 52, mora em Bruma: **2.000 cotas (US$ 20.000)**, aplicadas 20 meses antes. Luca, 16, mora em Aurora com o pai, Marco.
 
-| Versão | Data | Beneficiários | Guardiões | Demonstra |
+| Versão | Quando | Beneficiários | Guardiões | Demonstra |
 |---|---|---|---|---|
-| v1 | 2025 | Chiara (irmã) 100% | Paolo, Elena, Bianchi | Primeira indicação |
-| v2 (vigente) | mar/2026 | Luca 70%, Chiara 30% | Paolo, Elena, Bianchi | Inclui **menor de idade** |
-| v3 (rejeitada) | após o evento | Chiara 100% | — | Alteração após abertura do caso é **bloqueada e registrada** |
+| v1 | há 18 meses | Chiara (irmã) 100% | Paolo, Elena, Bianchi | Primeira indicação |
+| v2 (vigente) | há 8 meses | Luca 70% (representante: Marco), Chiara 30% | Paolo, Elena, Bianchi | Inclui **menor de idade** |
+| v3 (rejeitada) | depois do evento | Chiara 100% | — | Alteração depois do caso aberto é **bloqueada e registrada** |
 
-- **Menor:** Luca precisa de representante validado (Marco); o quinhão dele vai para **custódia até os 18 anos**; resgate vedado.
-- **Contestação:** Chiara contesta a v2 dentro do prazo. Por regra de B, o **caso inteiro é suspenso** até um analista registrar a decisão com base em documento externo fictício. **O sistema não decide quem tem razão.**
+- **Menor:** quem age é o representante (Marco), que também recebe os avisos. O quinhão vai para **custódia até os 18 anos**; resgate e venda são vedados.
+- **Contestação:** Chiara contesta a v2 dentro do prazo. Pela regra de B, o **caso inteiro é suspenso** até um analista registrar a decisão citando um documento externo fictício. **O sistema não decide quem tem razão.**
 
 ---
 
@@ -87,31 +98,34 @@ Para cada quinhão, o motor reúne as regras de até três jurisdições e, quan
 **Regras de conexão (fictícias):**
 
 1. Procedimento e validade da instrução → jurisdição da **estrutura** (A).
-2. Prova do evento → jurisdição onde o **óbito foi registrado**.
-3. Capacidade e forma de receber (menor, recebimento direto) → jurisdição de **residência do beneficiário**. Identidade e documentos do beneficiário → **estrutura + residência** (a mais exigente).
-4. Demais exigências em conflito → a mais exigente entre todas as envolvidas: maior número de confirmações, maior prazo, revisão humana se qualquer uma exigir.
-5. Alcance da contestação → o mais amplo entre as jurisdições envolvidas.
+2. Prova do evento → jurisdição onde o **óbito foi registrado**, mais a da estrutura.
+3. Capacidade e forma de receber (menor, recebimento direto) → jurisdição de **residência do beneficiário**.
+4. Identidade e documentos do beneficiário → **estrutura + residência**. A jurisdição do óbito não entra aqui: por isso Luca, que mora em A, não precisa do comprovante fiscal de B.
+5. Demais exigências em conflito → a mais exigente entre todas as envolvidas: mais confirmações, prazo maior, revisão humana se qualquer uma exigir.
+6. Alcance da contestação → o mais amplo entre as jurisdições envolvidas.
 
-**Tabela de regras** (na demo, os prazos são convertidos em minutos):
+**Tabela de regras:**
 
 | Item | A — Aurora | B — Bruma | C — Cora |
 |---|---|---|---|
-| Documento do evento | Atestado de óbito | Atestado + certidão de registro civil apostilada | Atestado + declaração de 2 testemunhas |
-| Identidade | Documento + facial simulado ≥ 0,85 | Documento + facial ≥ 0,90 + comprovante de residência fiscal | Documento + facial ≥ 0,90 |
-| Prova de vínculo | Certidão de nascimento ou casamento | Idem | Idem |
+| Documentos do evento | Atestado de óbito | Atestado + certidão de registro apostilada | Atestado + declaração de 2 testemunhas |
+| Documentos do beneficiário | Identidade, vínculo | Identidade, vínculo, residência fiscal | Identidade, vínculo |
+| Facial mínimo (simulado) | 0,85 | 0,90 | 0,90 |
 | Confirmações de guardiões | 2 de 3, pessoas distintas | 2 de 3 | 3 de 3 |
-| Revisão humana | Opcional (dispensa com justificativa) | **Obrigatória sempre** | Obrigatória acima de US$ 25.000 |
+| Revisão humana | Recomendada (dispensa com justificativa) | **Obrigatória sempre** | Recomendada; obrigatória acima de US$ 25.000 |
 | Prazo de contestação | 15 dias | 30 dias | 45 dias |
-| Recebimento direto | Permitido | **Vedado em carteira própria** (portabilidade a custodiante habilitado ou resgate) | Permitido |
-| Beneficiário menor | Representante validado; custódia até 18; resgate vedado | Custódia autorizada; revisão obrigatória; resgate vedado | Igual a A |
+| Recebimento direto | Permitido | **Vedado em carteira própria** (custodiante habilitado, resgate ou venda) | Permitido |
+| Beneficiário menor | Representante; custódia até 18; resgate vedado | Custódia; revisão obrigatória; resgate vedado | Igual a A |
 | Contestação suspende | Só o quinhão contestado | O caso inteiro | O caso inteiro |
 
-Cada jurisdição é um arquivo em `backend/regras/*.yaml`, versionado e com data de vigência. **Adicionar um país é adicionar um arquivo** — o motor não tem nenhum `if pais == "B"`.
+Na demo, os prazos correm num relógio por sandbox: `POST /api/demo/relogio/avancar` pula dias, e `GET /api/demo/relogio` mostra a hora em UTC e em Brasília.
+
+Cada jurisdição é um arquivo em `backend/regras/*.yaml`, versionado e com data de vigência. **Adicionar um país é adicionar um arquivo:** o motor não tem nenhum `if pais == "B"`. Este é o arquivo de Bruma:
 
 ```yaml
 jurisdicao: B
 nome: Bruma
-versao: 2026.11.1
+versao: "2026.11.1"
 vigente_desde: 2026-01-01
 evento:
   documentos: [atestado_obito, certidao_registro_apostilada]
@@ -122,106 +136,128 @@ confirmacoes: {necessarias: 2, de: 3}
 revisao_humana: obrigatoria
 prazo_contestacao_dias: 30
 recebimento_direto: vedado
-destinos_permitidos: [portabilidade_custodiante_habilitado, resgate]
-menor: {destino: custodia_autorizada, resgate: vedado, revisao: obrigatoria}
+maioridade: 18
+menor: {destino: custodia, resgate: vedado, revisao: obrigatoria, exige: [representante_legal]}
 contestacao_suspende: caso
 ```
 
-**Parecer de compliance.** Tem quatro resultados — **APROVA**, **NEGA**, **PEDE DOCUMENTOS** e **PENDENTE** — e sempre cita o item da regra e as versões usadas. Exemplo (Sofia):
+**Parecer de compliance.** Tem quatro resultados, na prioridade **NEGA > PEDE DOCUMENTOS > PENDENTE > APROVA**, e sempre cita o item da regra e as versões usadas. Exemplo da Sofia, resumido:
 
 > **PEDE DOCUMENTOS** · regras A 2026.11.1 + B 2026.11.1
-> Falta: comprovante de residência fiscal (B, `beneficiario.documentos`).
-> Já cumprido: atestado de óbito (A, `evento`) · 2 de 3 guardiões confirmaram.
-> Atenção: em Bruma você não pode receber as cotas na carteira pessoal (B, `recebimento_direto`).
-> Próximo passo: enviar o comprovante → revisão do analista (B, `revisao_humana`) → prazo de contestação de 30 dias.
+> Falta: comprovante de residência fiscal (`B·documentos`).
+> Já cumprido: evento confirmado por 2 de 2 guardiões exigidos · identidade conferida (facial ≥ 0,90, `B`).
+> Atenção: em Bruma você não pode receber as cotas na carteira pessoal (`B·recebimento_direto`).
+> Próximo passo: enviar o comprovante → revisão do analista (`B·revisao_humana`) → prazo de contestação de 30 dias.
 
-Uma regra fora de vigência não é aplicada, e o parecer diz qual versão valeu.
+Uma regra fora de vigência não é aplicada, e o parecer diz qual versão valeu. Se um guardião discordou do evento, a revisão humana passa a ser obrigatória (fonte `recusa_guardiao`), mesmo em A.
 
 ---
 
-## Portabilidade ou resgate
+## Portabilidade, resgate ou venda no secundário
 
 ```
-penalidade = 8% × (meses restantes de carência / 24)
-líquido    = bruto − penalidade − US$ 10 (tarifa fixa)
+resgate:        penalidade = 8% × (meses restantes de carência / 24)
+                líquido    = bruto − penalidade − US$ 10 (tarifa fixa)
+venda (D-9):    preço/cota = US$ 10 × (1 − deságio de 3%)
+                líquido    = bruto − deságio − US$ 10   (quem compra herda a carência)
+portabilidade:  sem penalidade; tarifa de US$ 10; o beneficiário herda a carência que falta
 ```
 
-A penalidade cai em linha reta conforme a carência passa. Na **portabilidade** não há penalidade, mas o beneficiário herda a carência que falta.
+A penalidade cai em linha reta conforme a carência passa. A **venda no mercado secundário simulado** é a ponte com o desafio D-9: o deságio é fictício e configurável (`desagio_secundario` em `regras/estrutura.yaml`). O simulador põe as saídas lado a lado e explica quando a venda ganha ou perde do resgate. Isso **não é recomendação financeira**.
 
-| Beneficiário | Cotas | Bruto (US$) | Carência restante | Penalidade | Resgate líquido (US$) | Portabilidade |
+| Beneficiário | Cotas | Bruto (US$) | Carência restante | Resgate líquido (US$) | Venda no secundário (US$) | Portabilidade |
 |---|---|---|---|---|---|---|
-| Sofia (60%) | 3.000 | 30.000 | 15/24 | 5,0% = 1.500 | 28.490 | Para custodiante habilitado, tarifa US$ 10 |
-| Pedro (40%) | 2.000 | 20.000 | 15/24 | 5,0% = 1.000 | 18.990 | Para a carteira dele, tarifa US$ 10 |
-| Chiara (30%) | 600 | 6.000 | 4/24 | 1,33% = 80 | 5.910 | Tarifa US$ 10 |
-| Luca (70%, menor) | 1.400 | 14.000 | 4/24 | — | **Vedado** | Obrigatória, para custódia |
+| Sofia (60%) | 3.000 | 30.000 | 15/24 → 5% | 28.490 | **29.090** (+600) | Para custodiante habilitado, tarifa US$ 10 |
+| Pedro (40%) | 2.000 | 20.000 | 15/24 → 5% | 18.990 | **19.390** (+400) | Para a carteira dele, tarifa US$ 10 |
+| Chiara (30%) | 600 | 6.000 | 4/24 → 1,33% | **5.910** | 5.810 (−100) | Para custodiante, tarifa US$ 10 |
+| Luca (70%, menor) | 1.400 | 14.000 | 4/24 | **Vedado** | **Vedada** | Obrigatória, para custódia |
 
-Os valores são fictícios e a cota é mantida em US$ 10 na demo. A escolha, o cálculo, a versão da fórmula, a autorização e a execução vão para a trilha.
+Os valores são fictícios e a cota fica em US$ 10 na demo. **O valor é calculado na data da execução**, então pode diferir do simulado no dia da escolha. A escolha, a conta, a versão da fórmula, a autorização e a execução vão para a trilha.
 
 ---
 
 ## Estados, papéis e invariantes
 
-São três máquinas de estados separadas. Só a função `transicionar(objeto, acao, ator)` muda estado: ela checa permissão, condição e versão, e grava a auditoria **na mesma transação**.
+São três máquinas de estados separadas, escritas como **dados** (`backend/app/dominio/estados.py`; `GET /api/maquinas` devolve em JSON). Cada ação confere permissão e condições no servidor; depois, só a função `transicionar()` muda o estado, e ela grava a auditoria **na mesma transação**. Se a transição não está na tabela, ela não existe.
 
 - **Instrução:** `RASCUNHO → VIGENTE → SUBSTITUIDA | REVOGADA`. Fica congelada quando um caso abre.
-- **Caso:** `COMUNICADO → AGUARDANDO_CONFIRMACOES → EVENTO_CONFIRMADO → EM_PARTILHA → ENCERRADO`, mais `SUSPENSO` e `REVOGADO`.
-- **Quinhão:** `LOCALIZANDO → NOTIFICADO → EM_VERIFICACAO → EM_ANALISE → EM_REVISAO → PRAZO_CONTESTACAO → PRONTO → EXECUTADO`, com desvios para `PEDE_DOCUMENTOS`, `CONTESTADO`, `NEGADO` e `REVOGADO`.
+- **Caso:** `COMUNICADO → AGUARDANDO_CONFIRMACOES → EVENTO_CONFIRMADO → EM_PARTILHA → ENCERRADO`, mais `SUSPENSO` (contestação), `ANALISE_HUMANA` e `ARQUIVADO` (guardiões discordaram) e `REVOGADO` (prova de vida).
+- **Quinhão:** `LOCALIZANDO → NOTIFICADO → EM_VERIFICACAO → EM_ANALISE → PRAZO_CONTESTACAO → PRONTO → EXECUTADO`, com desvios para `PEDE_DOCUMENTOS`, `EM_REVISAO`, `CONTESTADO`, `NEGADO` e `REVOGADO`.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> COMUNICADO
+    COMUNICADO --> AGUARDANDO_CONFIRMACOES: documentos do evento aceitos
+    AGUARDANDO_CONFIRMACOES --> EVENTO_CONFIRMADO: k guardiões confirmaram
+    AGUARDANDO_CONFIRMACOES --> ANALISE_HUMANA: recusas tornam k impossível
+    ANALISE_HUMANA --> ARQUIVADO: analista + documento externo
+    EVENTO_CONFIRMADO --> EM_PARTILHA
+    EM_PARTILHA --> SUSPENSO: contestação (alcance caso)
+    SUSPENSO --> EM_PARTILHA: decisão registrada
+    EM_PARTILHA --> ENCERRADO: todos os quinhões finalizados
+    note right of COMUNICADO: prova de vida do titular leva a REVOGADO em qualquer estado ativo
+```
 
 ```mermaid
 stateDiagram-v2
     [*] --> LOCALIZANDO
-    LOCALIZANDO --> NOTIFICADO
-    NOTIFICADO --> EM_VERIFICACAO
+    LOCALIZANDO --> NOTIFICADO: aviso pelos canais do titular
+    NOTIFICADO --> EM_VERIFICACAO: identidade + facial simulado
     EM_VERIFICACAO --> EM_ANALISE
     EM_ANALISE --> PEDE_DOCUMENTOS
-    PEDE_DOCUMENTOS --> EM_ANALISE
-    EM_ANALISE --> NEGADO
-    EM_ANALISE --> EM_REVISAO
+    PEDE_DOCUMENTOS --> EM_ANALISE: documento enviado
+    EM_ANALISE --> EM_REVISAO: PENDENTE
+    EM_REVISAO --> EM_ANALISE: concluir / dispensar
     EM_REVISAO --> NEGADO
-    EM_REVISAO --> PRAZO_CONTESTACAO
-    PRAZO_CONTESTACAO --> CONTESTADO
-    CONTESTADO --> PRAZO_CONTESTACAO
-    CONTESTADO --> NEGADO
+    EM_ANALISE --> NEGADO: NEGA
+    EM_ANALISE --> PRAZO_CONTESTACAO: APROVA
     PRAZO_CONTESTACAO --> PRONTO: prazo vencido + escolha feita
     PRONTO --> EXECUTADO
+    PRAZO_CONTESTACAO --> CONTESTADO
+    CONTESTADO --> EM_ANALISE: improcedente
+    CONTESTADO --> NOTIFICADO: improcedente, identidade ainda não verificada
+    CONTESTADO --> NEGADO: procedente
     EXECUTADO --> [*]
-    note right of LOCALIZANDO: prova de vida do titular leva a REVOGADO em qualquer estado antes de EXECUTADO
+    note right of LOCALIZANDO: prova de vida leva a REVOGADO em qualquer estado não final
 ```
 
-**Papéis:** titular, comunicante, guardião, beneficiário, representante legal, analista, executor, auditor (só leitura) e sistema (relógio). Quem pede não confirma e quem confirma não executa. As permissões são checadas **no servidor** a cada ação.
+**Papéis:** titular, comunicante, guardião, beneficiário, representante legal (age pelo menor), analista, executor, assessor, auditor (só leitura) e sistema (relógio). Quem comunica não confirma; guardião não é beneficiário; analista ou executor ligado ao caso não atua nele; só o executor executa; menor nunca age sozinho.
 
-**Invariantes — o que nunca pode acontecer (cada uma tem teste):**
+**Invariantes — o que nunca pode acontecer** (verificador independente em `app/servicos/invariantes.py`; detalhes em [`docs/invariantes.md`](docs/invariantes.md)):
 
-1. Nenhuma execução sem: evento confirmado por k guardiões distintos, parecer favorável nas regras vigentes, revisão concluída quando obrigatória, prazo vencido sem contestação aberta e escolha registrada.
+1. Nenhuma execução sem: evento confirmado por k guardiões distintos, parecer APROVA nas regras vigentes, revisão concluída quando obrigatória, prazo vencido sem contestação aberta e escolha registrada.
 2. No máximo uma execução por quinhão.
-3. Toda instrução vigente soma 100% e não repete beneficiário.
-4. O caso usa a instrução vigente no momento do evento.
-5. Duas confirmações da mesma pessoa contam como uma.
-6. Caso revogado nunca executa; revogação e execução simultâneas têm exatamente um vencedor.
-7. Menor nunca recebe em carteira própria nem resgata.
-8. Toda transição gera exatamente um evento na trilha, e a cadeia de hash fecha.
+3. Toda instrução vigente soma 100%, não repete beneficiário e é a única do titular.
+4. O caso usa a instrução vigente no momento do evento; mudanças posteriores nunca entram.
+5. Cada guardião se manifesta uma vez (confirma **ou** discorda), só guardiões da versão congelada e nunca quem comunicou.
+6. Caso revogado ou arquivado nunca executa; revogação e execução simultâneas têm exatamente um vencedor.
+7. Menor nunca recebe em carteira própria, resgata nem vende.
+8. Toda mudança de estado está na trilha, e a cadeia de hash fecha.
 
 ---
 
 ## Comunicação e verificação
 
-**Como a estrutura fica sabendo:** pelo formulário público "Comunicar falecimento" (família, amigo, advogado) ou pelo assessor. Os dois geram um protocolo. **Inatividade** só dispara prova de vida ao titular e aviso aos guardiões — nunca abre caso.
+**Como a estrutura fica sabendo:** pelo formulário "Comunicar falecimento" (família, amigo, advogado) ou pelo assessor; os dois geram um protocolo. **Inatividade** só dispara prova de vida ao titular e aviso aos guardiões; nunca abre caso.
 
-**Como o beneficiário é localizado:** pelos contatos que o titular deixou na instrução (e-mail, telefone, assessor). Sem resposta em 7 dias, começa a busca ativa pelo assessor. Na demo, as mensagens chegam numa caixa de entrada simulada (e-mail, SMS e WhatsApp).
+**Guardiões confirmam ou discordam.** Cada guardião se manifesta uma vez. Uma discordância vai para a trilha (sem o texto do motivo, que só o analista vê), avisa os analistas e torna a revisão humana obrigatória. Se as discordâncias impedirem matematicamente chegar a k confirmações, o caso para em `ANALISE_HUMANA`: o analista arquiva citando um documento externo, ou o titular prova que está vivo.
 
-**A mensagem é discreta, sem valores:** *"Olá, Sofia. Aqui é a Lina, da estrutura Lina Global. Temos um assunto importante envolvendo uma pessoa da sua família. Por segurança, não damos detalhes por aqui. Acesse o portal com o código AL-7Q2K ou fale com o assessor Carlos."*
+**Como o beneficiário é localizado:** pelos canais que o titular cadastrou para cada beneficiário (e-mail, SMS e/ou WhatsApp) ou, se for menor, para o representante. Na demo, as mensagens chegam numa caixa de entrada simulada. **Busca ativa:** se o código não for usado em 7 dias (`localizacao_dias` no YAML), o quinhão entra na fila do assessor, que registra cada tentativa de contato (na trilha vão só o canal e o resultado). Quando o assessor localiza a pessoa, o código é reenviado.
+
+**A mensagem é discreta, sem valores:** *"Olá, Sofia. Aqui é a Lina, da estrutura Lina Global. Temos um assunto importante envolvendo uma pessoa da sua família. Por segurança, não damos detalhes por aqui. Acesse o portal com o código 3F-A21C ou fale com o assessor Carlos. Mensagem FICTÍCIA."*
 
 **Portas de entrada:**
-- link com código da mensagem;
-- página "Acho que sou beneficiário" — **nunca confirma** se existe algo em nome de alguém, para impedir a descoberta do patrimônio alheio;
+- código da mensagem;
+- página "Acho que sou beneficiário", que **nunca confirma** se existe algo em nome de alguém, para impedir a descoberta do patrimônio alheio;
 - assessor.
 
 **Verificação:**
-1. código de uso único;
-2. documento fictício + reconhecimento facial **simulado**;
-3. prova de vínculo e documentos que o parecer pedir.
+1. código de acesso;
+2. documento fictício + reconhecimento facial **simulado** (mínimo por jurisdição);
+3. prova de vínculo e os documentos que o parecer pedir.
 
-Só depois disso o portal mostra o investimento.
+Só depois disso o portal mostra o investimento e a instrução que o titular deixou para aquela pessoa.
 
 **Três verificações que não se confundem:**
 
@@ -231,39 +267,49 @@ Só depois disso o portal mostra o investimento.
 | Validade da regra | A regra é desta jurisdição, está vigente e cobre o caso? | Motor de jurisdições, com versão |
 | Autorização da operação | As pessoas certas aprovaram e as condições foram cumpridas? | Máquina de estados + matriz de permissões |
 
-Uma assinatura válida **não prova direito à herança**: a demo tem um atestado autêntico que recebe PEDE DOCUMENTOS porque falta a apostila exigida por Bruma.
+Uma assinatura válida **não prova direito à herança**: um atestado autêntico não basta em Bruma, onde o caso não avança sem a certidão apostilada; e um documento autêntico, mas insuficiente, recebe PEDE DOCUMENTOS.
 
 ---
 
-## Trilha de auditoria
+## Trilha de auditoria e âncora na rede de teste
 
-Cada evento registra: caso, ator, papel, ação, instante, estado anterior e novo, regra e versão aplicadas, decisão e justificativa, mais `hash_anterior` e `hash`. A tabela aceita **só inserção** (um gatilho recusa UPDATE e DELETE), e o botão **"Verificar integridade"** recalcula a cadeia.
+Cada evento registra: caso, ator, papel, ação, instante, estado anterior e novo, versões das regras aplicadas e detalhe, mais `hash_anterior` e `hash` (SHA-256 encadeado). A tabela aceita **só inserção**: um gatilho recusa UPDATE e DELETE (a única exceção é a limpeza de um sandbox inteiro expirado). O botão **"Verificar integridade"** (`GET /api/auditoria/verificar`) recalcula a cadeia. As tentativas recusadas também entram (`recusado:<acao>`), como pede o OWASP.
 
-**Dados pessoais ficam fora da trilha:** ela guarda só IDs, tipos e hashes, nunca documentos, senhas ou tokens (OWASP Logging Cheat Sheet). *(Opcional, se implementado: o hash da trilha é ancorado na rede de teste Sepolia pelo contrato `AncoraAuditoria`; nenhum dado pessoal vai para a rede.)*
+**Dados pessoais ficam fora da trilha:** só IDs, códigos de ação, estados, versões e hashes. Nunca documentos, textos livres (motivos, notas, instruções individuais), IPs ou tokens (OWASP Logging Cheat Sheet).
+
+**Âncora na Sepolia (opcional):** o contrato `AncoraAuditoria` ([`contracts/`](contracts/README.md)) emite `Ancorado(bytes32 hash, string sandbox)`. `POST /api/auditoria/ancorar` publica o último hash da trilha do sandbox. A âncora só liga com três variáveis de ambiente, só assina em rede de teste (chainId 11155111) e recusa trilha adulterada. Sem configuração, responde "âncora desativada". Nenhum dado pessoal vai para a rede.
 
 ---
 
 ## Arquitetura
 
-- **Backend:** Python 3.12 + FastAPI + SQLAlchemy 2 + SQLite.
-- **Regras:** YAML (PyYAML).
-- **Assinatura de documentos fictícios:** Ed25519 com a biblioteca `cryptography`.
-- **Frontend:** React + Vite + TypeScript + Tailwind, servido pelo próprio FastAPI.
-- **Deploy:** um único serviço web.
+- **Backend:** Python 3.13 + FastAPI + SQLAlchemy 2 + SQLite.
+- **Regras:** YAML (PyYAML), validadas por esquema Pydantic.
+- **Documentos fictícios:** assinatura Ed25519 com a biblioteca `cryptography`.
+- **Âncora (opcional):** contrato Solidity testado com Foundry; assinatura com `eth-account` e RPC só com a biblioteca padrão.
+- **Frontend (P2):** React + Vite + TypeScript + Tailwind, servido pelo próprio FastAPI a partir de `frontend/dist`.
+- **Deploy:** um único serviço web no Render (`render.yaml`, Python fixado, healthcheck `/api/saude`).
 
-**Sandbox por visitante:** todas as tabelas têm `sandbox_id`, de modo que avaliadores simultâneos não interferem um no outro.
+**Sandbox por visitante:** todas as tabelas têm `sandbox_id`, de modo que avaliadores simultâneos não interferem um no outro. Há limite de criação por IP por hora e limpeza dos sandboxes com mais de 24 horas.
 
 **Concorrência:**
-- trava otimista (`versao`) em toda linha com estado;
-- índice único em `execucao.quinhao_id` e em `confirmacao(caso_id, guardiao_id)`;
-- `BEGIN IMMEDIATE` nas escritas críticas;
-- cabeçalho `Idempotency-Key` em `POST /quinhoes/{id}/executar`.
+- toda escrita começa com `BEGIN IMMEDIATE`, o que serializa as transações;
+- índice único em `execucao.quinhao_id`, em `confirmacao(caso, guardião)` e em `recusa(caso, guardião)`;
+- trava otimista (`lock_versao`) nas linhas com estado;
+- cabeçalho `Idempotency-Key` em `POST /api/quinhoes/{id}/executar`.
+
+**Erros:** todo erro tem o corpo `{"erro", "mensagem", ...}` em português. 403, 404, 409 e 422 estão documentados em todas as rotas do `/docs`, e o 500 nunca mostra stack trace.
 
 ```
-backend/app/{dominio,motor,servicos,api}/   backend/regras/*.yaml
-backend/seeds/{almeida.py,moretti.py}       backend/tests/
-frontend/src/{telas,componentes,lina}/      docs/
-contracts/ (opcional)
+backend/app/dominio/     estados (como dados) e erros
+backend/app/motor/       regras, parecer (função pura), penalidade e venda
+backend/app/servicos/    cartorio (ações), transicoes, auditoria, invariantes, ancora, roteiro, sandboxes, seeds
+backend/app/api/         rotas REST e modelo de erro
+backend/regras/          A.yaml, B.yaml, estrutura.yaml, exemplos/C.yaml
+backend/tests/           testes + cliente ASGI próprio
+contracts/               AncoraAuditoria.sol + testes Foundry
+docs/                    invariantes, o que resolve, licenças
+render.yaml              deploy
 ```
 
 ---
@@ -271,46 +317,83 @@ contracts/ (opcional)
 ## Como rodar localmente
 
 ```bash
-git clone <repo> && cd cartorio-digital/backend
+git clone <repositório> && cd <repositório>/backend
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 uvicorn app.main:app --reload                          # API em http://localhost:8000/docs
 ```
 
-Se existir `frontend/dist`, o mesmo serviço também entrega o front.
+Se existir `frontend/dist`, o mesmo serviço também entrega o front. O guia do backend, com o contrato para o front e o deploy passo a passo, está em [`backend/LEIA-ME.md`](backend/LEIA-ME.md).
 
 ## Testes
 
 ```bash
-cd backend && pytest          # ~100 testes, cerca de 1 minuto
+cd backend && pytest                 # 179 testes, cerca de 1 minuto
+cd contracts && forge test -vv       # testes do contrato da âncora (Foundry)
 ```
 
 Os testes cobrem:
 
-- **Cadastro:** soma ≠ 100%, beneficiário duplicado, guardião que é beneficiário, histórico de versões, revogação de indicação, alteração após o caso aberto, substituição de guardião, menor sem representante.
-- **Evento:** inatividade só gera prova de vida, mesma pessoa confirmando duas vezes conta uma, quem comunicou não confirma, 3 confirmações simultâneas abrindo a partilha uma única vez, apostila exigida em B.
-- **Motor:** facial mínimo por jurisdição; documento autêntico porém insuficiente; documento adulterado → NEGA; recebimento direto vedado em B; B pendente sem analista mesmo com 2 confirmações; revisão recomendada dispensada × obrigatória não dispensável; regra fora de vigência; Jurisdição C carregada por YAML.
-- **Exceções:** menor só em custódia e por representante; contestação suspendendo o caso; contestação procedente negando o quinhão; alcance "quinhão" quando só há A; contestação fora do prazo.
-- **Execução:** fluxo completo; 20 execuções simultâneas → 1; mesma chave de idempotência → mesma execução; revogação × execução simultâneas → exatamente um vencedor.
-- **Auditoria:** gatilho recusa UPDATE; adulteração quebra a cadeia; trilha sem dados pessoais; recusas registradas.
-- **Permissões (OWASP):** matriz de acesso permitido e negado por rota.
-- **Invariantes:** 30 sequências × 60 ações aleatórias (guiadas e caóticas), com as 8 invariantes conferidas por um verificador independente **depois de cada ação**. Para rodar mais: `INVARIANTES_SEQUENCIAS=300 pytest tests/test_invariantes.py`.
+- **Cadastro:** soma ≠ 100%, beneficiário duplicado, guardião que é beneficiário, histórico de versões, revogação, alteração depois do caso aberto, guardião substituído, menor sem representante, instrução individual por beneficiário.
+- **Evento:** inatividade só gera prova de vida; a mesma pessoa confirmando duas vezes conta uma; quem comunicou não confirma; 3 confirmações simultâneas abrem a partilha uma vez; apostila exigida em B.
+- **Guardião discorda:** a recusa vai para a trilha e para o analista; a revisão fica obrigatória; impasse leva a análise humana; arquivamento; prova de vida; e **4 testes de concorrência** (confirmação × recusa, duas recusas, uma confirmação e duas recusas, o mesmo guardião confirmando e recusando).
+- **Comunicação:** canais cadastrados pelo titular (WhatsApp incluído); busca ativa depois de 7 dias com o relógio da demo; contato do assessor auditado.
+- **Motor:** facial mínimo por jurisdição; documento autêntico mas insuficiente; documento adulterado → NEGA; recebimento direto vedado em B; B pendente sem analista mesmo com 2 confirmações; revisão recomendada × obrigatória; regra fora de vigência; Jurisdição C por YAML.
+- **Exceções:** menor só em custódia e pelo representante; contestação suspende o caso; contestação procedente nega o quinhão; alcance "quinhão" quando só há A; contestação fora do prazo.
+- **Execução e saídas:** fluxo completo; 20 execuções simultâneas → 1; mesma chave de idempotência → mesma execução; revogação × execução → um vencedor; contas de resgate e de venda no secundário.
+- **Auditoria:** gatilho recusa UPDATE e DELETE; adulteração quebra a cadeia; trilha sem dados pessoais; recusas registradas; âncora com nó RPC simulado.
+- **API e demo:** matriz de permissões (OWASP), modelo único de erro e OpenAPI, erro 500 sem stack trace, relógio, limite e limpeza de sandboxes, `DEMO_MODE`, `render.yaml` coerente, nenhuma dependência copyleft, e o **roteiro da demo executado passo a passo**.
+- **Invariantes:** 30 sequências × 60 ações aleatórias (guiadas e caóticas, incluindo recusas, arquivamento, busca ativa e relógio voltando), com as 8 invariantes conferidas **depois de cada ação** por um verificador independente. Para rodar mais: `INVARIANTES_SEQUENCIAS=300 pytest tests/test_invariantes.py`.
 
 O verificador de invariantes também está na API: `GET /api/auditoria/invariantes`.
 
 ---
 
-## Requisito → tela → teste
+## Requisito → rota → teste
 
-| Requisito do desafio | Tela | Testes |
+Rotas com o prefixo `/api`. Os testes ficam em `backend/tests/`.
+
+### O que o enunciado exige
+
+| Requisito | Rotas | Testes |
 |---|---|---|
-| Beneficiários com percentuais, instruções e histórico | Minha sucessão | soma, duplicado, versões, revogação |
-| Comunicação do evento e localização do beneficiário | Comunicar falecimento, Caixa de entrada | inatividade, quem comunicou não confirma |
-| Verificação com docs, atestado, facial simulado, 2 de 3 e prazo de contestação | Portal do beneficiário, Confirmação, Fila do analista | facial, confirmações, prazo |
-| Motor de jurisdições com parecer justificado | Portal (parecer), Regras | regras A/B/C, vigência |
-| Portabilidade ou resgate com penalidade explicada | Simulador de saída, Execução | menor, cálculo, idempotência |
-| Trilha de auditoria | Trilha de auditoria | cadeia de hash, 1 evento por transição |
-| Estados explícitos e testes de transição, concorrência e revogação | (todo o sistema) | concorrência, revogação, invariantes |
+| Beneficiários com percentuais, instruções e histórico; o titular altera e revoga | `POST /titular/instrucoes`, `POST /titular/instrucoes/revogar`, `GET /titular/sucessao` | `test_01`, `test_02`, `test_04`, `test_05`, `test_05b`, `test_08_instrucao_por_beneficiario…`, `test_10_api_aceita_observacao…` |
+| Comunicação do evento (como a estrutura fica sabendo) | `POST /eventos`, `POST /casos/{id}/documentos`, `POST /sistema/verificar-inatividade` | `test_08_inatividade_gera_so_prova_de_vida…`, `test_um_caso_aberto_por_titular`, `test_evento_em_B_exige_apostila…` |
+| Localizar o beneficiário, inclusive quem não sabia | `GET /caixa-de-entrada`, `POST /acesso`, `GET /assessor/fila`, `POST /quinhoes/{id}/contatos`, `POST /publico/sou-beneficiario` | `test_aviso_sai_pelos_canais…`, `test_antes_de_7_dias…`, `test_assessor_registra_contato…`, `test_pagina_publica_nunca_confirma`, `test_jornada_da_sofia_pela_api` |
+| Verificação: documentos, atestado, identidade com facial simulado | `POST /quinhoes/{id}/identidade`, `POST /quinhoes/{id}/documentos` | `test_12`, `test_13`, `test_13b`, `test_13c` |
+| Mais de uma pessoa de confiança (2 de 3) | `POST /casos/{id}/confirmacoes`, `POST /casos/{id}/recusas`, `POST /casos/{id}/arquivamento` | `test_09`, `test_10`, `test_11`, `test_cada_guardiao_se_manifesta_uma_vez`, `test_duas_recusas_tornam_k_impossivel…` |
+| Prazo de contestação | `POST /casos/{id}/contestacoes`, `POST /contestacoes/{id}/decisao` | `test_22`, `test_22b`, `test_22c`, `test_23`, `test_execucao_antes_do_prazo_e_bloqueada…` |
+| Motor de jurisdições com parecer justificado | `GET /quinhoes/{id}` (parecer), `POST /motor/simular`, `GET /regras` | `test_14` a `test_19`, `test_parecer_guarda_versoes_das_regras` |
+| Portabilidade ou resgate com penalidade calculada e explicada | `GET /quinhoes/{id}/simulacao`, `POST /quinhoes/{id}/escolha`, `POST /quinhoes/{id}/executar` | `test_penalidade_e_explicada`, `test_fluxo_completo_almeida`, `test_conta_da_venda_da_sofia…` |
+| Trilha: quem registrou, confirmou, quando, regra e execução | `GET /auditoria`, `GET /auditoria/verificar` | `test_26`, `test_toda_transicao_gera_evento…`, `test_trilha_sem_dados_pessoais`, `test_recusa_fica_registrada` |
+| Duas famílias em países diferentes, com menor, conflito e regra local que impede recebimento direto | `POST /demo/sandbox`, `GET /demo/personas`, `GET /demo/roteiro` | `test_21`, `test_22`, `test_14`, `test_cada_passo_do_roteiro_funciona_de_verdade` |
+| Estados e transições explícitos, com testes | `GET /maquinas` | `test_toda_transicao_gera_evento…`, `test_27_nenhuma_transferencia_fora_das_regras` |
+| Confirmações concorrentes e revogação | (serviço) | `test_11`, `test_24`, `test_25`, `test_concorrente_*` (4 testes) |
+| Documento sobre o que o sistema resolve e o que depende da lei | — | [`docs/o-que-resolve.md`](docs/o-que-resolve.md) |
+
+### O que o guia pede testar
+
+| Caso | Teste |
+|---|---|
+| Soma de percentuais diferente de 100% | `test_01_soma_diferente_de_100_e_recusada` |
+| Beneficiário duplicado | `test_02_beneficiario_duplicado_e_recusado` |
+| Mudança depois do início da análise | `test_06_alteracao_apos_caso_aberto_e_recusada_e_registrada` |
+| Duas confirmações da mesma pessoa | `test_09_mesma_pessoa_confirma_duas_vezes_conta_uma` |
+| Confirmação, contestação e revogação concorrentes, no máximo uma execução | `test_24_…`, `test_25_…`, `test_concorrente_*`, `test_27` |
+| Portabilidade e resgate com a conta | `test_penalidade_e_explicada`, `test_api_simulacao_compara_as_tres_saidas` |
+
+### Nível Difícil (pontos extras)
+
+| Extra | Rotas | Testes |
+|---|---|---|
+| Prazo de contestação antes de executar | `POST /quinhoes/{id}/executar` | `test_execucao_antes_do_prazo_e_bloqueada_com_motivo` |
+| Revogação pelo titular | `POST /titular/prova-de-vida`, `POST /titular/instrucoes/revogar` | `test_revogacao_pelo_titular_antes_da_execucao`, `test_05b` |
+| Guardiões substituíveis | `POST /titular/instrucoes` | `test_07_substituir_guardiao` |
+| Beneficiário menor | `POST /acesso` (representante) | `test_21`, `test_21b`, `test_menor_nao_vende` |
+| País novo sem reprogramar | `GET /regras/exemplo-C`, `POST /regras` | `test_20`, `test_jurisdicao_C_ao_vivo` |
+| Portabilidade e resgate ligados ao mercado secundário do D-9 | `GET /quinhoes/{id}/simulacao` (`venda_secundario`) | `tests/test_mercado_secundario.py` (8 testes) |
+| Testes que provam que nenhuma transferência acontece fora das regras | `GET /auditoria/invariantes` | `test_27`, `test_27b` |
+| Rede de teste (tag do desafio) | `GET /auditoria/ancora`, `POST /auditoria/ancorar` | `tests/test_ancora.py`, `contracts/test/AncoraAuditoria.t.sol` |
 
 ---
 
@@ -319,48 +402,60 @@ O verificador de invariantes também está na API: `GET /api/auditoria/invariant
 | A tecnologia resolve | Continua dependendo de pessoa ou da lei |
 |---|---|
 | Guardar indicações versionadas, com soma e regras checadas | Dizer se uma indicação vale diante de uma lei real de sucessão |
-| Avisar o beneficiário sem expor patrimônio | Achar quem mudou de contato e não responde a nenhum canal |
+| Avisar o beneficiário sem expor patrimônio, pelos canais escolhidos | Achar quem mudou de contato e não responde a nenhum canal (por isso existe a busca ativa do assessor) |
 | Checar integridade e emissor de um documento | Atestar que o fato descrito no documento é verdadeiro |
 | Aplicar regras configuradas e explicar o bloqueio | Escrever e manter as regras de países reais (trabalho jurídico) |
-| Impedir execução fora das condições ou duplicada | Resolver disputa entre herdeiros e conflito real de leis |
+| Impedir execução fora das condições ou duplicada | Resolver disputa entre herdeiros, impasse entre guardiões e conflito real de leis |
 | Registrar quem fez o quê, quando e com qual regra | Decidir sobre documento controverso, fraude ou incapacidade |
 
 Detalhes em [`docs/o-que-resolve.md`](docs/o-que-resolve.md).
 
 ## Limitações
 
-- Biometria, documentos, emissores e custodiantes são **simulados**.
-- Não há integração com cartórios, registros civis ou bancos reais.
-- A cota é mantida a US$ 10 (sem marcação a mercado) e não há câmbio.
-- O sandbox da demo é temporário e pode ser reiniciado pelo servidor.
-- As regras A/B/C são hipóteses didáticas.
-- *(Preencher com o que não foi implementado até a entrega.)*
+- **Persona por cabeçalho, sem autenticação real.** O acesso de teste troca de persona pelo cabeçalho `X-Persona`, como pede o edital (demo sem conta). As permissões são checadas no servidor a cada ação, mas qualquer visitante pode escolher qualquer persona do seu sandbox. Em produção, isso seria login com identidade verificada.
+- **Biometria simulada.** O reconhecimento facial é um placar enviado pelo front (`placar_facial_simulado`). Não há câmera nem modelo de visão.
+- **Regras fictícias.** As Jurisdições A, B e C e a estrutura Lina Global são hipóteses didáticas e não representam a lei de nenhum país.
+- **Valor calculado na data da execução.** Penalidade, deságio e líquido são recalculados no dia da execução e podem diferir do simulado no dia da escolha. A cota fica em US$ 10, sem marcação a mercado nem câmbio; o mercado secundário e o deságio são simulados.
+- **Documentos, emissores, custodiantes e canais de mensagem são simulados.** Não há integração com cartórios, registros civis, bancos, e-mail, SMS ou WhatsApp reais: tudo cai na caixa de entrada simulada.
+- **Demo temporária.** O banco SQLite do plano gratuito do Render é apagado a cada reinício, e os sandboxes expiram em 24 horas. O relógio da demo nunca volta para antes de um registro já feito.
+- **Âncora opcional.** Só funciona com o contrato implantado na Sepolia e as variáveis configuradas. A ancoragem é sob demanda, não automática.
+- 🔧 **PREENCHER:** o que mais não ficar pronto até a entrega (por exemplo, telas do front).
 
 ## Dependências e licenças
 
-Usamos apenas licenças permissivas; nada copyleft (sem GPL, LGPL ou MPL). A lista completa é gerada por `pip-licenses` e `npx license-checker`, e fica em [`docs/licencas.md`](docs/licencas.md).
+Só licenças permissivas, nada copyleft (sem GPL, LGPL, AGPL ou MPL). A lista completa, gerada com `pip-licenses` e conferida com `--fail-on`, fica em [`docs/licencas.md`](docs/licencas.md).
 
 | Componente | Licença |
 |---|---|
 | FastAPI, Pydantic, SQLAlchemy, PyYAML, pytest | MIT |
-| Uvicorn, httpx | BSD-3-Clause |
+| Starlette, Uvicorn | BSD-3-Clause |
 | cryptography | Apache-2.0 ou BSD-3-Clause |
+| eth-account (opcional, âncora) | MIT |
 | SQLite | Domínio público |
-| React, Vite, TypeScript*, Tailwind CSS | MIT (*TypeScript: Apache-2.0) |
+| Foundry (ferramenta do contrato) | MIT / Apache-2.0 |
+| React, Vite, TypeScript*, Tailwind CSS (front) | MIT (*TypeScript: Apache-2.0) |
 | Mascote Lina | Uso conforme orientações do Hacklab Glina |
+
+Os testes da API **não** usam `httpx`, porque ele depende do `certifi` (MPL-2.0). No lugar dele, usam um cliente ASGI próprio, só com a biblioteca padrão (`backend/tests/cliente.py`).
 
 ## Declaração de uso de IA
 
-*(Atualizar antes da entrega, com ferramentas e finalidades reais.)* Usamos o Claude (Anthropic) para:
-- ler e organizar o enunciado e o edital;
-- planejar a arquitetura, as regras fictícias e o plano de testes;
-- revisar textos e o README.
+> 🔧 **PREENCHER / CONFIRMAR antes da entrega.** O texto abaixo é um rascunho fiel ao que foi feito no backend; ajustem com o uso real de cada integrante (front, vídeo, slides).
 
-*(Se aplicável: geração de trechos de código, revisados e testados pela equipe.)* Os termos de uso das ferramentas permitem o licenciamento dos resultados à Glina, conforme o edital. Nenhum dado pessoal real foi fornecido às ferramentas.
+Usamos o **Claude (Anthropic)**, inclusive o **Claude Code**, para:
+- ler e organizar o enunciado, o guia do desafio e o edital;
+- planejar a arquitetura, as máquinas de estados, as regras fictícias das jurisdições e o plano de testes;
+- **gerar e revisar código do backend** (API, motor de regras, serviços, testes, contrato Solidity e configuração de deploy), sempre com testes automatizados rodando a cada mudança e revisão da equipe;
+- revisar textos, o README e a documentação.
+
+🔧 *(Acrescentar outras ferramentas e finalidades, se houver: por exemplo, IA no front, em imagens ou no vídeo.)*
+
+Os termos de uso das ferramentas permitem o licenciamento dos resultados à Glina, conforme o edital. Nenhum dado pessoal real foi fornecido às ferramentas: todas as pessoas, documentos e regras do projeto são fictícios.
 
 ## Equipe e créditos
 
-- `<Nome 1>` — `<papel>`
+🔧 **PREENCHER:**
+- `<Nome 1>` — `<papel>` (por exemplo, backend)
 - `<Nome 2>` — `<papel>`
 - `<Nome 3>` — `<papel>`
 
