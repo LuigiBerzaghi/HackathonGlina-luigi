@@ -14,7 +14,8 @@ def test_render_yaml_coerente(tmp_path):
     bp = yaml.safe_load((RAIZ / "render.yaml").read_text(encoding="utf-8"))
     web = bp["services"][0]
     assert web["type"] == "web" and web["runtime"] == "python" and web["rootDir"] == "backend"
-    assert (RAIZ / web["rootDir"] / "requirements.txt").exists()
+    arquivo = web["buildCommand"].split("-r ")[1].strip()
+    assert (RAIZ / web["rootDir"] / arquivo).exists()
     env = {e["key"]: e for e in web["envVars"]}
     assert re.fullmatch(r"3\.\d+\.\d+", env["PYTHON_VERSION"]["value"])      # versão completa, exigida pelo Render
     assert env["DEMO_MODE"]["value"] == "1"
@@ -25,8 +26,9 @@ def test_render_yaml_coerente(tmp_path):
 
 
 def test_dependencias_de_producao_fixadas():
-    linhas = [ln.split("#")[0].strip() for ln in (RAIZ / "backend" / "requirements.txt").read_text().splitlines()]
-    pacotes = [ln for ln in linhas if ln]
+    linhas = [ln.split("#")[0].strip() for f in ("requirements.txt", "requirements-ancora.txt")
+              for ln in (RAIZ / "backend" / f).read_text().splitlines()]
+    pacotes = [ln for ln in linhas if ln and not ln.startswith("-r")]
     assert pacotes and all("==" in p for p in pacotes), pacotes
 
 

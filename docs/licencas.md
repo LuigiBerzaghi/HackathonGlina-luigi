@@ -42,6 +42,41 @@ Gerado com [pip-licenses](https://github.com/raimon49/pip-licenses) 5.5.5 (MIT) 
 
 O `TestClient` do FastAPI exige o `httpx`, e o `httpx` depende do `certifi`, licenciado em **MPL-2.0** (copyleft fraco). Pelo mesmo motivo que evitamos o Hypothesis (também MPL-2.0), trocamos o `TestClient` por `backend/tests/cliente.py`: um cliente ASGI de cerca de 100 linhas, só com a biblioteca padrão, que chama o app em memória.
 
+## Âncora na Sepolia (opcional)
+
+Instaladas por `backend/requirements-ancora.txt`, que é o que o `render.yaml` usa. Sem as variáveis `SEPOLIA_RPC_URL`, `ANCORA_PRIVATE_KEY` e `ANCORA_CONTRATO`, ficam instaladas mas sem uso. O mesmo `--fail-on` passou.
+
+| Name         | Version    | License                    | URL                                      |
+|--------------|------------|----------------------------|------------------------------------------|
+| bitarray     | 3.12.4     | PSF-2.0                    | https://github.com/ilanschnell/bitarray  |
+| ckzg         | 2.1.8      | Apache-2.0                 | https://github.com/ethereum/c-kzg-4844   |
+| cytoolz      | 1.2.0      | BSD-3-Clause               | https://github.com/pytoolz/cytoolz       |
+| eth-account  | 0.14.0     | MIT                        | https://github.com/ApeWorX/eth-account   |
+| eth-hash     | 0.8.0      | MIT License                | https://github.com/ethereum/eth-hash     |
+| eth-keyfile  | 0.10.0     | MIT                        | https://github.com/ApeWorX/eth-keyfile   |
+| eth-keys     | 0.8.0      | MIT                        | https://github.com/ApeWorX/eth-keys      |
+| eth-rlp      | 3.0.0      | MIT                        | https://github.com/ApeWorX/eth-rlp       |
+| eth-typing   | 6.0.0      | MIT License                | https://github.com/ethereum/eth-typing   |
+| eth-utils    | 6.0.0      | MIT License                | https://github.com/ethereum/eth-utils    |
+| eth_abi      | 6.0.0      | MIT                        | https://github.com/ApeWorX/eth-abi       |
+| hexbytes     | 2.0.0      | MIT                        | https://github.com/ApeWorX/hexbytes      |
+| parsimonious | 0.10.0     | MIT License                | https://github.com/erikrose/parsimonious |
+| py-ecc       | 8.0.0      | MIT License                | https://github.com/ethereum/py_ecc       |
+| pycryptodome | 3.24.1     | BSD License; Public Domain | https://www.pycryptodome.org             |
+| regex        | 2026.11.30 | Apache-2.0 AND CNRI-Python | https://github.com/mrabarnett/mrab-regex |
+| rlp          | 5.0.0      | MIT                        | https://github.com/ApeWorX/pyrlp         |
+| toolz        | 1.2.0      | BSD-3-Clause               | https://github.com/pytoolz/toolz         |
+
+## Contrato (`contracts/`)
+
+| Componente | Licença | Uso |
+|---|---|---|
+| `AncoraAuditoria.sol` (nosso) | MIT | Contrato da âncora |
+| Foundry (`forge`) | MIT / Apache-2.0 | Ferramenta para compilar e testar; não faz parte da demo |
+| Compilador Solidity (`solc`) | GPL-3.0 | Só **ferramenta** de compilação, baixada pelo Foundry; não é distribuída nem incorporada. O bytecode gerado não herda a licença |
+
+Os testes do contrato não usam bibliotecas externas (nem o forge-std): declaram só os cheatcodes de que precisam.
+
 ## Como regerar
 
 ```bash

@@ -15,7 +15,7 @@ from sqlalchemy import text
 from app.api.erros_http import RESPOSTAS_ERRO, ErroOut
 from app.db import transacao
 from app.dominio import estados
-from app.dominio.erros import PermissaoNegada
+from app.dominio.erros import PermissaoNegada, RegraViolada
 from app.motor import parecer as motor_parecer
 from app.motor import regras as motor_regras
 from app.servicos import auditoria, cartorio, consultas, relogio, sandboxes, seeds
@@ -463,6 +463,47 @@ def invariantes(request: Request, sb: str = SB):
         return {"ok": not violacoes, "violacoes": violacoes,
                 "invariantes": {str(k): t for k, t in inv.DESCRICAO.items()}}
     return _ler(request, sb, None, fn)
+
+
+@r.get("/auditoria/ancora", tags=["auditoria"],
+        summary="Estado da âncora na Sepolia e as ancoragens deste sandbox (opcional)")
+def ancora_status(request: Request, sb: str = SB):
+    from app.models import Auditoria
+    from app.servicos import ancora
+    from sqlalchemy import select as _select
+
+    def fn(s, _):
+        eventos = s.scalars(_select(Auditoria).where(Auditoria.sandbox_id == sb, Auditoria.acao == "ancorar_trilha")
+                            .order_by(Auditoria.seq.desc())).all()
+        return ancora.status() | {"ancoragens": [e.detalhe | {"seq": e.seq, "instante": consultas._iso(e.instante)}
+                                                 for e in eventos]}
+    return _ler(request, sb, None, fn)
+
+
+@r.post("/auditoria/ancorar", tags=["auditoria"],
+        summary="Publica o último hash da trilha na Sepolia. Sem configuração, responde 'âncora desativada'",
+        responses={502: {"model": ErroOut, "description": "O nó RPC da Sepolia não respondeu ou recusou."}})
+def ancorar(request: Request, sb: str = SB, persona: str = PERSONA):
+    from app.servicos import ancora
+
+    def fn(s, a):
+        if a is None or a.tipo not in {"auditor", "analista"}:
+            raise PermissaoNegada("Só a auditoria ou um analista ancoram a trilha.")
+        st = ancora.status()
+        if not st["ativa"]:
+            return st | {"ancorado": False}
+        cadeia = auditoria.verificar(s, sb)
+        if not cadeia["integra"]:
+            raise RegraViolada(f"A trilha não fecha (quebra no evento {cadeia['quebra_no_seq']}). "
+                               "Não ancoramos o hash de uma trilha adulterada.", regra="trilha_integra")
+        res = ancora.publicar(sb, cadeia["ultimo_hash"])
+        # O hash ancorado cobre a trilha ATÉ o evento anterior a este registro.
+        auditoria.registrar(s, sb, objeto=f"sandbox:{sb[:8]}", acao="ancorar_trilha", papel=a.tipo, ator_id=a.id,
+                            detalhe={"tx": res["tx"], "hash_ancorado": res["hash_ancorado"],
+                                     "eventos_cobertos": cadeia["eventos"], "rede": "sepolia",
+                                     "contrato": res["contrato"]})
+        return st | res | {"ancorado": True, "eventos_cobertos": cadeia["eventos"]}
+    return _acao(request, sb, persona, "ancorar_trilha", "auditoria", fn)
 
 
 # ------------------------------------------------------------------ regras e motor

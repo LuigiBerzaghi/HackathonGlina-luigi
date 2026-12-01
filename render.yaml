@@ -6,7 +6,8 @@ services:
     runtime: python
     plan: free
     rootDir: backend
-    buildCommand: pip install -r requirements.txt
+    # requirements-ancora.txt = requirements.txt + eth-account (âncora opcional; sem as variáveis, fica desligada)
+    buildCommand: pip install -r requirements-ancora.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/saude
     envVars:

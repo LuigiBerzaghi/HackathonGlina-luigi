@@ -1,0 +1,5 @@
+# Opcional: âncora da trilha na rede de teste Sepolia (app/servicos/ancora.py).
+# Sem isto (ou sem as variáveis SEPOLIA_RPC_URL, ANCORA_PRIVATE_KEY e ANCORA_CONTRATO),
+# a rota responde "âncora desativada" e o resto funciona igual.
+-r requirements.txt
+eth-account==0.14.0     # MIT (dependências todas permissivas — ver ../docs/licencas.md)

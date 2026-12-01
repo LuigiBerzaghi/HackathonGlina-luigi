@@ -7,7 +7,7 @@ O backend é feito em Python, com FastAPI e SQLite. Tudo o que o enunciado pede 
 ```bash
 cd backend
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt                      # só pytest; sem httpx (ver docs/licencas.md)
+pip install -r requirements-dev.txt                      # pytest + eth-account; sem httpx (ver docs/licencas.md)
 pytest                                                   # todos os testes
 uvicorn app.main:app --reload                            # http://localhost:8000/docs
 ```
@@ -57,7 +57,7 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 | Guardião | `GET /api/casos/{id}`, `POST /api/casos/{id}/confirmacoes`, `POST /api/casos/{id}/recusas` |
 | Analista | `GET /api/analista/fila`, `POST /api/quinhoes/{id}/revisao`, `POST /api/contestacoes/{id}/decisao`, `POST /api/casos/{id}/arquivamento` |
 | Executor | `GET /api/executor/fila` (com a lista de condições), `POST /api/quinhoes/{id}/executar` + `Idempotency-Key` |
-| Trilha | `GET /api/auditoria`, `GET /api/auditoria/verificar`, `GET /api/auditoria/invariantes`, `POST /api/demo/simular-adulteracao` |
+| Trilha | `GET /api/auditoria`, `GET /api/auditoria/verificar`, `GET /api/auditoria/invariantes`, `POST /api/demo/simular-adulteracao`, `GET /api/auditoria/ancora`, `POST /api/auditoria/ancorar` |
 | Regras | `GET /api/regras`, `GET /api/regras/exemplo-C`, `POST /api/regras` (analista), `POST /api/motor/simular` |
 | Diagrama | `GET /api/maquinas` (as máquinas em JSON) |
 
@@ -71,6 +71,7 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 - **Busca ativa:** quinhão `NOTIFICADO` há mais de `localizacao_dias` (7, em `regras/estrutura.yaml`) sem uso do código entra em `GET /api/assessor/fila`, com os dados de contato (do representante, se o beneficiário for menor). Roda dentro de `sincronizar()` (chamado ao avançar o relógio, escolher e executar) e na rota `POST /api/sistema/busca-ativa`. O assessor registra cada tentativa em `POST /api/quinhoes/{id}/contatos {canal, resultado, nota?}`; a trilha guarda canal e resultado, nunca a nota. `localizado` reenvia o código e conclui a busca; usar o código ou sair de `NOTIFICADO` também a conclui.
 
 - **Venda no mercado secundário (ponte com o D-9):** nova saída `venda_secundario`, permitida onde o resgate é permitido (nunca para menor). Preço por cota = US$ 10 × (1 − `desagio_secundario`), com 3% em `regras/estrutura.yaml`, sem penalidade de carência (quem compra a herda), menos a tarifa. `GET /api/quinhoes/{id}/simulacao` agora compara as saídas: cada item traz `recebe` (dinheiro ou cotas), `valor_hoje_usd` e `diferenca_vs_resgate_usd`, e a explicação da venda diz por que ela ganha ou perde do resgate. Sofia: resgate US$ 28.490 × venda US$ 29.090. Chiara: resgate US$ 5.910 × venda US$ 5.810.
+- **Âncora na Sepolia (opcional):** contrato `AncoraAuditoria` em `contracts/` (Solidity + testes Foundry; veja `contracts/README.md`). `GET /api/auditoria/ancora` mostra o estado e as ancoragens; `POST /api/auditoria/ancorar` (persona `auditoria` ou analista) publica o último hash da trilha. Só liga com `SEPOLIA_RPC_URL`, `ANCORA_PRIVATE_KEY` e `ANCORA_CONTRATO`; sem elas, responde "âncora desativada". Só assina se o nó for da Sepolia (chainId 11155111), recusa trilha adulterada e nunca expõe a chave. O RPC usa a biblioteca padrão; a assinatura usa `eth-account` (MIT), em `requirements-ancora.txt`.
 - **Relógio da demo:** `GET /api/demo/relogio` devolve `agora_utc`, `agora_brasilia` (UTC−3) e `adiantado_em_dias`. `POST /api/demo/relogio/avancar {dias}` pula prazos; `POST /api/demo/relogio/voltar` zera o avanço e fica na trilha. A trilha nunca anda para trás: se algo já foi registrado com o relógio adiantado (por exemplo, um quinhão que virou `PRONTO`), o relógio volta só até esse registro e a resposta explica. Para recomeçar do zero, crie um sandbox novo.
 
 ### Demo pública: limite e limpeza
@@ -119,4 +120,4 @@ As variáveis da demo (`DEMO_MODE`, `SANDBOX_*`) já vêm no `render.yaml`; `SAN
 
 1. Subir no Render pelo Blueprint (seção acima).
 2. Combinar com o P2 o formato das telas usando o `/docs`.
-3. Se sobrar tempo: ancorar `GET /api/auditoria/verificar → ultimo_hash` na Sepolia.
+3. Implantar o contrato na Sepolia e configurar as 3 variáveis (`contracts/README.md`).
