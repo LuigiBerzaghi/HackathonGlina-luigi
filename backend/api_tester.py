@@ -19,11 +19,13 @@ Blocos de teste (use --only para escolher):
   regras        jurisdição C ao vivo, motor/simular, permissões do cadastro de regras
   seguranca     permissões por papel, isolamento entre sandboxes, entradas maliciosas, vazamento de stack trace
   validacao     corpo inválido em TODAS as rotas com corpo (esperado 4xx, nunca 5xx)
-  auditoria     cadeia de hash íntegra, 8 invariantes, adulteração detectada (precisa --include-destructive)
+  auditoria     cadeia de hash íntegra, 11 invariantes, adulteração detectada (precisa --include-destructive)
   assessor      busca ativa (8 dias sem resposta), fila do assessor, contatos e reenvio do código
   recusas       guardião discorda -> ANALISE_HUMANA -> analista arquiva
   demo          relógio (avançar/voltar), âncora Sepolia, limpeza de sandboxes, roteiro
   roteiro       EXECUTA os passos do GET /demo/roteiro (rota, corpo, status e campos esperados)
+  mercado       mercado secundário (ponte com o D-9): lista de aprovados, bloqueios com código e motivo,
+                venda do quinhão da Sofia, mercado comum, cancelamentos e gestão da lista
 
 Uso:
     python api_tester.py                                   # http://localhost:8000
@@ -213,7 +215,8 @@ def bloco_jornada(api, R):
     if not w.sb:
         return
     R.expect("GET /demo/personas lista as personas", w.get("/api/demo/personas"), 200)
-    R.check("sandbox traz 20 personas", len(w.personas) == 20, f"vieram {len(w.personas)}", "AVISO")
+    R.check("sandbox traz 22 personas (20 das famílias e da equipe + Inês e Otto do mercado)", len(w.personas) == 22,
+            f"vieram {len(w.personas)}", "AVISO")
     R.expect("GET /demo/relogio", w.get("/api/demo/relogio"), 200)
     R.expect("GET /titular/sucessao (António)", w.get("/api/titular/sucessao", "antonio"), 200)
     R.expect("GET /regras", w.get("/api/regras"), 200)
@@ -311,7 +314,7 @@ def bloco_jornada(api, R):
     v = w.get("/api/auditoria/verificar")
     R.check("cadeia de auditoria íntegra após a jornada", (v.json or {}).get("integra") is True, v)
     inv = w.get("/api/auditoria/invariantes")
-    R.check("8 invariantes OK após a jornada", (inv.json or {}).get("ok") is True, inv.text[:400])
+    R.check("invariantes OK após a jornada", (inv.json or {}).get("ok") is True, inv.text[:400])
 
     # --- evento SEM atestado: o documento chega depois por /casos/{id}/documentos
     w2 = World(api, R)
@@ -623,7 +626,8 @@ def bloco_auditoria(api, R, destrutivo):
     v = w.get("/api/auditoria/verificar")
     R.check("cadeia íntegra antes de qualquer ataque", (v.json or {}).get("integra") is True, v)
     inv = w.get("/api/auditoria/invariantes")
-    R.check("8 invariantes OK", (inv.json or {}).get("ok") is True and len((inv.json or {}).get("invariantes", {})) == 8, inv.text[:300])
+    R.check("11 invariantes OK (8 do cartório + 3 do mercado)",
+            (inv.json or {}).get("ok") is True and len((inv.json or {}).get("invariantes", {})) == 11, inv.text[:300])
     trilha = w.get("/api/auditoria", "auditoria")
     texto = trilha.text
     R.check("trilha não expõe CPF/e-mail/telefone/valores (sem PII)", not re.search(r"@\w+\.\w+|\d{3}\.\d{3}\.\d{3}-\d{2}", texto), "padrão de PII encontrado", "AVISO")
@@ -892,6 +896,167 @@ def bloco_roteiro(api, R, destrutivo):
 
 
 # ============================================================ relatório
+
+def bloco_mercado(api, R):
+    """Mercado secundário (ponte com o D-9). Uma carteira aprovada é um endereço com um sim ou um não;
+    toda transferência confere as duas carteiras e as regras; cada bloqueio volta com código e motivo."""
+    w = World(api, R)
+    if not w.sb:
+        return
+    cart = {k: (p.get("carteira") or {}) for k, p in w.personas.items()}
+    R.check("personas clientes trazem carteira {endereco, aprovada}", bool(cart.get("ines", {}).get("endereco")),
+            cart.get("ines"))
+    R.check("Inês começa aprovada; Otto e Sofia não", cart["ines"].get("aprovada") is True
+            and cart["otto"].get("aprovada") is False and cart["sofia"].get("aprovada") is False, cart)
+    end = {k: c.get("endereco") for k, c in cart.items()}
+
+    def bloqueio(nome, r, codigo):
+        js = r.json or {}
+        ok = R.check(f"{nome} -> 422 com codigo_bloqueio {codigo}", r.status == 422 and js.get("codigo_bloqueio") == codigo,
+                     f"veio {r.status}: {r.text[:300]}")
+        if ok:
+            R.check(f"{nome}: motivo em português com o próximo passo", "Próximo passo" in js.get("mensagem", ""),
+                    js.get("mensagem"), "AVISO")
+        if vazou_stack(r.text):
+            R.check(f"{nome}: sem stack trace", False, r.text[:300])
+        return ok
+
+    # ---- consultas
+    painel = w.get("/api/mercado")
+    R.expect("GET /mercado (parâmetros, regra de preço, ofertas)", painel, 200)
+    R.check("mercado: spread de 1% e 100.000 cotas emitidas",
+            (painel.json or {}).get("parametros", {}).get("spread_percentual") == 1.0
+            and (painel.json or {}).get("total_cotas") == 100_000, painel.text[:300])
+    lista = w.get("/api/mercado/carteiras")
+    R.expect("GET /mercado/carteiras (lista como a rede veria)", lista, 200)
+    R.check("lista pública só tem endereço e sim/não (nada de nome ou país)",
+            all(set(x) == {"endereco", "aprovada"} for x in (lista.json or [{}]))
+            and not re.search(r"Sofia|Otto|Inês|Ines|Almeida|Bruma|Aurora", lista.text), lista.text[:300])
+    cod = api.call("GET", "/api/mercado/codigos")
+    R.expect("GET /mercado/codigos", cod, 200)
+    R.check("20 códigos de bloqueio, todos com o próximo passo",
+            len(cod.json or []) == 20 and all("Próximo passo" in c["motivo"] for c in (cod.json or [])), cod.text[:300])
+    sim = w.get(f"/api/mercado/simulacao?vendedor={end['antonio']}&cotas=3000")
+    R.expect("GET /mercado/simulacao (regra econômica com números)", sim, 200)
+    sj = sim.json or {}
+    R.check("simulação: US$ 9,75, Sofia líquida US$ 28.947,50 x resgate US$ 28.490,00",
+            sj.get("preco_por_cota_usd") == 9.75 and sj.get("liquido_venda_usd") == 28947.5
+            and sj.get("resgate_hoje_usd") == 28490.0, sim.text[:300])
+    fora = w.get(f"/api/mercado/simulacao?vendedor={end['antonio']}&cotas=3000&preco_por_cota_usd=9.49")
+    R.check("simulação marca preço abaixo do piso", (fora.json or {}).get("dentro_da_faixa") is False, fora.text[:200])
+    v1 = w.post("/api/mercado/verificar", None, {"de": end["ines"], "para": end["otto"], "cotas": 10})
+    R.expect("POST /mercado/verificar", v1, 200)
+    R.check("verificar Inês -> Otto: não passa, código 2", (v1.json or {}).get("permitida") is False
+            and (v1.json or {}).get("codigo") == 2, v1.text[:200])
+    v2 = w.post("/api/mercado/verificar", None, {"de": end["ines"], "para": end["antonio"], "cotas": 10})
+    R.check("verificar Inês -> António: passa", (v2.json or {}).get("permitida") is True, v2.text[:200])
+    R.expect("verificar com endereço inexistente -> 404",
+             w.post("/api/mercado/verificar", None, {"de": "0x" + "0" * 40, "para": end["ines"], "cotas": 1}), 404)
+
+    # ---- a venda do quinhão da Sofia (ponte com a sucessão)
+    qid, _ = w.quinhao_sofia_ate_pronto()
+    lista2 = w.get("/api/mercado/carteiras").json or []
+    R.check("identidade verificada põe a carteira da Sofia na lista",
+            any(x["endereco"] == end["sofia"] and x["aprovada"] for x in lista2), lista2)
+    bloqueio("António (titular em sucessão) transfere por fora",
+             w.post("/api/mercado/transferencias", "antonio", {"para": end["ines"], "cotas": 10}), 4)
+    esc = w.post(f"/api/quinhoes/{qid}/escolha", "sofia", {"saida": "venda_secundario"})
+    R.expect("Sofia escolhe vender no secundário", esc, 200)
+    q = w.get(f"/api/quinhoes/{qid}", "sofia").json or {}
+    oferta = (q.get("oferta_no_mercado") or {})
+    oid = oferta.get("id")
+    R.check("o cartório oferta o quinhão (3.000 cotas, faixa US$ 9,50 a US$ 10,00)",
+            oferta.get("sucessao") is True and oferta.get("quantidade") == 3000
+            and oferta.get("faixa", {}).get("piso_usd") == 9.5, oferta)
+    R.expect("GET /mercado/ofertas/{id}", w.get(f"/api/mercado/ofertas/{oid}"), 200)
+    bloqueio("Otto (sem cadastro) propõe", w.post(f"/api/mercado/ofertas/{oid}/propostas", "otto",
+                                                  {"preco_por_cota_usd": 9.75}), 2)
+    bloqueio("Inês propõe abaixo do piso", w.post(f"/api/mercado/ofertas/{oid}/propostas", "ines",
+                                                  {"preco_por_cota_usd": 9.49}), 20)
+    bloqueio("Inês propõe acima da tela", w.post(f"/api/mercado/ofertas/{oid}/propostas", "ines",
+                                                 {"preco_por_cota_usd": 10.01}), 21)
+    bloqueio("Sofia compra a própria oferta", w.post(f"/api/mercado/ofertas/{oid}/propostas", "sofia",
+                                                     {"preco_por_cota_usd": 9.75}), 25)
+    p = w.post(f"/api/mercado/ofertas/{oid}/propostas", "ines", {"preco_por_cota_usd": 9.75})
+    R.expect("Inês propõe US$ 9,75", p, 200)
+    pid = (p.json or {}).get("proposta_id")
+    bloqueio("Pedro aceita no lugar da Sofia", w.post(f"/api/mercado/propostas/{pid}/aceite", "pedro"), 28)
+    R.expect("Sofia aceita", w.post(f"/api/mercado/propostas/{pid}/aceite", "sofia"), 200)
+    bloqueio("Inês liquida por fora da execução", w.post(f"/api/mercado/propostas/{pid}/liquidacao", "ines"), 28)
+    bloqueio("Sofia tenta cancelar a oferta do cartório", w.post(f"/api/mercado/ofertas/{oid}/cancelamento", "sofia"), 28)
+    w.post("/api/demo/relogio/avancar", None, {"dias": 31})
+    # chave fixa de propósito: a idempotência vale por sandbox, então rodar o testador de novo não colide
+    ex = api.call("POST", f"/api/quinhoes/{qid}/executar", w.h("eduardo", **{"Idempotency-Key": "mercado-1"}))
+    R.expect("executar o quinhão = liquidar a venda", ex, 200)
+    d = (ex.json or {}).get("detalhes", {})
+    R.check("liquidação: US$ 9,75, spread US$ 292,50, Sofia recebe US$ 28.947,50",
+            (ex.json or {}).get("tipo") == "venda_secundario" and d.get("preco_por_cota_usd") == 9.75
+            and d.get("spread_usd") == 292.5 and d.get("liquido_usd") == 28947.5, ex.text[:300])
+    minha = w.get("/api/mercado/minha-carteira", "sofia")
+    R.expect("GET /mercado/minha-carteira", minha, 200)
+    R.check("carteira da Sofia: US$ 28.947,50 de teste e nenhuma cota", (minha.json or {}).get("dolares_usd") == 28947.5
+            and (minha.json or {}).get("cotas") == 0, minha.text[:200])
+    R.check("Inês herdou a carência do António (14 meses)",
+            (w.get("/api/mercado/minha-carteira", "ines").json or {}).get("carencia", {})
+            .get("meses_de_carencia_restantes") == 14, "")
+    bloqueio("liquidar de novo", w.post(f"/api/mercado/propostas/{pid}/aceite", "sofia"), 24)
+    R.expect("staff sem carteira -> 403", w.get("/api/mercado/minha-carteira", "eduardo"), 403)
+
+    # ---- gestão da lista e transferência direta
+    bloqueio("Inês transfere ao António (carteira dele segue em sucessão: falta o quinhão do Pedro)",
+             w.post("/api/mercado/transferencias", "ines", {"para": end["antonio"], "cotas": 10}), 4)
+    r_perm = w.post("/api/mercado/ofertas", "ines", {"cotas": 10})
+    bloqueio("Inês oferta logo depois de comprar (permanência mínima)", r_perm, 5)
+    w.post("/api/demo/relogio/avancar", None, {"dias": 31})  # passa a permanência da Inês
+    bloqueio("Inês transfere ao Otto (fora da lista)",
+             w.post("/api/mercado/transferencias", "ines", {"para": end["otto"], "cotas": 10}), 2)
+    R.expect("executor não mexe na lista -> 403", w.post(f"/api/mercado/carteiras/{end['otto']}/aprovacao", "eduardo",
+                                                         {"aprovada": True, "motivo": "cadastro_concluido"}), 403)
+    R.expect("motivo com texto livre (dado pessoal) -> 422",
+             w.post(f"/api/mercado/carteiras/{end['otto']}/aprovacao", "ana",
+                    {"aprovada": True, "motivo": "Otto Brandt passaporte 123"}), 422)
+    ap = w.post(f"/api/mercado/carteiras/{end['otto']}/aprovacao", "ana", {"aprovada": True, "motivo": "cadastro_concluido"})
+    R.expect("gestora (analista) aprova o Otto", ap, 200)
+    t = w.post("/api/mercado/transferencias", "ines", {"para": end["otto"], "cotas": 10})
+    R.expect("Inês -> Otto depois da aprovação", t, 200)
+    r5 = w.post("/api/mercado/transferencias", "otto", {"para": end["ines"], "cotas": 10})
+    if bloqueio("Otto revende antes da permanência mínima", r5, 5):
+        R.check("motivo diz quantos dias faltam", (r5.json or {}).get("mensagem", "").startswith("Faltam 30 dias"),
+                r5.text[:200])
+    bloqueio("transferir 0 cota", w.post("/api/mercado/transferencias", "ines", {"para": end["otto"], "cotas": 0}), 8)
+    bloqueio("Otto propõe sem dólares", w.post(f"/api/mercado/ofertas/{oid}/propostas", "otto",
+                                               {"preco_por_cota_usd": 9.75}), 23)  # oferta já liquidada
+
+    # ---- mercado comum entre clientes (a Sofia, agora com dólares, compra da Inês)
+    o2 = w.post("/api/mercado/ofertas", "ines", {"cotas": 500})
+    R.expect("POST /mercado/ofertas (Inês põe 500 cotas à venda)", o2, 200)
+    oid2 = (o2.json or {}).get("id")
+    bloqueio("Otto propõe sem dólares", w.post(f"/api/mercado/ofertas/{oid2}/propostas", "otto",
+                                               {"preco_por_cota_usd": 10.0}), 26)
+    pa = w.post(f"/api/mercado/ofertas/{oid2}/propostas", "sofia", {"preco_por_cota_usd": 10.0})
+    pb = w.post(f"/api/mercado/ofertas/{oid2}/propostas", "sofia", {"preco_por_cota_usd": 10.0})
+    R.expect("Sofia propõe na oferta da Inês", pa, 200)
+    pa_id, pb_id = (pa.json or {}).get("proposta_id"), (pb.json or {}).get("proposta_id")
+    R.expect("POST /mercado/propostas/{id}/cancelamento (quem propôs desiste)",
+             w.post(f"/api/mercado/propostas/{pa_id}/cancelamento", "sofia"), 200)
+    bloqueio("Inês cancela proposta que não é dela", w.post(f"/api/mercado/propostas/{pb_id}/cancelamento", "ines"), 28)
+    R.expect("Inês aceita", w.post(f"/api/mercado/propostas/{pb_id}/aceite", "ines"), 200)
+    liq = w.post(f"/api/mercado/propostas/{pb_id}/liquidacao", "sofia")
+    R.expect("POST /mercado/propostas/{id}/liquidacao (oferta comum)", liq, 200)
+    R.check("Inês recebe US$ 4.940,00 (500 × US$ 10 − 1% − US$ 10)", (liq.json or {}).get("liquido_usd") == 4940.0,
+            liq.text[:200])
+    hist = (w.get(f"/api/mercado/ofertas/{oid2}").json or {}).get("historico", [])
+    R.check("histórico da oferta: uma cancelada e uma liquidada",
+            [h["estado"] for h in hist] == ["CANCELADA", "LIQUIDADA"], hist)
+    o3 = w.post("/api/mercado/ofertas", "ines", {"cotas": 100})
+    oid3 = (o3.json or {}).get("id")
+    bloqueio("Otto cancela oferta da Inês", w.post(f"/api/mercado/ofertas/{oid3}/cancelamento", "otto"), 28)
+    R.expect("POST /mercado/ofertas/{id}/cancelamento (vendedor)", w.post(f"/api/mercado/ofertas/{oid3}/cancelamento", "ines"), 200)
+    bloqueio("Inês oferta mais do que o saldo livre", w.post("/api/mercado/ofertas", "ines", {"cotas": 999_999}), 6)
+    inv = w.get("/api/auditoria/invariantes")
+    R.check("invariantes OK depois do mercado (inclusive 9 a 11)", (inv.json or {}).get("ok") is True, inv.text[:300])
+
+
 def relatorio(R, api, outdir, base, cov):
     falhas = [i for i in R.items if not i["ok"] and i["nivel"] == "FALHA"]
     avisos = [i for i in R.items if not i["ok"] and i["nivel"] == "AVISO"]
@@ -962,7 +1127,8 @@ def main():
               ("assessor", lambda: bloco_assessor(api, R)),
               ("recusas", lambda: bloco_recusas(api, R)),
               ("demo", lambda: bloco_demo_ancora(api, R, a.include_destructive)),
-              ("roteiro", lambda: bloco_roteiro(api, R, a.include_destructive))]
+              ("roteiro", lambda: bloco_roteiro(api, R, a.include_destructive)),
+              ("mercado", lambda: bloco_mercado(api, R))]
     for nome, fn in blocos:
         if sel and nome not in sel:
             continue

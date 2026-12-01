@@ -1031,7 +1031,8 @@ def executar(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, chave_idem
     _exigir_tipo(ator, "executor")
     if not chave_idempotencia or len(chave_idempotencia) > 80:
         raise RegraViolada("Informe uma chave de idempotência (até 80 caracteres).")
-    repetida = sessao.scalars(select(Execucao).where(Execucao.chave_idempotencia == chave_idempotencia)).first()
+    repetida = sessao.scalars(select(Execucao).where(Execucao.sandbox_id == sb,
+                                                     Execucao.chave_idempotencia == chave_idempotencia)).first()
     if repetida:
         if repetida.quinhao_id != quinhao_id:
             raise RegraViolada("Chave de idempotência já usada em outra operação.")

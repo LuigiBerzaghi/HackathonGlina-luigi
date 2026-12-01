@@ -97,3 +97,17 @@ def test_penalidade_e_explicada(demo):
     assert r["penalidade_percentual"] == 5.0 and r["penalidade_usd"] == 1500.0 and r["liquido_usd"] == 28490.0
     assert "8% × 15/24 = 5%" in r["explicacao"]
     assert sim["portabilidade_custodiante"]["penalidade_usd"] == 0.0
+
+
+def test_chave_de_idempotencia_vale_por_sandbox(fabrica):
+    """Dois visitantes da demo usam a mesma chave (a do roteiro): cada um tem a sua execução."""
+    from .conftest import Demo
+    for _ in range(2):
+        d = Demo(fabrica)
+        cid, q = d.almeida_partilha()
+        d.pedro_aprovado(q["pedro"])
+        d.a("pedro", lambda s, a: c.escolher_saida(s, d.sb, a, q["pedro"], "portabilidade_propria"))
+        d.avancar(16)
+        ex = d.a("eduardo", lambda s, a: c.executar(s, d.sb, a, q["pedro"], "tour-sofia-1"))
+        assert ex.quinhao_id == q["pedro"]
+        assert d.violacoes() == []

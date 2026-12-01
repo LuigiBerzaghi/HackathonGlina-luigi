@@ -1,6 +1,6 @@
 # Backend — guia rápido (frente P1)
 
-O backend é feito em Python, com FastAPI e SQLite. Tudo o que o enunciado pede do lado do servidor já funciona e está testado: são **218 testes, que rodam em cerca de 2 minutos**, e o roteiro da demo é executado inteiro pelos testes.
+O backend é feito em Python, com FastAPI e SQLite. Tudo o que o enunciado pede do lado do servidor já funciona e está testado: são **219 testes, que rodam em cerca de 2 minutos**, e o roteiro da demo é executado inteiro pelos testes.
 
 ## Rodar
 

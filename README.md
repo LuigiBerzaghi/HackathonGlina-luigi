@@ -360,8 +360,10 @@ Se existir `frontend/dist`, o mesmo serviço também entrega o front. O guia do 
 ## Testes
 
 ```bash
-cd backend && pytest                 # 218 testes, cerca de 2 minutos
+cd backend && pytest                 # 219 testes, cerca de 2 minutos
 cd contracts && forge test -vv       # 86 testes Foundry: âncora e mercado secundário (unitários, fuzz e invariantes)
+cd backend && python api_tester.py --base-url http://localhost:8000 --include-destructive
+                                     # testador de ponta a ponta contra a API no ar (561 checagens, só biblioteca padrão)
 ```
 
 Os testes cobrem:
@@ -386,6 +388,12 @@ Os testes cobrem:
 - **Invariantes:** 30 sequências × 60 ações aleatórias (guiadas e caóticas, incluindo recusas, arquivamento, busca ativa, relógio voltando e o mercado secundário), com as 11 invariantes conferidas **depois de cada ação** por um verificador independente. As 3 últimas são do mercado: ninguém fora da lista movimenta, tudo se conserva, e cada quinhão move cotas uma vez, junto com a execução. Na rede, o teste de invariantes do Foundry faz o mesmo com 128 rodadas × 60 ações. Para rodar mais: `INVARIANTES_SEQUENCIAS=300 pytest tests/test_invariantes.py`.
 
 O verificador de invariantes também está na API: `GET /api/auditoria/invariantes`.
+
+**Testador externo (`backend/api_tester.py`):**
+- Conta as histórias de verdade contra a API no ar (local ou no Render) e gera `report.md` e `report.json`.
+- Lê o `/openapi.json` e acusa qualquer rota que nenhum teste chamou.
+- Blocos: jornada, concorrência, contestação, titular, regras, segurança, validação de corpo em todas as rotas, auditoria, assessor, recusas, demo, roteiro e mercado secundário.
+- Suba a API com `SANDBOX_LIMITE_POR_HORA=1000` para ele poder criar vários sandboxes.
 
 ---
 

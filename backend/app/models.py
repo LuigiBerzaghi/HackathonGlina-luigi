@@ -256,10 +256,12 @@ class Contestacao(Base):
 
 class Execucao(Base):
     __tablename__ = "execucao"
+    # a chave de idempotência vale por sandbox: dois visitantes podem usar a mesma (ex.: a do roteiro da demo)
+    __table_args__ = (UniqueConstraint("sandbox_id", "chave_idempotencia"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     sandbox_id: Mapped[str] = mapped_column(ForeignKey("sandbox.id"), index=True)
     quinhao_id: Mapped[int] = mapped_column(ForeignKey("quinhao.id"), unique=True)  # no máximo 1
-    chave_idempotencia: Mapped[str] = mapped_column(String(80), unique=True)
+    chave_idempotencia: Mapped[str] = mapped_column(String(80))
     tipo: Mapped[str] = mapped_column(String(40))
     detalhes: Mapped[dict] = mapped_column(JSON)
     executor_id: Mapped[int] = mapped_column(ForeignKey("pessoa.id"))
