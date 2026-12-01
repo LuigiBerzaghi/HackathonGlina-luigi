@@ -180,7 +180,7 @@ Os valores são fictícios e a cota fica em US$ 10 na demo. **O valor é calcula
 
 ### Mercado secundário fechado às carteiras aprovadas
 
-Detalhes, exemplo numérico, custo de gás e como ver na Sepolia: [`docs/mercado-secundario.md`](docs/mercado-secundario.md).
+Detalhes, exemplo numérico, custo de gás e como ver na Sepolia: [`docs/mercado-secundario.md`](docs/mercado-secundario.md). Passo a passo para o time testar: [`docs/como-testar-mercado-secundario.md`](docs/como-testar-mercado-secundario.md).
 
 - **Lista de aprovados:** na rede, cada carteira é um endereço com um sim ou um não (`RegistroCarteiras.sol`). A carteira do beneficiário entra na lista quando o cartório verifica a identidade dele; a do menor nunca entra.
 - **Regras de toda transferência**, na rede e no cartório, com o mesmo código e o mesmo motivo em português:
