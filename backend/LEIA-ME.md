@@ -48,7 +48,7 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 
 | Tela | Rotas |
 |---|---|
-| Início da demo | `POST /api/demo/sandbox`, `GET /api/demo/personas`, `GET /api/demo/relogio`, `POST /api/demo/relogio/avancar`, `POST /api/demo/relogio/voltar` |
+| Início da demo | `GET /api/demo/roteiro`, `POST /api/demo/sandbox`, `GET /api/demo/personas`, `GET /api/demo/relogio`, `POST /api/demo/relogio/avancar`, `POST /api/demo/relogio/voltar` |
 | Minha sucessão (titular) | `GET /api/titular/sucessao`, `POST /api/titular/instrucoes`, `POST /api/titular/prova-de-vida` |
 | Comunicar falecimento | `POST /api/eventos`, `POST /api/casos/{id}/documentos` |
 | Caixa de entrada | `GET /api/caixa-de-entrada` |
@@ -72,6 +72,7 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 
 - **Venda no mercado secundário (ponte com o D-9):** nova saída `venda_secundario`, permitida onde o resgate é permitido (nunca para menor). Preço por cota = US$ 10 × (1 − `desagio_secundario`), com 3% em `regras/estrutura.yaml`, sem penalidade de carência (quem compra a herda), menos a tarifa. `GET /api/quinhoes/{id}/simulacao` agora compara as saídas: cada item traz `recebe` (dinheiro ou cotas), `valor_hoje_usd` e `diferenca_vs_resgate_usd`, e a explicação da venda diz por que ela ganha ou perde do resgate. Sofia: resgate US$ 28.490 × venda US$ 29.090. Chiara: resgate US$ 5.910 × venda US$ 5.810.
 - **Âncora na Sepolia (opcional):** contrato `AncoraAuditoria` em `contracts/` (Solidity + testes Foundry; veja `contracts/README.md`). `GET /api/auditoria/ancora` mostra o estado e as ancoragens; `POST /api/auditoria/ancorar` (persona `auditoria` ou analista) publica o último hash da trilha. Só liga com `SEPOLIA_RPC_URL`, `ANCORA_PRIVATE_KEY` e `ANCORA_CONTRATO`; sem elas, responde "âncora desativada". Só assina se o nó for da Sepolia (chainId 11155111), recusa trilha adulterada e nunca expõe a chave. O RPC usa a biblioteca padrão; a assinatura usa `eth-account` (MIT), em `requirements-ancora.txt`.
+- **Roteiro da demo:** `GET /api/demo/roteiro` devolve três jornadas como dados: `sofia` (caminho feliz, D-9, adulteração), `moretti` (menor, v3 bloqueada, contestação) e `extras` (alarme falso, guardiões que discordam, Jurisdição C ao vivo). Cada passo traz `persona`, `persona_nome`, `metodo`, `rota`, `corpo` (com os documentos fictícios reais), `cabecalhos`, `espera` (status e campos), `guardar` (o que capturar para os passos seguintes, como o código da mensagem) e, nos momentos-chave, uma `fala` para o vídeo. O front monta o tour guiado a partir disso. `tests/test_roteiro.py` executa todos os passos pela API, então o roteiro nunca fica desatualizado.
 - **Relógio da demo:** `GET /api/demo/relogio` devolve `agora_utc`, `agora_brasilia` (UTC−3) e `adiantado_em_dias`. `POST /api/demo/relogio/avancar {dias}` pula prazos; `POST /api/demo/relogio/voltar` zera o avanço e fica na trilha. A trilha nunca anda para trás: se algo já foi registrado com o relógio adiantado (por exemplo, um quinhão que virou `PRONTO`), o relógio volta só até esse registro e a resposta explica. Para recomeçar do zero, crie um sandbox novo.
 
 ### Demo pública: limite e limpeza

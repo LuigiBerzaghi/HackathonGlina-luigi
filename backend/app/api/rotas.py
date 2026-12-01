@@ -172,6 +172,13 @@ def ver_relogio(request: Request, sb: str = SB):
     return _ler(request, sb, None, lambda s, _: consultas.relogio(s, sb))
 
 
+@r.get("/demo/roteiro", tags=["demo"],
+        summary="Passos das jornadas da Sofia e da família Moretti (persona, rota, corpo, o que esperar)")
+def roteiro_demo():
+    from app.servicos import roteiro
+    return roteiro.roteiro()
+
+
 @r.post("/demo/relogio/avancar", tags=["demo"], summary="Avança o relógio do sandbox (pular prazos)")
 def avancar_relogio(corpo: RelogioIn, request: Request, sb: str = SB):
     def fn(s, _):
