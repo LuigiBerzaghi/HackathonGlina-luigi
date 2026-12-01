@@ -11,6 +11,7 @@ from fastapi import APIRouter, Header, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from app.api.erros_http import RESPOSTAS_ERRO
 from app.db import transacao
 from app.dominio import estados
 from app.dominio.erros import PermissaoNegada
@@ -19,7 +20,8 @@ from app.motor import regras as motor_regras
 from app.servicos import auditoria, cartorio, consultas, relogio, seeds
 from app.servicos.acoes import executar_acao
 
-r = APIRouter()
+# Toda rota documenta 403, 404, 409 e 422 com o mesmo modelo de erro (ErroOut).
+r = APIRouter(responses=RESPOSTAS_ERRO)
 
 
 def _f(request: Request):

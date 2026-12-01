@@ -60,6 +60,19 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 | Regras | `GET /api/regras`, `GET /api/regras/exemplo-C`, `POST /api/regras` (analista), `POST /api/motor/simular` |
 | Diagrama | `GET /api/maquinas` (as máquinas em JSON) |
 
+### Erros: um formato só
+
+Toda resposta de erro tem o corpo `{"erro": codigo, "mensagem": texto em português, ...contexto}` (modelo `ErroOut`, em `app/api/erros_http.py`). Todas as rotas documentam no `/docs` as respostas 403, 404, 409 e 422.
+
+| Status | `erro` | Quando |
+|---|---|---|
+| 403 | `permissao_negada` | A persona não pode fazer a ação |
+| 404 | `nao_encontrado` | Pessoa, caso, quinhão, código ou rota inexistente |
+| 405 | `metodo_nao_permitido` | Método HTTP errado na rota |
+| 409 | `transicao_invalida`, `ja_executado` | A ação não existe no estado atual |
+| 422 | `regra_violada` | Regra de negócio (vem com `regra`, às vezes `pendentes`) |
+| 422 | `dados_invalidos` | Corpo ou cabeçalho fora do formato (vem com `campos`) |
+
 `GET /api/demo/documentos` devolve a "gaveta" de documentos fictícios da persona: o front só precisa listar e enviar o JSON. O placar do reconhecimento facial é **simulado**: o front envia `placar_facial_simulado`, por exemplo com um controle deslizante.
 
 ## Próximos passos sugeridos

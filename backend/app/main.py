@@ -4,14 +4,13 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.api import erros_http
 from app.api.rotas import r
 from app.db import criar_engine, criar_tabelas, fabrica_sessoes
-from app.dominio.erros import ErroDominio
 
 DESCRICAO = (
     "Cartório digital FICTÍCIO para sucessão de cotas tokenizadas entre jurisdições (Hacklab Glina 2026, D-6). "
@@ -28,10 +27,7 @@ def criar_app(url_banco: str | None = None) -> FastAPI:
 
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-    @app.exception_handler(ErroDominio)
-    async def _erro_dominio(_req: Request, erro: ErroDominio):
-        return JSONResponse(status_code=erro.status, content=erro.como_dict())
-
+    erros_http.instalar(app)
     app.include_router(r, prefix="/api")
 
     @app.get("/api/saude", tags=["demo"])
