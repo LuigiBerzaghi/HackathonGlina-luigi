@@ -1,6 +1,7 @@
 """Cartório Digital — API. Rode com:  uvicorn app.main:app --reload"""
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
@@ -16,6 +17,10 @@ DESCRICAO = (
     "Cartório digital FICTÍCIO para sucessão de cotas tokenizadas entre jurisdições (Hacklab Glina 2026, D-6). "
     "Todos os dados, pessoas, documentos e regras são FICTÍCIOS e não representam leis de países reais."
 )
+
+
+if not logging.getLogger().handlers:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
 def criar_app(url_banco: str | None = None) -> FastAPI:

@@ -6,6 +6,9 @@ Pydantic), para rotas inexistentes (404/405) e para falhas inesperadas (500).
 """
 from __future__ import annotations
 
+import logging
+import uuid
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -13,6 +16,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.dominio.erros import ErroDominio
+
+log = logging.getLogger("cartorio")
 
 
 class ErroOut(BaseModel):
@@ -41,6 +46,9 @@ RESPOSTAS_ERRO: dict[int | str, dict] = {
     422: _resposta("Regra de negócio violada (`regra_violada`) ou dados da requisição inválidos (`dados_invalidos`).",
                    {"erro": "regra_violada", "mensagem": "Os percentuais somam 90%. Precisam somar exatamente 100%.",
                     "regra": "soma_100"}),
+    500: _resposta("Falha inesperada. O corpo nunca traz stack trace; use `referencia` para achar o erro no log.",
+                   {"erro": "erro_interno", "mensagem": "Algo deu errado do nosso lado. Tente de novo em instantes.",
+                    "referencia": "3f2a9c1e"}),
 }
 
 
@@ -73,3 +81,15 @@ def instalar(app: FastAPI) -> None:
             "mensagem": mensagens.get(erro.status_code, str(erro.detail)),
         })
 
+    @app.exception_handler(Exception)
+    async def _inesperado(req: Request, erro: Exception):
+        referencia = uuid.uuid4().hex[:8]
+        # O detalhe técnico vai só para o log do servidor, nunca para a resposta.
+        log.error("erro inesperado ref=%s %s %s", referencia, req.method, req.url.path,
+                  exc_info=(type(erro), erro, erro.__traceback__))
+        return JSONResponse(status_code=500, content={
+            "erro": "erro_interno",
+            "mensagem": "Algo deu errado do nosso lado. Tente de novo em instantes; se persistir, "
+                        f"informe a referência {referencia}.",
+            "referencia": referencia,
+        })

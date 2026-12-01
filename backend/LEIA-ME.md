@@ -72,6 +72,7 @@ Toda resposta de erro tem o corpo `{"erro": codigo, "mensagem": texto em portugu
 | 409 | `transicao_invalida`, `ja_executado` | A ação não existe no estado atual |
 | 422 | `regra_violada` | Regra de negócio (vem com `regra`, às vezes `pendentes`) |
 | 422 | `dados_invalidos` | Corpo ou cabeçalho fora do formato (vem com `campos`) |
+| 500 | `erro_interno` | Falha inesperada: sem stack trace na resposta, com `referencia` para achar o erro no log |
 
 `GET /api/demo/documentos` devolve a "gaveta" de documentos fictícios da persona: o front só precisa listar e enviar o JSON. O placar do reconhecimento facial é **simulado**: o front envia `placar_facial_simulado`, por exemplo com um controle deslizante.
 

@@ -51,3 +51,21 @@ def test_erro_de_dominio_traz_codigo_e_mensagem_em_portugues(api):
     r = api.get("/api/casos", headers={"X-Sandbox": sb, "X-Persona": "sofia"})
     assert r.status_code == 403
     assert r.json() == {"erro": "permissao_negada", "mensagem": "Lista de casos é da equipe da estrutura."}
+
+
+def test_erro_500_amigavel_sem_stack_trace_e_com_log(tmp_path, caplog):
+    app = criar_app(f"sqlite:///{tmp_path / 'boom.db'}")
+
+    @app.get("/api/teste-explode")
+    def explode():
+        raise RuntimeError("segredo interno: tabela xyz")
+
+    cliente = TestClient(app, raise_server_exceptions=False)
+    with caplog.at_level("ERROR", logger="cartorio"):
+        r = cliente.get("/api/teste-explode")
+    assert r.status_code == 500
+    corpo = r.json()
+    assert corpo["erro"] == "erro_interno" and corpo["referencia"] in corpo["mensagem"]
+    assert "segredo" not in r.text and "Traceback" not in r.text and "RuntimeError" not in r.text
+    registro = next(x for x in caplog.records if corpo["referencia"] in x.getMessage())
+    assert registro.exc_info and "segredo interno" in str(registro.exc_info[1])
