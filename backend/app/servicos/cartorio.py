@@ -183,6 +183,8 @@ def publicar_instrucao(
 
 
 def revogar_instrucao(sessao: Session, sb: str, ator: Pessoa) -> Instrucao:
+    if sessao.scalars(select(Posicao).where(Posicao.titular_id == ator.id)).first() is None:
+        raise PermissaoNegada("Só o titular de uma posição pode revogar a própria instrução.")
     vig = instrucao_vigente(sessao, ator.id)
     if vig is None:
         raise RegraViolada("Não há instrução vigente para revogar.")

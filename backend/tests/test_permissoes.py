@@ -45,6 +45,7 @@ MATRIZ = [
      {"indicacoes": [{"beneficiario": "pedro", "percentual": 100}], "guardioes": ["helena", "rui", "beatriz"]},
      "giulia", ["sofia", "ana", "eduardo"]),
     ("post", "/api/titular/prova-de-vida", True, None, "giulia", ["pedro", "ana"]),
+    ("post", "/api/titular/instrucoes/revogar", True, None, "giulia", ["sofia", "pedro", "ana", "eduardo"]),
     ("get", "/api/titular/sucessao", False, None, "antonio", ["sofia", "ana"]),
     ("post", "/api/casos/{cid}/confirmacoes", False, None, "helena", ["sofia", "ana", "joana"]),
     ("get", "/api/casos", False, None, "ana", ["sofia", "antonio"]),
