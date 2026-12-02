@@ -26,3 +26,8 @@ cp frontend/src/index.html frontend/dist/index.html
 cp frontend/src/styles.css frontend/dist/styles.css
 cp frontend/src/app.js frontend/dist/app.js
 ```
+
+
+## Limitações e auditoria
+
+A demonstração é acessível pelo botão **Entrar no sandbox**, sem login. X-Sandbox e X-Persona não são autenticação real; as contas locais não alteram isso. Em produção seria necessário código de uso único, verificação de identidade e autorização no servidor. A ação de adulteração é exclusiva do sandbox na interface e depende de DEMO_MODE na API. Consulte [AUDITORIA.md](AUDITORIA.md) para limitações de expiração e validação.
