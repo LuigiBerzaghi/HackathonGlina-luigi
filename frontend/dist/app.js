@@ -135,11 +135,21 @@
     if (state.sandbox && options.noSandbox !== true && !headers['X-Sandbox']) headers['X-Sandbox'] = state.sandbox;
     if (state.persona && options.noPersona !== true && !headers['X-Persona']) headers['X-Persona'] = state.persona;
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
-    const response = await fetch(`/api${path}`, {
-      method: options.method || 'GET', headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    });
-    const text = await response.text();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    let response, text;
+    try {
+      response = await fetch(`/api${path}`, {
+        method: options.method || 'GET', headers, signal: controller.signal,
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      });
+      text = await response.text();
+    } catch (error) {
+      if (error.name === 'AbortError') throw new Error('O servidor demorou a responder. Confira o estado da operação antes de tentar novamente.');
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = { mensagem: text }; }
     if (!response.ok) {
@@ -248,7 +258,7 @@
     $('#exitPortal').hidden = !activeRole() && state.mode !== 'sandbox';
     $('#enterPortal').hidden = Boolean(activeRole()) || state.mode === 'sandbox';
     $('#sandboxEntry').textContent = state.mode === 'sandbox' ? 'Sandbox' : 'Entrar no sandbox';
-    $('footer [data-page]').forEach(el => { el.hidden = !allowedPage(el.dataset.page) || (el.dataset.page === 'demo' && state.mode !== 'sandbox'); });
+    $$('footer [data-page]').forEach(el => { el.hidden = !allowedPage(el.dataset.page) || (el.dataset.page === 'demo' && state.mode !== 'sandbox'); });
     if (state.sandbox) {
       $('#personaSelect').innerHTML = personaOptions();
       $('#sandboxLabel').textContent = `Sandbox ${state.sandbox.slice(0, 8)} · perfil: ${personName(state.persona)}`;
@@ -679,14 +689,13 @@
   async function render() {
     const root = $('#mainContent');
     root.innerHTML = '<div class="page-loading"><span class="loader"></span><span>Carregando informações…</span></div>';
-    updateHeader();
-    try { root.innerHTML = await buildPage(); }
+    try { updateHeader(); root.innerHTML = await buildPage(); }
     catch (error) {
       root.innerHTML = shell('Não foi possível carregar esta página', 'Verifique se o servidor da API está em execução e tente novamente.', `<div class="card"><div class="notice danger"><span class="notice-icon">!</span><div>${esc(error.message)}</div></div><div class="form-actions">${button('Tentar novamente', 'refresh', 'dark')}${button('Voltar ao início', 'home', 'outline')}</div></div>`, state.page);
       explainError(error);
     }
     if (state.mode !== 'sandbox') {
-      $('[data-page], [data-action]', root).forEach(el => {
+      $$('[data-page], [data-action]', root).forEach(el => {
         const name = el.dataset.page || el.dataset.action?.split(':')[0];
         if (name === 'demo' || name === 'caseAssessor' || name === 'showPersonas' || (pages.some(p => p.id === name) && !allowedPage(name))) el.hidden = true;
       });
@@ -947,5 +956,9 @@
   $('#fontUp').addEventListener('click', () => { state.font = Math.min(2,state.font+1); document.body.classList.toggle('large-text', state.font===1); document.body.classList.toggle('small-text', state.font===-1); });
   $('#fontDown').addEventListener('click', () => { state.font = Math.max(-1,state.font-1); document.body.classList.toggle('large-text', state.font===1); document.body.classList.toggle('small-text', state.font===-1); });
 
-  loadSession();
+  loadSession().catch(error => {
+    console.error('Falha ao iniciar o portal', error);
+    const root = $('#mainContent');
+    if (root) root.innerHTML = '<div class="container section"><div class="card"><h1>Não foi possível iniciar o portal</h1><p>' + esc(error.message) + '</p><p>Recarregue a página para tentar novamente.</p><button class="button button-dark" data-action="refresh">Tentar novamente</button></div></div>';
+  });
 })();
