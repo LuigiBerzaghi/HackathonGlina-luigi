@@ -43,7 +43,7 @@ def criar_app(url_banco: str | None = None) -> FastAPI:
         return {"ok": True}
 
     # Front compilado (frontend/dist) servido pelo mesmo serviço, se existir.
-    dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    dist = Path(__file__).resolve().parents[1] / "frontend" / "dist"
     if dist.exists():
         app.mount("/", StaticFiles(directory=dist, html=True), name="front")
     return app

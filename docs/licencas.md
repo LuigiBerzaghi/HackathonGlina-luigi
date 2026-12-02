@@ -1,6 +1,6 @@
 # Dependências e licenças
 
-Gerado com [pip-licenses](https://github.com/raimon49/pip-licenses) 5.5.5 (MIT) em 01/12/2026, em ambientes limpos criados só a partir de `backend/requirements.txt` e `backend/requirements-dev.txt`.
+Gerado com [pip-licenses](https://github.com/raimon49/pip-licenses) 5.5.5 (MIT) em 01/12/2026, em ambientes limpos criados só a partir de `requirements.txt` e `requirements-dev.txt`.
 
 **Conferência de copyleft:** `pip-licenses --fail-on="GPL;LGPL;AGPL;MPL;Mozilla;EPL;CDDL;EUPL;SSPL"` passou nos dois ambientes. Nenhuma dependência é GPL, LGPL, AGPL, MPL, EPL, CDDL, EUPL ou SSPL, como exige o edital.
 
@@ -40,11 +40,11 @@ Gerado com [pip-licenses](https://github.com/raimon49/pip-licenses) 5.5.5 (MIT) 
 
 ### Por que não usamos o `httpx`
 
-O `TestClient` do FastAPI exige o `httpx`, e o `httpx` depende do `certifi`, licenciado em **MPL-2.0** (copyleft fraco). Pelo mesmo motivo que evitamos o Hypothesis (também MPL-2.0), trocamos o `TestClient` por `backend/tests/cliente.py`: um cliente ASGI de cerca de 100 linhas, só com a biblioteca padrão, que chama o app em memória.
+O `TestClient` do FastAPI exige o `httpx`, e o `httpx` depende do `certifi`, licenciado em **MPL-2.0** (copyleft fraco). Pelo mesmo motivo que evitamos o Hypothesis (também MPL-2.0), trocamos o `TestClient` por `tests/cliente.py`: um cliente ASGI de cerca de 100 linhas, só com a biblioteca padrão, que chama o app em memória.
 
 ## Âncora na Sepolia (opcional)
 
-Instaladas por `backend/requirements-ancora.txt`, que é o que o `render.yaml` usa. Sem as variáveis `SEPOLIA_RPC_URL`, `ANCORA_PRIVATE_KEY` e `ANCORA_CONTRATO`, ficam instaladas mas sem uso. O mesmo `--fail-on` passou.
+Instaladas por `requirements-ancora.txt`, que é o que o `render.yaml` usa. Sem as variáveis `SEPOLIA_RPC_URL`, `ANCORA_PRIVATE_KEY` e `ANCORA_CONTRATO`, ficam instaladas mas sem uso. O mesmo `--fail-on` passou.
 
 | Name         | Version    | License                    | URL                                      |
 |--------------|------------|----------------------------|------------------------------------------|
@@ -81,7 +81,7 @@ Os testes do contrato não usam bibliotecas externas (nem o forge-std): declaram
 
 ```bash
 python -m venv /tmp/lic && . /tmp/lic/bin/activate
-pip install -r backend/requirements.txt pip-licenses
+pip install -r requirements.txt pip-licenses
 pip-licenses --format=markdown --with-urls --order=name --ignore-packages pip-licenses prettytable wcwidth pip
 pip-licenses --fail-on="GPL;LGPL;AGPL;MPL;Mozilla;EPL;CDDL;EUPL;SSPL" --ignore-packages pip-licenses prettytable wcwidth pip
 ```

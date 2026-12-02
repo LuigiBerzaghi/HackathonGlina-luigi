@@ -11,8 +11,8 @@ import pytest
 from app.motor import mercado as m
 from app.motor import regras as motor_regras
 
-SRC = Path(__file__).resolve().parents[2] / "contracts" / "src"
-pytestmark = pytest.mark.skipif(not SRC.exists(), reason="pasta contracts/ não está junto do backend")
+SRC = Path(__file__).resolve().parents[1] / "contracts" / "src"
+pytestmark = pytest.mark.skipif(not SRC.exists(), reason="pasta contracts/ não está na raiz do repositório")
 
 
 def _ler(nome: str) -> str:

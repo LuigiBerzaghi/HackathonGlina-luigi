@@ -53,7 +53,7 @@ def status() -> dict:
                             "o hash da trilha na rede de teste Sepolia. O resto do sistema funciona normalmente."}
     if not _eth_account_instalado():
         return {"ativa": False, "rede": "sepolia", "contrato": os.getenv("ANCORA_CONTRATO"), "faltando": [],
-                "mensagem": "Âncora desativada: instale backend/requirements-ancora.txt (eth-account)."}
+                "mensagem": "Âncora desativada: instale requirements-ancora.txt (eth-account)."}
     return {"ativa": True, "rede": "sepolia", "contrato": os.getenv("ANCORA_CONTRATO"), "faltando": [],
             "mensagem": "Âncora ativa na rede de teste Sepolia."}
 

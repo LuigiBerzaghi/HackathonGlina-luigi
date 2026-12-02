@@ -1,6 +1,6 @@
 # Invariantes — o que nunca pode acontecer
 
-Cada invariante é conferida por um verificador independente (`backend/app/servicos/invariantes.py`), que relê o banco e a trilha sem usar a lógica dos serviços. O teste `test_27` roda sequências aleatórias de ações (incluindo recusas de guardiões, arquivamento, busca ativa, o relógio voltando e ações aleatórias no mercado secundário: transferir, ofertar, propor, aceitar, liquidar, cancelar e mexer na lista de aprovados) e confere tudo **depois de cada ação**. A rota `GET /api/auditoria/invariantes` faz o mesmo na demo.
+Cada invariante é conferida por um verificador independente (`app/servicos/invariantes.py`), que relê o banco e a trilha sem usar a lógica dos serviços. O teste `test_27` roda sequências aleatórias de ações (incluindo recusas de guardiões, arquivamento, busca ativa, o relógio voltando e ações aleatórias no mercado secundário: transferir, ofertar, propor, aceitar, liquidar, cancelar e mexer na lista de aprovados) e confere tudo **depois de cada ação**. A rota `GET /api/auditoria/invariantes` faz o mesmo na demo.
 
 | # | Invariante | Testes dedicados |
 |---|---|---|

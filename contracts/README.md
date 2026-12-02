@@ -8,7 +8,7 @@ Tudo é FICTÍCIO e só roda em **rede de teste**. Nenhum dado pessoal vai para 
 | `CotaLina.sol` | A cota tokenizada da Lina Global. É um ERC-20 permissionado, inspirado no ERC-3643: toda transferência confere as 8 regras abaixo. Tem as funções do cartório para a sucessão. |
 | `DolarTeste.sol` | Dólar tokenizado de teste (2 casas), que só circula entre carteiras aprovadas. É a moeda do mercado. |
 | `MercadoSecundario.sol` | Oferta → proposta → aceite → liquidação, com histórico. Inclui a regra de preço (cotação de tela, spread da estrutura e penalidade de saída antecipada) e as ofertas de sucessão feitas pelo cartório. |
-| `Bloqueios.sol` | Os códigos de bloqueio e os motivos em português (estilo ERC-1404). O backend usa os mesmos (`backend/app/motor/mercado.py`). |
+| `Bloqueios.sol` | Os códigos de bloqueio e os motivos em português (estilo ERC-1404). O backend usa os mesmos (`app/motor/mercado.py`). |
 | `AncoraAuditoria.sol` | Publica o hash da trilha de auditoria do cartório (âncora opcional). |
 
 Explicação completa, com o exemplo numérico e os argumentos econômicos: [`docs/mercado-secundario.md`](../docs/mercado-secundario.md).

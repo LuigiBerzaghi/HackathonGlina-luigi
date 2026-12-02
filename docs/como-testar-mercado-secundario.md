@@ -18,7 +18,6 @@ git checkout backend-cartorio && git pull
 
 - **Python 3.13** (o 3.11 ou mais novo também serve):
   ```bash
-  cd backend
   python -m venv .venv
   source .venv/bin/activate        # Windows: .venv\Scripts\activate
   pip install -r requirements-dev.txt
@@ -51,7 +50,6 @@ Para ver uma parte de cada vez:
 ## 2. Testes do backend (pytest), cerca de 2 minutos
 
 ```bash
-cd backend
 pytest tests/test_mercado_regras.py tests/test_mercado_secundario.py tests/test_mercado_api.py tests/test_mercado_paridade.py -v
 ```
 
@@ -71,7 +69,6 @@ Para rodar a suíte inteira, com as invariantes do mercado nas sequências aleat
 Suba a API:
 
 ```bash
-cd backend
 SANDBOX_LIMITE_POR_HORA=1000 uvicorn app.main:app --reload
 ```
 
@@ -102,7 +99,6 @@ Abra http://localhost:8000/docs. Em cada chamada, preencha os cabeçalhos `X-San
 Com a API do passo 3 rodando, em outro terminal:
 
 ```bash
-cd backend
 python api_tester.py --only mercado        # só o mercado (~80 checagens)
 python api_tester.py --include-destructive # tudo (561 checagens)
 ```
@@ -139,7 +135,7 @@ A chave acima é a primeira conta padrão do anvil, só para teste local.
 
 - **`forge: command not found`:** rode `foundryup` de novo e abra outro terminal.
 - **`429 limite_excedido` no testador:** suba a API com `SANDBOX_LIMITE_POR_HORA=1000`.
-- **Erro de banco depois de atualizar o código:** apague o `backend/cartorio.db` antigo, porque o esquema mudou.
+- **Erro de banco depois de atualizar o código:** apague o `cartorio.db` antigo, porque o esquema mudou.
 - **Um teste vermelho:** mande no grupo o nome do teste e as últimas 20 linhas da saída.
 
 A explicação completa (regras, regra econômica, privacidade e gás) está em [`docs/mercado-secundario.md`](mercado-secundario.md).

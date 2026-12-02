@@ -5,7 +5,6 @@ O backend é feito em Python, com FastAPI e SQLite. Tudo o que o enunciado pede 
 ## Rodar
 
 ```bash
-cd backend
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt                      # pytest + eth-account; sem httpx (ver docs/licencas.md)
 pytest                                                   # todos os testes
@@ -119,14 +118,14 @@ Toda resposta de erro tem o corpo `{"erro": codigo, "mensagem": texto em portugu
 
 ## Deploy no Render (passo a passo)
 
-O arquivo `render.yaml`, na raiz do repositório, já descreve o serviço: pasta `backend`, Python **3.13.5** fixado (o Render usa 3.14 por padrão em serviços novos), dependências com versão fixa e healthcheck em `/api/saude`.
+O arquivo `render.yaml`, na raiz do repositório, já descreve o serviço: API na raiz do repositório, Python **3.13.5** fixado (o Render usa 3.14 por padrão em serviços novos), dependências com versão fixa e healthcheck em `/api/saude`.
 
 1. No Render: **New → Blueprint**, conecte o GitHub e escolha este repositório e a branch que vai para a demo.
 2. Confira o resumo (um serviço web, plano free) e clique em **Apply**. O primeiro build leva poucos minutos.
 3. Abra `https://<nome>.onrender.com/docs` e crie um sandbox (`POST /api/demo/sandbox`). Se `/api/saude` responder `{"ok": true}`, está no ar.
 4. **Cold start:** o plano free "dorme" depois de 15 minutos sem acesso, e o primeiro acesso leva cerca de 1 minuto. Durante a avaliação (05 a 07/12), configure um ping gratuito (UptimeRobot, cron-job.org ou similar) em `GET /api/saude` a cada 10 minutos.
 5. **Banco:** o SQLite do plano free é apagado a cada deploy ou reinício. Isso não atrapalha, porque cada visitante cria o próprio sandbox; um link de sandbox antigo só deixa de funcionar.
-6. **Front (P2):** se o build gerar `frontend/dist`, o FastAPI o serve na raiz. Nesse caso, o `buildCommand` passa a ser algo como `pip install -r requirements.txt && cd ../frontend && npm ci && npm run build`.
+6. **Front (P2):** se o build gerar `frontend/dist`, o FastAPI o serve na raiz. Nesse caso, o `buildCommand` passa a ser algo como `pip install -r requirements.txt && cd frontend && npm ci && npm run build`.
 7. **Âncora na Sepolia (opcional):** preencha `SEPOLIA_RPC_URL`, `ANCORA_PRIVATE_KEY` e `ANCORA_CONTRATO` em **Environment** no painel. Elas nunca vão para o repositório.
 
 As variáveis da demo (`DEMO_MODE`, `SANDBOX_*`) já vêm no `render.yaml`; `SANDBOX_SAL` é gerado pelo Render.

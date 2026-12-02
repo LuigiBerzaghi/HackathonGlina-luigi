@@ -6,8 +6,8 @@ import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 /// @title Bloqueios
 /// @notice Códigos de bloqueio do mercado secundário da Lina Global (FICTÍCIA), no estilo do ERC-1404:
 ///         cada transferência recusada devolve um número e um motivo em português com o próximo passo.
-/// @dev Os mesmos códigos e textos existem no backend (backend/app/motor/mercado.py). O teste
-///      backend/tests/test_mercado_paridade.py lê este arquivo e confere que os dois lados batem.
+/// @dev Os mesmos códigos e textos existem no backend (app/motor/mercado.py). O teste
+///      tests/test_mercado_paridade.py lê este arquivo e confere que os dois lados batem.
 library Bloqueios {
     // ----------------------------------------------------------------- transferência de cotas
     uint8 internal constant OK = 0;

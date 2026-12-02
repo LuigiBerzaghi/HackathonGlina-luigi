@@ -122,7 +122,7 @@ Para cada quinhão, o motor reúne as regras de até três jurisdições e, quan
 
 Na demo, os prazos correm num relógio por sandbox: `POST /api/demo/relogio/avancar` pula dias, e `GET /api/demo/relogio` mostra a hora em UTC e em Brasília.
 
-Cada jurisdição é um arquivo em `backend/regras/*.yaml`, versionado e com data de vigência. **Adicionar um país é adicionar um arquivo:** o motor não tem nenhum `if pais == "B"`. Este é o arquivo de Bruma:
+Cada jurisdição é um arquivo em `regras/*.yaml`, versionado e com data de vigência. **Adicionar um país é adicionar um arquivo:** o motor não tem nenhum `if pais == "B"`. Este é o arquivo de Bruma:
 
 ```yaml
 jurisdicao: B
@@ -207,7 +207,7 @@ Detalhes, exemplo numérico, custo de gás e como ver na Sepolia: [`docs/mercado
 
 ## Estados, papéis e invariantes
 
-São três máquinas de estados separadas, escritas como **dados** (`backend/app/dominio/estados.py`; `GET /api/maquinas` devolve em JSON). Cada ação confere permissão e condições no servidor; depois, só a função `transicionar()` muda o estado, e ela grava a auditoria **na mesma transação**. Se a transição não está na tabela, ela não existe.
+São três máquinas de estados separadas, escritas como **dados** (`app/dominio/estados.py`; `GET /api/maquinas` devolve em JSON). Cada ação confere permissão e condições no servidor; depois, só a função `transicionar()` muda o estado, e ela grava a auditoria **na mesma transação**. Se a transição não está na tabela, ela não existe.
 
 - **Instrução:** `RASCUNHO → VIGENTE → SUBSTITUIDA | REVOGADA`. Fica congelada quando um caso abre.
 - **Caso:** `COMUNICADO → AGUARDANDO_CONFIRMACOES → EVENTO_CONFIRMADO → EM_PARTILHA → ENCERRADO`, mais `SUSPENSO` (contestação), `ANALISE_HUMANA` e `ARQUIVADO` (guardiões discordaram) e `REVOGADO` (prova de vida).
@@ -331,12 +331,13 @@ Cada evento registra: caso, ator, papel, ação, instante, estado anterior e nov
 **Erros:** todo erro tem o corpo `{"erro", "mensagem", ...}` em português. 403, 404, 409 e 422 estão documentados em todas as rotas do `/docs`, e o 500 nunca mostra stack trace.
 
 ```
-backend/app/dominio/     estados (como dados) e erros
-backend/app/motor/       regras, parecer (função pura), penalidade e venda, mercado (espelho dos contratos)
-backend/app/servicos/    cartorio (ações), mercado, transicoes, auditoria, invariantes, ancora, roteiro, sandboxes, seeds
-backend/app/api/         rotas REST e modelo de erro
-backend/regras/          A.yaml, B.yaml, estrutura.yaml, exemplos/C.yaml
-backend/tests/           testes + cliente ASGI próprio
+app/dominio/             estados (como dados) e erros
+app/motor/               regras, parecer (função pura), penalidade e venda, mercado (espelho dos contratos)
+app/servicos/            cartorio (ações), mercado, transicoes, auditoria, invariantes, ancora, roteiro, sandboxes, seeds
+app/api/                 rotas REST e modelo de erro
+regras/                  A.yaml, B.yaml, estrutura.yaml, exemplos/C.yaml
+tests/                   testes + cliente ASGI próprio
+api_tester.py            testador de ponta a ponta contra a API no ar
 contracts/src/           AncoraAuditoria, RegistroCarteiras, CotaLina, DolarTeste, MercadoSecundario, Bloqueios
 contracts/test/          testes Foundry (por regra, fuzz e invariantes)
 contracts/demo/          roteiro na rede de teste com operações aprovadas e bloqueadas
@@ -349,20 +350,20 @@ render.yaml              deploy
 ## Como rodar localmente
 
 ```bash
-git clone <repositório> && cd <repositório>/backend
+git clone <repositório> && cd <repositório>
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 uvicorn app.main:app --reload                          # API em http://localhost:8000/docs
 ```
 
-Se existir `frontend/dist`, o mesmo serviço também entrega o front. O guia do backend, com o contrato para o front e o deploy passo a passo, está em [`backend/LEIA-ME.md`](backend/LEIA-ME.md).
+Se existir `frontend/dist`, o mesmo serviço também entrega o front. O guia do backend, com o contrato para o front e o deploy passo a passo, está em [`LEIA-ME.md`](LEIA-ME.md).
 
 ## Testes
 
 ```bash
-cd backend && pytest                 # 219 testes, cerca de 2 minutos
+pytest                               # 219 testes, cerca de 2 minutos
 cd contracts && forge test -vv       # 86 testes Foundry: âncora e mercado secundário (unitários, fuzz e invariantes)
-cd backend && python api_tester.py --base-url http://localhost:8000 --include-destructive
+python api_tester.py --base-url http://localhost:8000 --include-destructive
                                      # testador de ponta a ponta contra a API no ar (561 checagens, só biblioteca padrão)
 ```
 
@@ -389,7 +390,7 @@ Os testes cobrem:
 
 O verificador de invariantes também está na API: `GET /api/auditoria/invariantes`.
 
-**Testador externo (`backend/api_tester.py`):**
+**Testador externo (`api_tester.py`):**
 - Conta as histórias de verdade contra a API no ar (local ou no Render) e gera `report.md` e `report.json`.
 - Lê o `/openapi.json` e acusa qualquer rota que nenhum teste chamou.
 - Blocos: jornada, concorrência, contestação, titular, regras, segurança, validação de corpo em todas as rotas, auditoria, assessor, recusas, demo, roteiro e mercado secundário.
@@ -399,7 +400,7 @@ O verificador de invariantes também está na API: `GET /api/auditoria/invariant
 
 ## Requisito → rota → teste
 
-Rotas com o prefixo `/api`. Os testes ficam em `backend/tests/`.
+Rotas com o prefixo `/api`. Os testes ficam em `tests/`.
 
 ### O que o enunciado exige
 
@@ -487,7 +488,7 @@ Só licenças permissivas, nada copyleft (sem GPL, LGPL, AGPL ou MPL). A lista c
 | React, Vite, TypeScript*, Tailwind CSS (front) | MIT (*TypeScript: Apache-2.0) |
 | Mascote Lina | Uso conforme orientações do Hacklab Glina |
 
-Os testes da API **não** usam `httpx`, porque ele depende do `certifi` (MPL-2.0). No lugar dele, usam um cliente ASGI próprio, só com a biblioteca padrão (`backend/tests/cliente.py`).
+Os testes da API **não** usam `httpx`, porque ele depende do `certifi` (MPL-2.0). No lugar dele, usam um cliente ASGI próprio, só com a biblioteca padrão (`tests/cliente.py`).
 
 ## Declaração de uso de IA
 

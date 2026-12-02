@@ -7,15 +7,15 @@ from tests.cliente import TestClient
 
 from app.main import criar_app
 
-RAIZ = Path(__file__).resolve().parents[2]
+RAIZ = Path(__file__).resolve().parents[1]
 
 
 def test_render_yaml_coerente(tmp_path):
     bp = yaml.safe_load((RAIZ / "render.yaml").read_text(encoding="utf-8"))
     web = bp["services"][0]
-    assert web["type"] == "web" and web["runtime"] == "python" and web["rootDir"] == "backend"
+    assert web["type"] == "web" and web["runtime"] == "python" and "rootDir" not in web          # a API fica na raiz
     arquivo = web["buildCommand"].split("-r ")[1].strip()
-    assert (RAIZ / web["rootDir"] / arquivo).exists()
+    assert (RAIZ / arquivo).exists()
     env = {e["key"]: e for e in web["envVars"]}
     assert re.fullmatch(r"3\.\d+\.\d+", env["PYTHON_VERSION"]["value"])      # versão completa, exigida pelo Render
     assert env["DEMO_MODE"]["value"] == "1"
@@ -27,14 +27,14 @@ def test_render_yaml_coerente(tmp_path):
 
 def test_dependencias_de_producao_fixadas():
     linhas = [ln.split("#")[0].strip() for f in ("requirements.txt", "requirements-ancora.txt")
-              for ln in (RAIZ / "backend" / f).read_text().splitlines()]
+              for ln in (RAIZ / f).read_text().splitlines()]
     pacotes = [ln for ln in linhas if ln and not ln.startswith("-r")]
     assert pacotes and all("==" in p for p in pacotes), pacotes
 
 
 def test_sem_dependencia_copyleft_conhecida_nos_requirements():
     """httpx puxa certifi (MPL-2.0) e Hypothesis é MPL-2.0: nenhum dos dois pode voltar."""
-    texto = "\n".join((RAIZ / "backend" / f).read_text().lower() for f in ("requirements.txt", "requirements-dev.txt"))
+    texto = "\n".join((RAIZ / f).read_text().lower() for f in ("requirements.txt", "requirements-dev.txt"))
     pacotes = {ln.split("#")[0].split("==")[0].strip() for ln in texto.splitlines()}
     assert not pacotes & {"httpx", "hypothesis", "certifi", "requests"}
     assert (RAIZ / "docs" / "licencas.md").exists()
