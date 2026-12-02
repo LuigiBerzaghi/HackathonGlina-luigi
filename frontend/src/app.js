@@ -500,9 +500,58 @@
     return shell('Auditoria e integridade', 'Consulte a trilha só-inserção, verifique a cadeia de hash e confira as invariantes.', content, 'audit', 'Transparência');
   }
 
+  const ruleLabels = {
+    atestado_obito: 'Atestado de óbito',
+    certidao_registro_apostilada: 'Certidão de registro apostilada',
+    declaracao_testemunhas: 'Declaração de testemunhas',
+    identidade: 'Documento de identidade',
+    vinculo: 'Comprovante de vínculo',
+    residencia_fiscal: 'Comprovante de residência fiscal',
+    representante_legal: 'Documento de representação legal',
+    portabilidade_propria: 'Portabilidade para carteira própria',
+    portabilidade_custodiante: 'Portabilidade para custodiante',
+    resgate: 'Resgate',
+    venda_secundario: 'Venda no mercado secundário',
+    custodia_menor: 'Custódia para menor',
+    obrigatoria: 'Obrigatória',
+    recomendada: 'Recomendada',
+    permitido: 'Permitido',
+    vedado: 'Vedado',
+    quinhao: 'Quinhão',
+    caso: 'Caso inteiro',
+  };
+  const ruleLabel = value => ruleLabels[value] || titleCase(value);
+  const ruleList = values => Array.isArray(values) ? values.map(ruleLabel).join(', ') : '';
+  function renderRuleDocuments(documents) {
+    const entries = Array.isArray(documents) ? documents.map(d => [d, []]) : Object.entries(documents || {});
+    return entries.length ? '<div class="data-list">' + entries.map(([tipo, fontes]) =>
+      '<div class="data-row"><span>' + esc(ruleLabel(tipo)) + '</span><strong>' +
+      (Array.isArray(fontes) && fontes.length ? esc([...new Set(fontes)].join(', ')) : '—') +
+      '</strong></div>').join('') + '</div>' : '<p class="help-text">Nenhum documento exigido.</p>';
+  }
+  function renderRuleResult(result) {
+    const versions = Object.entries(result.versoes || {}).map(([jur, version]) => jur + ': ' + version).join(' · ');
+    const sources = item => Array.isArray(item?.fontes) && item.fontes.length ? ' · fontes: ' + item.fontes.join(', ') : '';
+    const row = (label, value) => '<div class="data-row"><span>' + esc(label) + '</span><strong>' + esc(value) + '</strong></div>';
+    return '<div class="notice success mt-16"><div><strong>Simulação concluída</strong><br>Jurisdições: ' +
+      esc((result.jurisdicoes || []).join(', ')) + '<br>Versões: ' + esc(versions) + '</div></div>' +
+      '<div class="rule-grid mt-16"><div class="rule-panel"><h3>Documentos do evento</h3><p class="help-text">Documento exigido e jurisdição de origem</p>' +
+      renderRuleDocuments(result.documentos_evento) + '</div><div class="rule-panel"><h3>Documentos do beneficiário</h3><p class="help-text">Documento exigido e jurisdição de origem</p>' +
+      renderRuleDocuments(result.documentos_beneficiario) + '</div></div>' +
+      '<div class="data-list mt-16">' +
+      row('Semelhança facial mínima', Number(result.facial_minimo.valor).toFixed(2) + sources(result.facial_minimo)) +
+      row('Confirmações necessárias', result.confirmacoes.necessarias + sources(result.confirmacoes)) +
+      row('Revisão humana', ruleLabel(result.revisao.valor) + sources(result.revisao)) +
+      row('Prazo de contestação', result.prazo_contestacao_dias.valor + ' dias' + sources(result.prazo_contestacao_dias)) +
+      row('Recebimento direto', ruleLabel(result.recebimento_direto)) +
+      row('Beneficiário menor de idade', result.menor ? 'Sim' : 'Não') +
+      row('Contestação suspende', ruleLabel(result.contestacao_suspende?.valor) + sources(result.contestacao_suspende)) +
+      row('Saídas permitidas', ruleList(result.saidas_permitidas) || 'Nenhuma') + '</div>';
+  }
+
   async function renderRules() {
     const rules = await api('/regras');
-    const panels = rules.map(r => `<div class="rule-panel"><div class="card-head"><div><h3>${esc(r.nome)} · ${esc(r.jurisdicao)}</h3><p>Versão ${esc(r.versao)} · vigente desde ${esc(r.vigente_desde)}</p></div>${badge('Vigente','success')}</div><div class="data-list"><div class="data-row"><span>Documentos do evento</span><strong>${esc((r.evento.documentos||[]).join(', '))}</strong></div><div class="data-row"><span>Documentos do beneficiário</span><strong>${esc((r.beneficiario.documentos||[]).join(', '))}</strong></div><div class="data-row"><span>Semelhança facial mínima</span><strong>${Number(r.beneficiario.facial_minimo).toFixed(2)}</strong></div><div class="data-row"><span>Confirmações</span><strong>${r.confirmacoes.necessarias} de ${r.confirmacoes.de}</strong></div><div class="data-row"><span>Revisão humana</span><strong>${esc(r.revisao_humana)}</strong></div><div class="data-row"><span>Prazo de contestação</span><strong>${r.prazo_contestacao_dias} dias</strong></div><div class="data-row"><span>Recebimento direto</span><strong>${esc(r.recebimento_direto)}</strong></div><div class="data-row"><span>Contestação suspende</span><strong>${esc(r.contestacao_suspende)}</strong></div></div></div>`).join('');
+    const panels = rules.map(r => `<div class="rule-panel"><div class="card-head"><div><h3>${esc(r.nome)} · ${esc(r.jurisdicao)}</h3><p>Versão ${esc(r.versao)} · vigente desde ${esc(r.vigente_desde)}</p></div>${badge('Vigente','success')}</div><div class="data-list"><div class="data-row"><span>Documentos do evento</span><strong>${esc(ruleList(r.evento.documentos))}</strong></div><div class="data-row"><span>Documentos do beneficiário</span><strong>${esc(ruleList(r.beneficiario.documentos))}</strong></div><div class="data-row"><span>Semelhança facial mínima</span><strong>${Number(r.beneficiario.facial_minimo).toFixed(2)}</strong></div><div class="data-row"><span>Confirmações</span><strong>${r.confirmacoes.necessarias} de ${r.confirmacoes.de}</strong></div><div class="data-row"><span>Revisão humana</span><strong>${esc(ruleLabel(r.revisao_humana))}</strong></div><div class="data-row"><span>Prazo de contestação</span><strong>${r.prazo_contestacao_dias} dias</strong></div><div class="data-row"><span>Recebimento direto</span><strong>${esc(ruleLabel(r.recebimento_direto))}</strong></div><div class="data-row"><span>Contestação suspende</span><strong>${esc(ruleLabel(r.contestacao_suspende))}</strong></div></div></div>`).join('');
     const content = `<div class="notice"><span class="notice-icon">§</span><div>O motor combina as jurisdições envolvidas e aplica a regra mais exigente para cada item. Aurora, Bruma e Cora são países fictícios criados para esta demonstração.</div></div><div class="rule-grid mt-16">${panels}</div>
       <div class="card mt-16"><div class="card-head"><div><h2>Simular combinação de regras</h2><p>Faça uma simulação sem alterar qualquer caso.</p></div></div><form data-form="ruleSimulation"><div class="form-grid"><div class="field"><label>Residência do beneficiário</label><select name="residencia"><option value="A">Aurora (A)</option><option value="B" selected>Bruma (B)</option><option value="C">Cora (C)</option></select></div><div class="field"><label>Local do registro do óbito</label><select name="jurisdicao_obito"><option value="A" selected>Aurora (A)</option><option value="B">Bruma (B)</option><option value="C">Cora (C)</option></select></div><div class="field"><label>Idade do beneficiário</label><input type="number" name="idade" min="0" max="150" value="34"></div><div class="field"><label>Valor bruto (USD)</label><input type="number" name="valor_usd" min="0" step="100" value="30000"></div></div><div class="form-actions"><button type="submit" class="button button-dark">Simular parecer</button></div></form><div id="ruleResult"></div></div>`;
     return shell('Regras por jurisdição', 'Conheça os parâmetros aplicados pelo motor e simule a combinação das exigências.', content, 'rules', 'Transparência');
@@ -761,7 +810,7 @@
         }
         case 'ruleSimulation': {
           const result = await api('/motor/simular', { method: 'POST', body: { jurisdicao_obito: get('jurisdicao_obito'), residencia: get('residencia'), idade: Number(get('idade')), valor_usd: Number(get('valor_usd')) }, noPersona: true });
-          const host = $('#ruleResult'); if (host) host.innerHTML = `<div class="notice success mt-16"><div><strong>Simulação concluída</strong><br>Jurisdições: ${esc((result.jurisdicoes||[]).join(', '))} · versões: ${esc(JSON.stringify(result.versoes))}</div></div><div class="data-list mt-12"><div class="data-row"><span>Documentos do evento</span><strong>${esc((result.documentos_evento||[]).join(', '))}</strong></div><div class="data-row"><span>Documentos do beneficiário</span><strong>${esc((result.documentos_beneficiario||[]).join(', '))}</strong></div><div class="data-row"><span>Facial mínimo</span><strong>${Number(result.facial_minimo.valor).toFixed(2)}</strong></div><div class="data-row"><span>Confirmações necessárias</span><strong>${result.confirmacoes.necessarias}</strong></div><div class="data-row"><span>Revisão humana</span><strong>${esc(result.revisao.valor)}</strong></div><div class="data-row"><span>Prazo de contestação</span><strong>${result.prazo_contestacao_dias.valor} dias</strong></div><div class="data-row"><span>Recebimento direto</span><strong>${esc(result.recebimento_direto)}</strong></div><div class="data-row"><span>Saídas permitidas</span><strong>${esc((result.saidas_permitidas||[]).join(', '))}</strong></div></div>`;
+          const host = $('#ruleResult'); if (host) host.innerHTML = renderRuleResult(result);
           toast('Simulação do motor concluída.', 'success'); return;
         }
       }
