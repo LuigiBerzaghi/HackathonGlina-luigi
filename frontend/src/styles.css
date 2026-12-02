@@ -431,3 +431,81 @@ td strong { color: var(--ink); }
 @media(max-width:1000px){ .main-nav{display:none}.menu-toggle{display:flex}.mobile-menu:not(.hidden){display:block}.portal-hero-inner{grid-template-columns:1.5fr .8fr}.portal-role-grid{grid-template-columns:1fr}.portal-role{min-height:48px}.portal-hero-art{align-self:center} }
 @media(max-width:700px){ .header-inner{width:calc(100% - 24px);flex-wrap:wrap;gap:6px}.header-actions{margin-left:auto}.brand{min-width:0}.header-entry{font-size:.75rem;padding:6px 8px}.portal-account{max-width:100%;flex-basis:100%;text-align:right}.portal-hero-inner{grid-template-columns:1fr;padding:36px 0 78px}.portal-hero-art{display:none}.portal-info{grid-template-columns:1fr;margin-top:-38px;padding:8px 0}.portal-info article{padding:18px}.portal-info article+article{border-left:0;border-top:1px solid var(--line)}.portal-steps{grid-template-columns:1fr 1fr}.portal-steps article::after{display:none}.login-layout{grid-template-columns:1fr;gap:20px}.portal-login{padding:32px 0} }
 @media(max-width:410px){ .portal-steps{grid-template-columns:1fr}.header-actions{justify-content:flex-start;margin-left:0}.portal-role{font-size:.85rem} }
+
+/* Revisão de acessibilidade e formulários */
+:root { font-size: 100%; }
+body { font-size: 1rem; }
+input[type="password"] { width:100%; min-height:3rem; padding:.65rem .75rem; color:var(--ink); background:var(--white); border:1.5px solid #afbfbc; border-radius:8px; line-height:1.35; }
+.login-switch { margin-top:1.2rem; text-align:center; font-size:.9rem; }
+.login-switch .portal-link { margin-left:.25rem; }
+.instruction-fields { border:0; padding:0; margin:0; min-width:0; }
+.beneficiary-row { padding:1rem; border:1px solid var(--line); background:var(--paper); border-radius:10px; margin-bottom:.75rem; }
+.beneficiary-row-head { display:flex; justify-content:space-between; align-items:center; gap:.75rem; margin-bottom:.8rem; }
+.beneficiary-row textarea { min-height:4rem; }
+.representative-summary { display:block; margin-top:.25rem; color:var(--muted); font-size:.8rem; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+.portal-steps { grid-template-columns:repeat(5,minmax(0,1fr)); }
+.step-time { display:inline-block; font-size:.86rem; font-weight:800; color:var(--teal); margin:.2rem 0 .5rem; }
+.footer-top { grid-template-columns:2fr 1fr 1fr; }
+.high-contrast { --paper:#fff; --white:#fff; --ink:#000; --ink-2:#000; --muted:#222; --muted-2:#333; --teal:#00313a; --teal-2:#00313a; --line:#222; }
+.high-contrast .portal-link,.high-contrast .step-time,.high-contrast .section-kicker {color:#00313a;text-decoration:underline;}
+.high-contrast .portal-info .portal-link,.high-contrast .portal-steps .step-time {color:#fff;}
+.high-contrast .portal-hero .eyebrow,.high-contrast .portal-hero p {color:#fff;}
+.high-contrast .brand-mark,.high-contrast .brand .brand-wordmark small,.high-contrast .menu-toggle,.high-contrast .site-header .header-entry {color:#fff;border-color:#fff;}
+.high-contrast .menu-toggle span {background:#fff;}
+.high-contrast .site-header .button-outline {background:#000;color:#fff;}
+.high-contrast .site-header .button-dark {background:#fff;color:#000;border-color:#fff;}
+.high-contrast .login-tabs button {color:#000;background:#fff;border:2px solid #222;}
+.high-contrast .login-tabs button.selected {color:#fff;background:#000;border-color:#000;text-decoration:underline;}
+.high-contrast .portal-info article > .portal-icon,.high-contrast .portal-steps .step-icon {color:#fff;}
+.high-contrast .portal-info h2,.high-contrast .portal-steps h3 {color:#fff;}
+.high-contrast input,.high-contrast select,.high-contrast textarea {border:2px solid #222;}
+.high-contrast .button-danger {color:#790000;border-color:#790000;}
+.high-contrast :focus-visible {outline:3px solid #ae6500;outline-offset:3px;}
+.high-contrast .site-header :focus-visible,.high-contrast .portal-hero :focus-visible {outline-color:#ffdc75;}
+@media(max-width:1000px){.portal-steps{grid-template-columns:repeat(3,minmax(0,1fr))}.portal-steps article::after{display:none}}
+@media(max-width:700px){.portal-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.footer-top{grid-template-columns:1fr 1fr}.beneficiary-row{padding:.7rem}.header-inner{height:auto}.login-card{padding:1rem}}
+@media(max-width:410px){.portal-steps,.footer-top{grid-template-columns:1fr}}
+/* Preserve reflow at larger root font settings. */
+.header-inner,.utility-inner,.form-actions,.login-tabs { flex-wrap:wrap; }
+.header-actions { min-width:0; }
+.header-entry { white-space:normal; }
+.main-nav { flex-wrap:wrap; height:auto; }
+
+/* Contraste integral: fundo preto, texto branco e ações amarelas. */
+body.high-contrast {color-scheme:dark;--paper:#000;--white:#000;--ink:#fff;--ink-2:#fff;--muted:#fff;--muted-2:#fff;--line:#fff;--teal:#ffdc55;--teal-2:#ffdc55;--teal-soft:#000;--gold:#ffdc55;--success:#9affb5;--danger:#ff9d9d;--warning:#ffdc55;--info:#a6eaff;background:#000;color:#fff;}
+.high-contrast #mainContent,.high-contrast .site-header,.high-contrast .utility-bar,.high-contrast .site-footer,.high-contrast .demo-ribbon,.high-contrast .card,.high-contrast .side-panel,.high-contrast .service-card,.high-contrast .service-list-item,.high-contrast .rule-panel,.high-contrast .stat,.high-contrast .persona-tile,.high-contrast .message-card,.high-contrast .message-body,.high-contrast .empty-state,.high-contrast .portal-info,.high-contrast .portal-steps article,.high-contrast .portal-hero,.high-contrast .beneficiary-row,.high-contrast .choice-option,.high-contrast .notice,.high-contrast .toast,.high-contrast .login-card,.high-contrast .mobile-menu,.high-contrast .journey-step,.high-contrast .audience-item,.high-contrast .hero,.high-contrast .hero-panel,.high-contrast table,.high-contrast th,.high-contrast td {background:#000!important;color:#fff!important;border-color:#fff!important;box-shadow:none;}
+.high-contrast h1,.high-contrast h2,.high-contrast h3,.high-contrast p,.high-contrast small,.high-contrast label,.high-contrast .field-label,.high-contrast .muted,.high-contrast .help-text,.high-contrast .data-row,.high-contrast .data-row strong,.high-contrast .stat strong,.high-contrast .stat span,.high-contrast .step-item,.high-contrast .timeline-item,.high-contrast .portal-account,.high-contrast .footer-bottom,.high-contrast .footer-brand p,.high-contrast .brand-wordmark small,.high-contrast .nav-link,.high-contrast .utility-note,.high-contrast .persona-control label,.high-contrast .brand,.high-contrast .notice strong {color:#fff!important;}
+.high-contrast a,.high-contrast .portal-link,.high-contrast .section-kicker,.high-contrast .eyebrow,.high-contrast .card-arrow,.high-contrast .side-icon,.high-contrast .step-time,.high-contrast .text-tool,.high-contrast .site-footer a,.high-contrast .portal-report {color:#ffdc55!important;text-decoration:underline;text-underline-offset:3px;}
+.high-contrast .button,.high-contrast .portal-role,.high-contrast .login-tabs button,.high-contrast .ribbon-link,.high-contrast .header-entry,.high-contrast .side-panel button,.high-contrast .mobile-menu button {background:#000!important;color:#ffdc55!important;border:1px solid #ffdc55!important;}
+.high-contrast .button-dark,.high-contrast .button-primary,.high-contrast .login-tabs button.selected,.high-contrast .side-panel button.active,.high-contrast .nav-link.active {background:#ffdc55!important;color:#000!important;border-color:#ffdc55!important;}
+.high-contrast .button-dark svg,.high-contrast .button-primary svg,.high-contrast .side-panel button.active .side-icon,.high-contrast .side-panel button.active .portal-icon {color:#000!important;}
+.high-contrast .button-danger{color:#ff9d9d!important;border-color:#ff9d9d!important;}
+.high-contrast input,.high-contrast select,.high-contrast textarea,.high-contrast option {color:#fff!important;background-color:#000!important;border:2px solid #fff!important;}
+.high-contrast select {appearance:auto;background-image:none!important;}
+.high-contrast input::placeholder,.high-contrast textarea::placeholder{color:#ddd!important;opacity:1;}
+.high-contrast input[type=checkbox],.high-contrast input[type=radio],.high-contrast input[type=range]{accent-color:#ffdc55;}
+.high-contrast .pill,.high-contrast .service-icon,.high-contrast .service-list-icon,.high-contrast .avatar,.high-contrast .step-number,.high-contrast .step-icon span,.high-contrast .metric-icon,.high-contrast .demo-ribbon-icon{background:#000!important;color:#ffdc55!important;border:1px solid #ffdc55!important;}
+.high-contrast .pill.success{color:#9affb5!important;border-color:#9affb5!important;}
+.high-contrast .pill.danger{color:#ff9d9d!important;border-color:#ff9d9d!important;}
+.high-contrast .progress-track{background:#333!important;border:1px solid #fff;}
+.high-contrast .progress-track span{background:#ffdc55!important;}
+.high-contrast .brand-mark,.high-contrast .portal-icon{color:inherit;}
+.high-contrast .menu-toggle span{background:#ffdc55;}
+.high-contrast :focus-visible{outline:3px solid #ffdc55!important;outline-offset:4px!important;}
+.high-contrast button:disabled{opacity:.65;}
+.data-detail{display:block;white-space:normal;margin-top:.25rem;color:var(--muted);overflow-wrap:anywhere;}
+.market-offer .stat strong{font-size:1.1rem;}
+.refusal-form{flex:1 1 100%;display:grid;gap:.7rem;}
+.tour-list{padding-left:1.4rem;}.tour-list li{padding:.8rem 0;border-bottom:1px solid var(--line);}.tour-list li p{margin:.3rem 0;}
+.machine-row{display:grid;grid-template-columns:1fr 1fr 1fr;align-items:center;gap:.5rem;padding:.7rem 0;border-bottom:1px solid var(--line);}
+.machine-row span{padding:.5rem;border:1px solid var(--line);border-radius:7px;overflow-wrap:anywhere;}
+.hash{overflow-wrap:anywhere;word-break:break-word;}
+@media(max-width:760px){.side-group{display:contents}.side-panel{display:flex;flex-direction:column;align-items:stretch;overflow:visible}.side-panel button{white-space:normal;min-width:0}.side-panel h2{margin-top:.7rem}.machine-row{grid-template-columns:1fr}.market-offer .stat-grid{grid-template-columns:1fr}.data-row{flex-wrap:wrap}}
+
+.high-contrast .brand-mark {border-color:#ffdc55!important;color:#ffdc55!important;}
+.high-contrast .brand-wordmark small {color:#fff!important;}
+.high-contrast .button:not(:disabled):hover,.high-contrast .portal-role:hover,.high-contrast .side-panel button:not(.active):hover {background:#222!important;color:#ffdc55!important;}
+.high-contrast .button-dark:not(:disabled):hover,.high-contrast .button-primary:not(:disabled):hover {background:#fff!important;color:#000!important;}
+.high-contrast .service-list-copy strong,.high-contrast .service-list-copy small,.high-contrast .data-detail,.high-contrast .breadcrumb,.high-contrast .card-subtitle,.high-contrast .message-top time,.high-contrast .footer-top {color:#fff!important;}
+.high-contrast .portal-hero-art {display:none;}
