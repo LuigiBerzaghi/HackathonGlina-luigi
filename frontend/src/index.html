@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#103b40" />
+  <meta name="description" content="Cartório Digital — ambiente demonstrativo fictício para sucessão de cotas tokenizadas." />
+  <title>Cartório Digital | Serviços digitais</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#mainContent">Ir para o conteúdo</a>
+  <div class="utility-bar">
+    <div class="utility-inner">
+      <span class="utility-note"><span class="utility-dot"></span> Ambiente demonstrativo · dados fictícios</span>
+      <div class="access-tools" aria-label="Ferramentas de acessibilidade">
+        <button type="button" class="text-tool" id="contrastToggle" aria-pressed="false">Alto contraste</button>
+        <span class="tool-separator" aria-hidden="true">|</span>
+        <button type="button" class="text-tool" id="fontUp" aria-label="Aumentar tamanho do texto">A+</button>
+        <button type="button" class="text-tool" id="fontDown" aria-label="Diminuir tamanho do texto">A−</button>
+      </div>
+    </div>
+  </div>
+  <header class="site-header">
+    <div class="header-inner">
+      <button class="brand" data-page="home" aria-label="Cartório Digital — início">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M7 33h26M10 33V14l10-7 10 7v19M16 33V21h8v12M14 16h12"/><path d="M17 14h6"/></svg></span>
+        <span class="brand-wordmark"><strong>CARTÓRIO</strong><em>DIGITAL</em><small>PORTAL DE SERVIÇOS</small></span>
+      </button>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <button data-page="home" class="nav-link active">Página inicial</button>
+        <button data-page="services" class="nav-link">Serviços</button>
+        <button data-page="faq" class="nav-link">Ajuda e FAQ</button>
+      </nav>
+      <div class="header-actions">
+        <span id="portalAccount" class="portal-account" hidden></span>
+        <button id="enterPortal" class="button button-outline header-entry" data-action="login:citizen">Entrar</button>
+        <button id="exitPortal" class="button button-outline header-entry" data-action="exitPortal" hidden>Sair</button>
+        <button id="sandboxEntry" class="button button-dark header-entry" data-page="demo">Entrar no sandbox</button>
+        <div id="personaControl" class="persona-control hidden">
+          <label for="personaSelect">Você está vendo como</label>
+          <select id="personaSelect" aria-label="Selecionar perfil de demonstração"></select>
+        </div>
+        <button id="menuToggle" class="menu-toggle" aria-label="Abrir menu" aria-expanded="false"><span></span><span></span><span></span></button>
+      </div>
+    </div>
+    <div id="mobileMenu" class="mobile-menu hidden">
+      <button data-page="home">Página inicial</button><button data-page="services">Serviços</button><button data-page="faq">Ajuda e FAQ</button>
+      <button data-page="demo">Ambiente de demonstração</button>
+    </div>
+  </header>
+  <div class="demo-ribbon" id="demoRibbon" hidden>
+    <div class="demo-ribbon-inner"><span class="demo-ribbon-icon">◈</span><span><strong>Modo demonstração</strong><small id="sandboxLabel">Sandbox privada</small></span><button id="newSandbox" class="ribbon-link">Criar nova sandbox</button></div>
+  </div>
+  <main id="mainContent" tabindex="-1">
+    <div class="page-loading"><span class="loader"></span><span>Preparando o portal…</span></div>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-top">
+      <div class="footer-brand"><div class="brand-wordmark"><strong>CARTÓRIO</strong><em>DIGITAL</em><small>PORTAL DE SERVIÇOS</small></div><p>Um ambiente demonstrativo para tornar processos digitais mais claros, rastreáveis e compreensíveis.</p></div>
+      <div><h3>Atendimento</h3><a href="#faq" data-page="faq">Central de ajuda</a><a href="#faq" data-page="faq">Dúvidas frequentes</a><a href="#services" data-page="services">Catálogo de serviços</a></div>
+      <div><h3>Transparência</h3><a href="#audit" data-page="audit">Auditoria e integridade</a><a href="#rules" data-page="rules">Regras da demonstração</a><a href="#demo" data-page="demo">Sobre o ambiente</a></div>
+    </div>
+    <div class="footer-bottom"><span>© 2026 Cartório Digital · Projeto demonstrativo</span><span>Não é um serviço cartorário real. Não utilize dados pessoais ou documentos verdadeiros.</span></div>
+  </footer>
+  <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+  <script src="/app.js?v=20261202-2" defer></script>
+</body>
+</html>
