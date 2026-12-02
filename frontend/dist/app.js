@@ -13,7 +13,11 @@
     authView: 'login',
     accountEmail: storage.getItem('cd.accountEmail') || '',
     beneficiaryRowId: 0,
-    page: 'home',
+    page: storage.getItem('cd.page') || 'home',
+    expiresAt: storage.getItem('cd.expiresAt') || '',
+    auditCase: '',
+    journeys: [],
+    tourVisited: {},
     caseId: Number(storage.getItem('cd.caseId')) || null,
     quinhaoId: Number(storage.getItem('cd.quinhaoId')) || null,
     selectedQuinhao: null,
@@ -39,9 +43,11 @@
     { id: 'assessor', label: 'Busca ativa', icon: '⌕', group: 'Equipe' },
     { id: 'analyst', label: 'Análise e parecer', icon: '▤', group: 'Equipe' },
     { id: 'executor', label: 'Execução', icon: '⇢', group: 'Equipe' },
-    { id: 'market', label: 'Mercado secundário', icon: '◉', group: 'Equipe' },
+    { id: 'market', label: 'Mercado secundário', icon: '◉', group: 'Para o cidadão' },
     { id: 'audit', label: 'Auditoria e integridade', icon: '⌘', group: 'Transparência' },
     { id: 'rules', label: 'Regras por jurisdição', icon: '§', group: 'Transparência' },
+    { id: 'machines', label: 'Máquinas de estados', icon: '⇄', group: 'Transparência' },
+    { id: 'cases', label: 'Lista de casos', icon: '▤', group: 'Equipe' },
     { id: 'demo', label: 'Ambiente de demonstração', icon: '◇', group: 'Demonstração' },
     { id: 'faq', label: 'Ajuda e FAQ', icon: '?', group: 'Geral' },
   ];
@@ -49,11 +55,13 @@
   const serviceGroups = [
     { title: 'Para o cidadão', items: [
       ['access', 'Acessar com código', 'Entre no seu caso e consulte mensagens recebidas.'],
+      ['inbox', 'Caixa de entrada', 'Consulte suas comunicações.'],
       ['myShares', 'Meus quinhões', 'Acompanhe etapas, documentos e pareceres.'],
       ['reportDeath', 'Comunicar falecimento', 'Envie o comunicado e receba um protocolo.'],
       ['protocol', 'Acompanhar protocolo', 'Consulte o estado do comunicado e complete documentos pendentes.'],
       ['publicBeneficiary', 'Acho que sou beneficiário', 'Deixe um contato; por segurança, a resposta é sempre igual.'],
       ['contest', 'Contestar um caso', 'Registre uma contestação dentro do prazo, se você for parte interessada.'],
+      ['market', 'Mercado secundário', 'Consulte sua carteira, propostas e ofertas.'],
     ]},
     { title: 'Para o titular', items: [
       ['owner', 'Minha sucessão', 'Consulte instruções, guardiões e histórico de versões.'],
@@ -65,11 +73,13 @@
       ['assessor', 'Busca ativa', 'Acompanhe pessoas que ainda não utilizaram o código.'],
       ['analyst', 'Análise e parecer', 'Revise documentos, recusas e contestações.'],
       ['executor', 'Execução', 'Consulte quinhões e condições de execução.'],
-      ['market', 'Mercado secundário', 'Consulte ofertas, carteiras e regras de negociação.'],
+      ['cases', 'Lista de casos', 'Consulte os protocolos da equipe.'],
+
     ]},
     { title: 'Transparência', items: [
       ['audit', 'Auditoria e integridade', 'Consulte a trilha de eventos e verifique sua integridade.'],
       ['rules', 'Regras por jurisdição', 'Veja os parâmetros fictícios aplicados pelo motor.'],
+      ['machines', 'Máquinas de estados', 'Confira as transições previstas.'],
     ]},
     { title: 'Demonstração', items: [
       ['demo', 'Ambiente de demonstração', 'Sandbox, perfis, relógio e roteiro guiado.'],
@@ -78,7 +88,7 @@
 
   const PUBLIC_PAGES = new Set(['home', 'services', 'faq', 'publicBeneficiary', 'login']);
   const roleInfo = {
-    citizen: { label: 'Cidadão / beneficiário', description: 'Consulte comunicações, acesse seu processo de sucessão ou informe um falecimento.', keys: ['sofia','pedro','chiara','marco','luca','marta','paolo','ines','otto'], pages: ['access','inbox','myShares','quinhao','simulation','publicBeneficiary','reportDeath','protocol','contest'], home: 'services' },
+    citizen: { label: 'Cidadão / beneficiário', description: 'Consulte comunicações, acesse seu processo de sucessão ou informe um falecimento.', keys: ['sofia','pedro','chiara','marco','luca','marta','paolo','ines','otto'], pages: ['access','inbox','myShares','quinhao','simulation','publicBeneficiary','reportDeath','protocol','contest','market'], home: 'services' },
     owner: { label: 'Titular', description: 'Organize suas instruções, beneficiários e pessoas de confiança.', keys: ['antonio','giulia'], pages: ['owner'], home: 'owner' },
     guardian: { label: 'Guardião', description: 'Acompanhe solicitações de confirmação e registre sua manifestação.', keys: ['helena','rui','joana','beatriz','paolo','elena','bianchi'], pages: ['guardian','protocol'], home: 'guardian' }
   };
@@ -125,7 +135,8 @@
   const fmtUsd = value => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
   const fmtDate = value => value ? new Date(value).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const titleCase = s => String(s || '').replaceAll('_', ' ').toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase());
+  const labels = {em_revisao:'Em revisão',prazo_contestacao:'Prazo de contestação',pede_documentos:'Pede documentos',atestado_obito:'Atestado de óbito',residencia_fiscal:'Residência fiscal',venda_secundario:'Venda no mercado secundário',analise_humana:'Análise humana',em_partilha:'Em partilha',evento_confirmado:'Evento confirmado',aguardando_confirmacoes:'Aguardando confirmações',instrucao_congelada:'Instrução congelada',certidao_registro_apostilada:'Certidão de registro apostilada',representante_legal:'Representante legal',vinculo:'Vínculo',custodia_menor:'Custódia para menor',portabilidade_propria:'Portabilidade para carteira própria',portabilidade_custodiante:'Portabilidade para custodiante',revisao_concluida:'Revisão concluída',prazo_vencido:'Prazo vencido',sem_contestacao_aberta:'Sem contestação aberta',caso_em_partilha:'Caso em partilha',saida_escolhida:'Saída escolhida',menor_em_custodia:'Menor em custódia',regras_de_transferencia:'Regras de transferência',enviar_identidade:'Enviar identidade',confirmacao:'Confirmação',recusa:'Discordância',negado:'Negado',cumprido:'Cumprido',faltando:'Pendente',aviso:'Atenção',prova_de_vida:'Prova de vida',contestar:'Contestar',cadastrar_regra:'Cadastrar regra',executar:'Executar',aceitar_proposta:'Aceitar proposta',substituida:'Substituída',revogada:'Revogada',nao_aprovada:'Não aprovada',liquidacao:'Liquidação'};
+  const titleCase = s => {const v=String(s??'');const key=v.toLowerCase();if(key.startsWith('recusado:'))return 'Recusado: '+titleCase(v.slice(9));return labels[key]||v.replaceAll('_',' ').toLowerCase().replace(/^\S/,m=>m.toUpperCase());};
   const badge = (text, kind = '') => `<span class="pill ${kind}">${esc(text)}</span>`;
   const button = (text, action, kind = 'dark', extra = '') => `<button type="button" class="button button-${kind}" data-action="${esc(action)}" ${extra}>${text}</button>`;
   const emptyState = (title, text, action = '', label = '') => `<div class="empty-state"><div class="empty-icon">⌑</div><h3>${esc(title)}</h3><p>${esc(text)}</p>${action ? button(esc(label), action, 'dark') : ''}</div>`;
@@ -173,10 +184,14 @@
   function explainError(error) {
     let msg = error.message || 'Ocorreu um erro inesperado.';
     if (error.data?.regra) msg += ` · Regra: ${error.data.regra}`;
+    if (error.data?.codigo_bloqueio != null) msg += ` · Código de bloqueio: ${error.data.codigo_bloqueio}`;
+    if (error.status===410 && state.sandbox) { recoverExpiredSandbox(); return; }
     if (error.data?.pendentes?.length) msg += ` · Pendências: ${error.data.pendentes.join(', ')}`;
     toast(msg, 'error');
   }
   function saveState() {
+    storage.setItem('cd.page',state.page);
+    storage.setItem('cd.expiresAt',state.expiresAt||'');
     storage.setItem('cd.accountEmail', state.accountEmail);
     storage.setItem('cd.mode', state.mode);
     storage.setItem('cd.role', state.role);
@@ -190,6 +205,7 @@
     try {
       const data = await api('/demo/sandbox', { method: 'POST', noSandbox: true, noPersona: true });
       state.sandbox = data.sandbox;
+      state.expiresAt = data.expira_em || ''; state.tourVisited={}; state.auditCase='';
       state.personas = data.personas || [];
       state.persona = 'pedro';
       state.caseId = null;
@@ -205,6 +221,29 @@
     } catch (error) { explainError(error); return false; }
   }
 
+  let recoveringSandbox=false;
+  async function recoverExpiredSandbox() {
+    if(recoveringSandbox)return;
+    recoveringSandbox=true;
+    const previous={mode:state.mode,role:state.role,persona:state.persona,accountEmail:state.accountEmail};
+    state.sandbox='';state.expiresAt='';state.caseId=null;state.quinhaoId=null;saveState();
+    try {
+      if(await createSandbox(true,previous.mode==='sandbox'?'demo':'home',false)){
+        Object.assign(state,previous);
+        if(!state.personas.some(p=>p.chave===state.persona))state.persona='pedro';
+        state.page=previous.mode==='sandbox'?'demo':profileHome();
+        toast('A sessão anterior expirou. Um novo ambiente foi criado; a operação anterior não foi repetida.','info');
+      }else{state.mode='portal';state.role='';state.accountEmail='';state.page='home';}
+      saveState();await render();
+    }finally{recoveringSandbox=false;}
+  }
+  const teamPages={assessor:'carlos',analyst:'ana',executor:'eduardo',audit:'auditoria',cases:'ana'};
+  const pageRoles={assessor:'assessor',analyst:'analista',executor:'executor',audit:'auditor',cases:'analista'};
+  function alignTeamPersona(){
+    if(state.mode!=='sandbox'||!teamPages[state.page])return;
+    const p=state.personas.find(x=>x.chave===state.persona);
+    if(p?.tipo!==pageRoles[state.page]&&state.personas.some(x=>x.chave===teamPages[state.page]))state.persona=teamPages[state.page];
+  }
   async function enterDemo() {
     state.mode = 'sandbox'; state.role = ''; state.accountEmail = '';
     if (!state.sandbox) { if (!await createSandbox(true, 'demo')) { state.mode = 'portal'; saveState(); } return; }
@@ -237,7 +276,7 @@
   }
 
   async function loadSession() {
-    if (!state.sandbox) { state.role='';state.accountEmail='';state.mode='portal';updateHeader(); await render(); return; }
+    if (!state.sandbox) { state.role='';state.accountEmail='';state.mode='portal';if(!PUBLIC_PAGES.has(state.page)||state.page==='login')state.page='home';updateHeader(); await render(); return; }
     try {
       state.personas = await api('/demo/personas', { noPersona: true });
       if (!state.personas.some(p => p.chave === state.persona)) { state.persona = 'pedro'; state.role = ''; }
@@ -245,11 +284,11 @@
         const account=readAccounts()[state.accountEmail];
         if (!account || account.role!==state.role || account.key!==state.persona || !activeRole().keys.includes(state.persona)) {state.role='';state.accountEmail='';saveState();}
       }
-      if (state.mode === 'sandbox') state.page = 'demo';
-      else if (activeRole()) state.page = profileHome();
+      if (!allowedPage(state.page) || state.page==='login' || (['quinhao','simulation'].includes(state.page)&&!state.quinhaoId)) state.page=state.mode==='sandbox'?'demo':profileHome();
       updateHeader(); await render();
     } catch (error) {
-      state.sandbox = ''; state.personas = []; state.caseId = null; state.quinhaoId = null; state.mode = 'portal'; state.role = ''; state.accountEmail=''; state.page = 'home'; saveState();
+      if(error.status===410){await recoverExpiredSandbox();return;}
+      state.expiresAt=''; state.sandbox = ''; state.personas = []; state.caseId = null; state.quinhaoId = null; state.mode = 'portal'; state.role = ''; state.accountEmail=''; state.page = 'home'; saveState();
       updateHeader(); await render();
       toast('A sandbox anterior não está mais disponível. Crie uma nova para continuar.', 'error');
     }
@@ -403,18 +442,22 @@
     return shell('Acho que sou beneficiário', 'Deixe seus dados de contato. A resposta será sempre a mesma, por segurança.', content, 'publicBeneficiary');
   }
 
+  function messageCodeButton(m) {
+    const code=String(m.corpo||'').match(/\b[0-9A-F]{2}-[0-9A-F]{4}\b/i)?.[0];
+    return code?button('Usar código da mensagem','useCode:'+code.toUpperCase(),'outline'):'';
+  }
   async function renderAccess() {
     let messages = [];
     try { messages = await api('/caixa-de-entrada'); } catch (e) { if (e.status !== 403) throw e; }
-    const cards = messages.length ? messages.map(m => `<article class="message-card"><div class="message-top"><strong>${esc(titleCase(m.canal))} · ${esc(m.assunto || 'Mensagem recebida')}</strong><time>${fmtDate(m.instante)}</time></div><div class="message-body">${esc(m.corpo)}</div></article>`).join('') : `<div class="empty-state"><div class="empty-icon">✉</div><h3>Nenhuma mensagem nesta caixa</h3><p>${state.mode==='sandbox'?'Troque para o perfil Sofia ou Chiara depois de criar um caso e concluir as confirmações dos guardiões.':'Você receberá uma comunicação quando houver uma atualização relacionada ao seu perfil.'}</p>${button('Ver perfis de demonstração', 'demo', 'outline')}</div>`;
+    const cards = messages.length ? messages.map(m => `<article class="message-card"><div class="message-top"><strong>${esc(titleCase(m.canal))} · ${esc(m.assunto || 'Mensagem recebida')}</strong><time>${fmtDate(m.instante)}</time></div><div class="message-body">${esc(m.corpo)}</div>${messageCodeButton(m)}</article>`).join('') : `<div class="empty-state"><div class="empty-icon">✉</div><h3>Nenhuma mensagem nesta caixa</h3><p>${state.mode==='sandbox'?'Troque para o perfil Sofia ou Chiara depois de criar um caso e concluir as confirmações dos guardiões.':'Você receberá uma comunicação quando houver uma atualização relacionada ao seu perfil.'}</p>${button('Ver perfis de demonstração', 'demo', 'outline')}</div>`;
     const content = `<div class="card"><div class="card-head"><div><h2>Mensagens recebidas</h2><p>Mensagens dos canais cadastrados pelo titular.</p></div>${badge(`Perfil: ${personName(state.persona)}`, 'info')}</div>${cards}</div>
-      <div class="card"><div class="card-head"><div><h2>Código de acesso</h2><p>Digite o código recebido por e-mail, SMS ou WhatsApp.</p></div></div><form data-form="access"><div class="field"><label for="accessCode">Código de acesso</label><input id="accessCode" name="codigo" class="code-box" type="text" required minlength="9" maxlength="9" placeholder="K7Q4-29MX" autocomplete="one-time-code"></div><p class="help-text mt-12">${state.mode==='sandbox'?'O código é fictício e tem validade definida pelo ambiente.':'O código de acesso tem validade limitada. Não o compartilhe.'}</p><div class="form-actions"><button type="submit" class="button button-dark">Entrar no caso</button></div></form></div>`;
+      <div class="card"><div class="card-head"><div><h2>Código de acesso</h2><p>Digite o código recebido por e-mail, SMS ou WhatsApp.</p></div></div><form data-form="access"><div class="field"><label for="accessCode">Código de acesso</label><input id="accessCode" name="codigo" class="code-box" type="text" required minlength="7" maxlength="7" pattern="[0-9A-Fa-f]{2}-[0-9A-Fa-f]{4}" placeholder="6C-E8BE" autocomplete="one-time-code"></div><p class="help-text mt-12">${state.mode==='sandbox'?'O código é fictício e tem validade definida pelo ambiente.':'O código de acesso tem validade limitada. Não o compartilhe.'}</p><div class="form-actions"><button type="submit" class="button button-dark">Entrar no caso</button></div></form></div>`;
     return shell('Acessar com código', 'Use o código recebido para entrar em seu caso com segurança.', content, 'access');
   }
 
   async function renderInbox() {
     const messages = await api('/caixa-de-entrada');
-    const content = `<div class="card"><div class="card-head"><div><h2>Mensagens recebidas</h2><p>Perfil: ${esc(personName(state.persona))}. As mensagens não exibem detalhes patrimoniais.</p></div>${badge(`${messages.length} mensagem(ns)`, 'info')}</div>${messages.length ? messages.map(m => `<article class="message-card"><div class="message-top"><strong>${esc(titleCase(m.canal))}</strong><time>${fmtDate(m.instante)}</time></div><div class="message-body"><strong>${esc(m.assunto || 'Comunicação Cartório Digital')}</strong><p>${esc(m.corpo)}</p></div></article>`).join('') : emptyState('Sua caixa está vazia', 'Ainda não há comunicações destinadas a este perfil nesta sandbox.', 'access', 'Tenho um código')}</div>`;
+    const content = `<div class="card"><div class="card-head"><div><h2>Mensagens recebidas</h2><p>Perfil: ${esc(personName(state.persona))}. As mensagens não exibem detalhes patrimoniais.</p></div>${badge(`${messages.length} mensagem(ns)`, 'info')}</div>${messages.length ? messages.map(m => `<article class="message-card"><div class="message-top"><strong>${esc(titleCase(m.canal))}</strong><time>${fmtDate(m.instante)}</time></div><div class="message-body"><strong>${esc(m.assunto || 'Comunicação Cartório Digital')}</strong><p>${esc(m.corpo)}</p></div>${messageCodeButton(m)}</article>`).join('') : emptyState('Sua caixa está vazia', 'Ainda não há comunicações destinadas a este perfil nesta sandbox.', 'access', 'Tenho um código')}</div>`;
     return shell('Caixa de entrada', 'Consulte as comunicações recebidas pelos canais cadastrados.', content, 'inbox');
   }
 
@@ -434,7 +477,7 @@
     const q = await api(`/quinhoes/${id}`);
     state.selectedQuinhao = q;
     const details = q.identidade_verificada ? `<div class="stat-grid"><div class="stat"><span>Participação</span><strong>${Number(q.percentual || 0).toLocaleString('pt-BR')}%</strong></div><div class="stat"><span>Cotas</span><strong>${Number(q.cotas || 0).toLocaleString('pt-BR')}</strong></div><div class="stat"><span>Valor bruto demonstrativo</span><strong>${fmtUsd(q.valor_usd)}</strong></div></div>` : `<div class="notice warning"><span class="notice-icon">!</span><div>${esc(q.aviso || 'Confirme sua identidade para consultar detalhes do quinhão.')}</div></div>`;
-    const timeline = q.linha_do_tempo?.length ? `<div class="timeline">${q.linha_do_tempo.map((t,i) => `<div class="timeline-item ${i === q.linha_do_tempo.length - 1 ? 'current' : 'done'}"><span class="timeline-node"></span><div><strong>${esc(titleCase(t.acao))}</strong><small>${esc(t.de || '—')} → ${esc(t.para || '—')} · ${fmtDate(t.instante)}</small></div></div>`).join('')}</div>` : `<div class="timeline"><div class="timeline-item current"><span class="timeline-node"></span><div><strong>${esc(titleCase(q.estado))}</strong><small>Estado atual do quinhão</small></div></div></div>`;
+    const timeline = q.linha_do_tempo?.length ? `<div class="timeline">${q.linha_do_tempo.map((t,i) => `<div class="timeline-item ${i === q.linha_do_tempo.length - 1 ? 'current' : 'done'}"><span class="timeline-node"></span><div><strong>${esc(titleCase(t.acao))}</strong><small>${t.de||t.para?esc(titleCase(t.de)||'—')+' → '+esc(titleCase(t.para)||'—')+' · ':''}${fmtDate(t.instante)}</small></div></div>`).join('')}</div>` : `<div class="timeline"><div class="timeline-item current"><span class="timeline-node"></span><div><strong>${esc(titleCase(q.estado))}</strong><small>Estado atual do quinhão</small></div></div></div>`;
     let identityPanel = '';
     if (!q.identidade_verificada) identityPanel = await renderIdentityForm(id);
     else {
@@ -443,10 +486,12 @@
       const pendingDocs = docs.map((d,i) => ({d,i})).filter(x => missingTypes.includes(x.d.tipo) && x.d.assinatura_confere);
       identityPanel = `<div class="card"><div class="card-head"><div><h2>Documentos e pendências</h2><p>Envie somente os documentos que ainda estiverem pendentes.</p></div>${badge('Identidade verificada', 'success')}</div>${pendingDocs.length ? `<div class="service-list">${pendingDocs.map(x => `<div class="service-list-item"><span class="service-list-icon">▤</span><span class="service-list-copy"><strong>${esc(titleCase(x.d.tipo))}</strong><small>${esc(x.d.emissor)} · assinatura válida</small></span>${button('Enviar', `sendDocument:${id}:${x.i}`, 'outline')}</div>`).join('')}</div>` : `<div class="notice success"><span class="notice-icon">✓</span><div>Não há documentos complementares pendentes nesta etapa. Aguarde a análise ou consulte seu parecer.</div></div>`}<p class="help-text mt-12">A autenticidade do documento não substitui a análise do direito ao quinhão.</p></div>`;
     }
-    const parecer = q.parecer ? `<div class="card"><div class="card-head"><div><h2>Parecer do quinhão</h2><p>Resultado e explicação do motor de regras.</p></div>${badge(titleCase(q.parecer.resultado), q.parecer.resultado === 'APROVA' ? 'success' : 'warning')}</div>${q.parecer.explicacao ? `<p>${esc(q.parecer.explicacao)}</p>` : ''}<div class="data-list">${(q.parecer.itens || []).map(item => `<div class="data-row"><span>${esc(item.regra || item.item || item.descricao || JSON.stringify(item).slice(0,85))}</span><strong>${esc(item.resultado || item.estado || item.valor || '')}</strong></div>`).join('')}</div>${q.instrucao_do_titular ? `<div class="notice mt-16"><span class="notice-icon">♡</span><div><strong>Recado do titular</strong><br>${esc(q.instrucao_do_titular)}</div></div>` : ''}</div>` : '';
-    const selection = q.parecer?.resultado === 'APROVA' ? `<div class="card"><div class="card-head"><div><h2>Escolha como receber</h2><p>As opções são as permitidas pelas regras aplicáveis ao cenário.</p></div></div>${button('Consultar simulação de valores', `loadSimulation:${id}`, 'dark')}</div>` : '';
+    const parecer = q.parecer ? `<div class="card"><div class="card-head"><div><h2>Parecer do quinhão</h2><p>Resultado e explicação do motor de regras.</p></div>${badge(titleCase(q.parecer.resultado), q.parecer.resultado === 'APROVA' ? 'success' : 'warning')}</div>${q.parecer.explicacao ? `<p>${esc(q.parecer.explicacao)}</p>` : ''}<div class="data-list">${(q.parecer.itens || []).map(item => `<div class="data-row"><span>${esc(item.mensagem || titleCase(item.codigo))}</span><strong>${badge(titleCase(item.status),({cumprido:'success',faltando:'warning',aviso:'info',negado:'danger'})[item.status]||'muted')}</strong></div>`).join('')}</div>${q.instrucao_do_titular ? `<div class="notice mt-16"><span class="notice-icon">♡</span><div><strong>Recado do titular</strong><br>${esc(q.instrucao_do_titular)}</div></div>` : ''}</div>` : '';
+    const selection = q.parecer?.resultado === 'APROVA' && !['EXECUTADO','REVOGADO','NEGADO','ARQUIVADO'].includes(q.estado) ? `<div class="card"><div class="card-head"><div><h2>Escolha como receber</h2><p>As opções são as permitidas pelas regras aplicáveis ao cenário.</p></div></div>${button('Consultar simulação de valores', `loadSimulation:${id}`, 'dark')}</div>` : '';
+    const execution=q.execucao?`<div class="card"><h2>Resultado da execução</h2><p>${esc(titleCase(q.execucao.tipo))} · ${fmtDate(q.execucao.instante)}</p>${renderDetails(q.execucao.detalhes)}</div>`:'';
+    const offer=q.oferta_no_mercado?renderOffer(q.oferta_no_mercado,state.personas.find(p=>p.chave===state.persona)?.carteira?.endereco,true):'';
     const content = `<div class="card"><div class="card-head"><div><h2>Sucessão de ${esc(q.titular || '—')}</h2><p>Protocolo ${esc(q.protocolo || '—')} · quinhão ${esc(q.id)}</p></div>${badge(titleCase(q.estado), 'info')}</div>${details}<div class="data-row"><span>Etapa atual</span><strong>${esc(titleCase(q.estado))}</strong></div><div class="data-row"><span>Prazo de contestação</span><strong>${q.prazo_fim ? fmtDate(q.prazo_fim) : 'A definir'}</strong></div></div>
-      ${identityPanel}${parecer}${selection}<div class="card"><h2>Andamento do quinhão</h2><div class="mt-16">${timeline}</div></div><div class="form-actions">${button('Voltar para meus quinhões', 'myShares', 'outline')}</div>`;
+      ${q.estado==='EXECUTADO'?'':identityPanel}${parecer}${selection}${execution}${offer}<div class="card"><h2>Andamento do quinhão</h2><div class="mt-16">${timeline}</div></div><div class="form-actions">${button('Voltar para meus quinhões', 'myShares', 'outline')}</div>`;
     return shell('Detalhes do quinhão', 'Consulte as etapas, envie documentos e acompanhe o parecer da sua solicitação.', content, 'myShares');
   }
 
@@ -457,7 +502,7 @@
     return `<div class="card"><div class="card-head"><div><h2>Confirme sua identidade</h2><p>Selecione o documento de identidade e conclua a verificação disponível neste ambiente de teste.</p></div>${badge('Em andamento', 'warning')}</div>
       <form data-form="identity" data-id="${id}"><div class="field"><label for="identityDoc">Documento de identidade</label><select id="identityDoc" name="identityIndex">${identityDocs.map(x => `<option value="${x.i}">${esc(titleCase(x.d.tipo))} · ${esc(x.d.emissor)}</option>`).join('')}</select></div>
       <div class="field mt-16"><label for="facialScore">Semelhança facial simulada: <strong id="facialValue">0,95</strong></label><input id="facialScore" name="facialScore" type="range" min="0.5" max="1" step="0.01" value="0.95"><small>Use 0,80 para visualizar uma recusa por pontuação insuficiente. O valor não representa biometria real.</small></div>
-      <div class="field mt-16"><span class="field-label">Documentos adicionais disponíveis</span><div class="checkbox-row">${otherDocs.map(x => `<label><input type="checkbox" name="otherDocs" value="${x.i}" ${['vinculo','residencia_fiscal'].includes(x.d.tipo) ? 'checked' : ''}>${esc(titleCase(x.d.tipo))}</label>`).join('')}</div></div>
+      <div class="field mt-16"><span class="field-label">Documentos adicionais disponíveis</span><div class="checkbox-row">${otherDocs.map(x => `<label><input type="checkbox" name="otherDocs" value="${x.i}" ${(x.d.tipo==='vinculo'||(state.persona==='marco'&&x.d.tipo==='representante_legal')) ? 'checked' : ''}>${esc(titleCase(x.d.tipo))}</label>`).join('')}</div></div>
       <div class="form-actions"><button type="submit" class="button button-dark">Enviar identidade e documentos</button></div></form><p class="help-text mt-12">Uma assinatura válida confirma a autenticidade do documento, não a existência de direito à herança.</p></div>`;
   }
 
@@ -484,7 +529,7 @@
     const candidates = state.personas.filter(p => p.tipo === 'cliente' && p.chave !== state.persona);
     state.beneficiaryRowId = 0;
     const versions = (data.historico || []).map(v => `<div class="data-row"><span>v${v.versao} · ${(v.indicacoes || []).map(i => `${esc(personName(i.beneficiario))} ${i.percentual}%`).join(' · ')}</span>${badge(v.estado, v.estado === 'VIGENTE' ? 'success' : 'muted')}</div>`).join('');
-    const alert = data.alerta_prova_de_vida ? `<div class="notice warning"><span class="notice-icon">!</span><div><strong>Confirmação de rotina necessária</strong><br>A inatividade nunca transfere patrimônio. Confirme que está bem para encerrar o alerta.</div><div>${button('Estou bem — confirmar', 'proofOfLife', 'dark')}</div></div>` : '';
+    const alert = (data.alerta_prova_de_vida || data.caso_ativo) ? `<div class="notice warning"><span class="notice-icon">!</span><div><strong>${data.caso_ativo?'Existe um caso sucessório aberto':'Confirmação de rotina necessária'}</strong><br>${data.caso_ativo?'Caso #'+data.caso_ativo.id+' · '+esc(titleCase(data.caso_ativo.estado))+'. Se estiver vivo, registre a prova de vida para interromper o processo.':'A inatividade nunca transfere patrimônio. Confirme que está bem para encerrar o alerta.'}</div><div>${button('Estou bem — confirmar', 'proofOfLife', 'dark')}</div></div>` : '';
     const frozen = data.instrucao_congelada ? `<div class="notice warning mt-16">Há um caso aberto. A instrução vigente fica congelada até a conclusão do processo.</div>` : '';
     const content = `${alert}<div class="stat-grid mt-16"><div class="stat"><span>Posição de cotas</span><strong>${Number(data.posicao.cotas).toLocaleString('pt-BR')}</strong></div><div class="stat"><span>Valor da posição</span><strong>${fmtUsd(data.posicao.valor_usd)}</strong></div><div class="stat"><span>Instrução vigente</span><strong>v${current?.versao || '—'}</strong></div></div>
       <div class="card"><div class="card-head"><div><h2>Instrução vigente</h2><p>${current ? `Versão ${current.versao} · soma ${indications.reduce((a,i)=>a+Number(i.percentual),0)}%` : 'Nenhuma instrução cadastrada'}</p></div>${badge(current?.estado || 'Sem instrução', 'success')}</div>${indications.map(i => `<div class="data-row"><span>${esc(personName(i.beneficiario))}${i.representante ? `<small class="representative-summary">Representante: ${esc(personName(i.representante))}</small>` : ''}</span><strong>${i.percentual}%</strong></div>`).join('')}<div class="data-row"><span>Guardiões</span><strong>${(current?.guardioes || []).map(personName).map(esc).join(', ')}</strong></div></div>
@@ -593,7 +638,7 @@
     let next = '';
     if (guardianView && c.pode_manifestar) {
       next = '<div class="card"><h2>O falecimento aconteceu?</h2><p class="muted small">Cada guardião se manifesta uma única vez. Sua ação ficará registrada na trilha de auditoria.</p><div class="form-actions">' +
-        button('Sim, confirmo', 'confirmEvent:' + c.id, 'dark') + button('Não, acredito que está vivo', 'refuseEvent:' + c.id, 'danger') + '</div></div>';
+        button('Sim, confirmo', 'confirmEvent:' + c.id, 'dark') + '<form data-form="guardianRefusal" data-id="'+c.id+'" class="refusal-form"><div class="field"><label for="refusalReason">Motivo da discordância</label><textarea id="refusalReason" name="motivo" required maxlength="1000" placeholder="Explique por que acredita que o titular está vivo."></textarea></div><button type="submit" class="button button-danger">Registrar discordância</button></form>' + '</div></div>';
     } else {
       let message = c.sou_comunicante ? 'Você registrou este comunicado. Por segregação de funções, não pode confirmá-lo nem discordar dele como guardião.' :
         c.minha_manifestacao === 'confirmou' || c.minha_manifestacao === 'discordou' ? 'Sua manifestação já foi registrada. Não é possível repetir a ação.' :
@@ -628,14 +673,17 @@
       if (!c && ownCases.length) c = ownCases[0];
     }
     if (c) { state.caseId = c.id; saveState(); }
+    const listed = '<div class="card"><h2>Casos vinculados</h2>'+ (ownCases.length?ownCases.map(item=>'<div class="data-row"><span>'+esc(item.protocolo)+' · '+esc(titleCase(item.estado))+'</span>'+button('Consultar','selectContest:'+item.id,'outline')+'</div>').join(''):'<p class="muted small">Nenhum protocolo retornado para este perfil. Partes de versões anteriores podem precisar do número do caso até a API incluir todos os vínculos.</p>')+'</div>';
+    const ownShares=await api('/meus-quinhoes').catch(e=>{if(e.status===403)return [];throw e;});
+    const deadlines=[];for(const item of ownShares){const q=await api('/quinhoes/'+item.id);if(c&&q.caso_id===c.id&&q.prazo_fim)deadlines.push(fmtDate(q.prazo_fim));}
     const lookup = '<div class="card"><h2>Localizar outro caso</h2><p class="muted small">Informe o número do caso. O sistema verifica sua relação com ele.</p><form data-form="findContest"><div class="field"><label for="contestCase">Número do caso</label><input id="contestCase" name="caseId" type="number" min="1" step="1" required></div><div class="form-actions"><button type="submit" class="button button-dark">Consultar caso</button></div></form></div>';
-    const content = !c ? `<div class="card">${emptyState('Nenhum caso disponível', 'O caso aparecerá aqui depois que um evento for comunicado nesta sandbox.', 'reportDeath', 'Comunicar falecimento')}</div>` : `<div class="card"><div class="card-head"><div><h2>${esc(c.protocolo)} · ${esc(c.titular)}</h2><p>Versão aplicada: v${c.instrucao_congelada_versao}</p></div>${badge(titleCase(c.estado), 'info')}</div><div class="data-row"><span>Prazo de contestação</span><strong>Conforme a jurisdição aplicável</strong></div><div class="notice mt-16">A contestação pode suspender um quinhão ou o caso inteiro, conforme a regra mais exigente entre as jurisdições envolvidas.</div></div><div class="card"><h2>O que você contesta e por quê</h2><form data-form="contest"><div class="field mt-12"><label for="contestReason">Motivo da contestação</label><textarea id="contestReason" name="motivo" required maxlength="1500" placeholder="Descreva, de forma objetiva, o motivo da contestação."></textarea></div><div class="form-actions"><button type="submit" class="button button-dark">Enviar contestação</button></div></form><p class="help-text mt-12">A decisão continua com quem tem autoridade para decidir. O sistema registra e aplica a regra.</p></div>`;
-    return shell('Contestar um caso', 'Registre uma contestação e acompanhe o tratamento pela equipe responsável.', content + lookup, 'contest');
+    const content = !c ? `<div class="card">${emptyState('Nenhum caso disponível', 'O caso aparecerá aqui depois que um evento for comunicado nesta sandbox.', 'reportDeath', 'Comunicar falecimento')}</div>` : `<div class="card"><div class="card-head"><div><h2>${esc(c.protocolo)} · ${esc(c.titular)}</h2><p>Versão aplicada: v${c.instrucao_congelada_versao}</p></div>${badge(titleCase(c.estado), 'info')}</div><div class="data-row"><span>Prazo de contestação</span><strong>${deadlines.length?esc([...new Set(deadlines)].join(' · ')):'Prazo individual ainda não disponível'}</strong></div><div class="notice mt-16">Alcance da contestação: <strong>${esc(ruleLabel(c.contestacao_alcance?.valor)||'A definir')}</strong>. A regra aplicável pode suspender a execução.</div></div><div class="card"><h2>O que você contesta e por quê</h2><form data-form="contest"><div class="field mt-12"><label for="contestReason">Motivo da contestação</label><textarea id="contestReason" name="motivo" required maxlength="1500" placeholder="Descreva, de forma objetiva, o motivo da contestação."></textarea></div><div class="form-actions"><button type="submit" class="button button-dark">Enviar contestação</button></div></form><p class="help-text mt-12">A decisão continua com quem tem autoridade para decidir. O sistema registra e aplica a regra.</p></div>`;
+    return shell('Contestar um caso', 'Registre uma contestação e acompanhe o tratamento pela equipe responsável.', listed + content + lookup, 'contest');
   }
 
   async function renderAssessor() {
     const rows = await api('/assessor/fila');
-    const content = rows.length ? rows.map(row => `<div class="card"><div class="card-head"><div><h2>${esc(personName(row.beneficiario))} · ${esc(row.protocolo)}</h2><p>Contato: ${esc(row.falar_com.nome)}${row.falar_com.e_representante ? ' · representante legal' : ''}</p></div>${badge(`${row.dias_sem_resposta ?? '—'} dias`, 'warning')}</div><p class="card-subtitle">Canais cadastrados: ${(row.canais_ja_usados || []).map(esc).join(', ') || '—'}</p><form data-form="contact" data-id="${row.quinhao_id}"><div class="form-grid"><div class="field"><label>Canal de contato</label><select name="canal"><option value="telefone">Telefone</option><option value="email">E-mail</option><option value="whatsapp">WhatsApp</option><option value="sms">SMS</option><option value="presencial">Presencial</option></select></div><div class="field"><label>Resultado</label><select name="resultado"><option value="localizado">Falei com a pessoa</option><option value="sem_resposta">Sem resposta</option><option value="dados_desatualizados">Contato inválido</option></select></div><div class="field full"><label>Nota (opcional)</label><input name="nota" type="text" maxlength="500" placeholder="Registro interno, não incluído na trilha"></div></div><div class="form-actions"><button type="submit" class="button button-dark">Registrar contato</button></div></form></div>`).join('') : `<div class="card">${emptyState('Nenhuma busca ativa pendente', 'A lista recebe beneficiários que não utilizaram o código após o período configurado.', '', '')}${button('Atualizar busca ativa', 'runActiveSearch', 'outline')}</div>`;
+    const content = rows.length ? rows.map(row => `<div class="card"><div class="card-head"><div><h2>${esc(personName(row.beneficiario))} · ${esc(row.protocolo)}</h2><p>Contato: ${esc(row.falar_com.nome)}${row.falar_com.e_representante ? ' · representante legal' : ''}</p></div>${badge(`${row.dias_sem_resposta ?? '—'} dias`, 'warning')}</div><div class="data-row"><span>E-mail</span><strong>${esc(row.falar_com.email||'—')}</strong></div><div class="data-row"><span>Telefone</span><strong>${esc(row.falar_com.telefone||'—')}</strong></div><div class="data-list"><h3>Histórico de tentativas</h3>${(row.tentativas||[]).map(t=>`<div class="data-row"><span>${esc(titleCase(t.canal))} · ${fmtDate(t.instante)}<small class="data-detail">${esc(t.nota||'')}</small></span><strong>${esc(titleCase(t.resultado))}</strong></div>`).join('')||'<p class="muted small">Nenhuma tentativa registrada.</p>'}</div><p class="card-subtitle">Canais cadastrados: ${(row.canais_ja_usados || []).map(esc).join(', ') || '—'}</p><form data-form="contact" data-id="${row.quinhao_id}"><div class="form-grid"><div class="field"><label>Canal de contato</label><select name="canal"><option value="telefone">Telefone</option><option value="email">E-mail</option><option value="whatsapp">WhatsApp</option><option value="sms">SMS</option><option value="presencial">Presencial</option><option value="carta">Carta</option></select></div><div class="field"><label>Resultado</label><select name="resultado"><option value="localizado">Falei com a pessoa</option><option value="sem_resposta">Sem resposta</option><option value="dados_desatualizados">Contato inválido</option></select></div><div class="field full"><label>Nota (opcional)</label><input name="nota" type="text" maxlength="500" placeholder="Registro interno, não incluído na trilha"></div></div><div class="form-actions"><button type="submit" class="button button-dark">Registrar contato</button></div></form></div>`).join('') : `<div class="card">${emptyState('Nenhuma busca ativa pendente', 'A lista recebe beneficiários que não utilizaram o código após o período configurado.', '', '')}${button('Atualizar busca ativa', 'runActiveSearch', 'outline')}</div>`;
     return shell('Busca ativa', 'Acompanhe os beneficiários que ainda não utilizaram o código de acesso.', content, 'assessor');
   }
 
@@ -643,8 +691,9 @@
     const data = await api('/analista/fila');
     const reviews = (data.revisoes || []).map(item => `<div class="card"><div class="card-head"><div><h2>${esc(personName(item.beneficiario))} · quinhão #${item.quinhao_id}</h2><p>Revisão ${esc(item.revisao)} · fontes: ${(item.fontes||[]).map(esc).join(', ')}</p></div>${badge('Pendente', 'warning')}</div><form data-form="review" data-id="${item.quinhao_id}"><div class="field"><label>Justificativa</label><textarea name="justificativa" required maxlength="1500" placeholder="Registre os pontos analisados."></textarea></div><div class="form-actions"><button type="submit" name="decisao" value="concluir" class="button button-dark">Concluir revisão</button>${item.pode_dispensar ? '<button type="submit" name="decisao" value="dispensar" class="button button-outline">Dispensar com justificativa</button>' : ''}<button type="submit" name="decisao" value="negar" class="button button-danger">Negar</button></div></form></div>`).join('');
     const contests = (data.contestacoes || []).map(item => `<div class="card"><div class="card-head"><div><h2>Contestação #${item.id} · caso #${item.caso_id}</h2><p>${esc(item.motivo)}</p></div>${badge('Aberta', 'warning')}</div><form data-form="decision" data-id="${item.id}"><div class="form-grid"><div class="field"><label>Decisão</label><select name="decisao"><option value="procedente">Procedente</option><option value="improcedente">Improcedente</option></select></div><div class="field"><label>Documento externo de referência</label><input name="documento_externo" required placeholder="REF-FICTICIA-001"></div><div class="field full"><label>Justificativa</label><textarea name="justificativa" required></textarea></div></div><div class="form-actions"><button type="submit" class="button button-dark">Registrar decisão</button></div></form></div>`).join('');
-    const impasses = (data.impasses || []).map(item => `<div class="card"><h2>Impasse · caso #${item.caso_id}</h2><p>${esc(item.protocolo)} · ${item.confirmacoes_feitas} de ${item.necessarias} confirmações necessárias.</p><form data-form="archive" data-id="${item.caso_id}"><div class="form-grid"><div class="field"><label>Documento externo</label><input name="documento_externo" required></div><div class="field"><label>Justificativa</label><input name="justificativa" required></div></div><div class="form-actions"><button type="submit" class="button button-dark">Arquivar caso</button></div></form></div>`).join('');
-    const content = `<div class="stat-grid"><div class="stat"><span>Revisões pendentes</span><strong>${(data.revisoes||[]).length}</strong></div><div class="stat"><span>Contestações abertas</span><strong>${(data.contestacoes||[]).length}</strong></div><div class="stat"><span>Impasses</span><strong>${(data.impasses||[]).length}</strong></div></div>${reviews || ''}${contests || ''}${impasses || ''}${!reviews&&!contests&&!impasses ? `<div class="card">${emptyState('Fila sem pendências', 'As revisões e contestações aparecerão aqui quando os fluxos chegarem a essa etapa.')}</div>` : ''}`;
+    const impasses = (data.impasses || []).map(item => `<div class="card"><h2>Impasse · caso #${item.caso_id}</h2><p>${esc(item.protocolo)} · ${item.recusas ?? 0} discordância(s) registrada(s) · ${item.necessarias} confirmações necessárias.</p><form data-form="archive" data-id="${item.caso_id}"><div class="form-grid"><div class="field"><label>Documento externo</label><input name="documento_externo" required></div><div class="field"><label>Justificativa</label><input name="justificativa" required></div></div><div class="form-actions"><button type="submit" class="button button-dark">Arquivar caso</button></div></form></div>`).join('');
+    const refusals=(data.recusas||[]).map(r=>`<div class="data-row"><span>${esc(personName(r.guardiao))} · ${esc(r.protocolo)}<small class="data-detail">${esc(r.motivo)}</small></span><strong>${fmtDate(r.instante)}</strong></div>`).join('');
+    const content = `<div class="stat-grid"><div class="stat"><span>Revisões pendentes</span><strong>${(data.revisoes||[]).length}</strong></div><div class="stat"><span>Contestações abertas</span><strong>${(data.contestacoes||[]).length}</strong></div><div class="stat"><span>Impasses</span><strong>${(data.impasses||[]).length}</strong></div></div>${refusals?'<div class="card"><h2>Discordâncias dos guardiões</h2>'+refusals+'</div>':''}${reviews || ''}${contests || ''}${impasses || ''}${!reviews&&!contests&&!impasses ? `<div class="card">${emptyState('Fila sem pendências', 'As revisões e contestações aparecerão aqui quando os fluxos chegarem a essa etapa.')}</div>` : ''}`;
     return shell('Fila de análise', 'Revise casos, documentos e contestações. Toda decisão deve ser justificada.', content, 'analyst');
   }
 
@@ -653,7 +702,7 @@
     const content = rows.length ? rows.map(row => {
       // A API entrega as condições como uma lista de objetos {condicao, ok, detalhe}.
       const conditions = Array.isArray(row.condicoes) ? row.condicoes : [];
-      const checks = conditions.map(item => `<div class="data-row"><span>${esc(titleCase(item.condicao))}<small class="data-detail">${esc(item.detalhe || '')}</small></span><strong>${item.ok ? badge('Cumprida','success') : badge('Pendente','danger')}</strong></div>`).join('');
+      const checks = conditions.map(item => `<div class="data-row"><span>${esc(titleCase(item.condicao))}<small class="data-detail">${esc(String(item.detalhe||'').replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})/g,x=>fmtDate(x)))}</small></span><strong>${item.ok ? badge('Cumprida','success') : badge('Pendente','danger')}</strong></div>`).join('');
       const ready = row.estado === 'PRONTO' && conditions.every(item => item.ok);
       return `<div class="card"><div class="card-head"><div><h2>${esc(personName(row.beneficiario))} · quinhão #${row.quinhao_id}</h2><p>Saída escolhida: ${esc(titleCase(row.saida))}</p></div>${badge(ready ? 'Pronto' : 'Bloqueado', ready ? 'success' : 'danger')}</div>${checks || '<p class="muted small">A API não retornou condições para este quinhão.</p>'}<div class="form-actions">${button('Executar quinhão', `execute:${row.quinhao_id}`, 'dark', ready ? '' : 'disabled')}</div></div>`;
     }).join('') : `<div class="card">${emptyState('Nenhum quinhão na fila', 'Um quinhão só aparece aqui quando chega à etapa de prazo ou execução.', '', '')}</div>`;
@@ -662,16 +711,16 @@
 
   async function renderAudit() {
     const [events, chain, inv, anchor] = await Promise.all([
-      api('/auditoria'), api('/auditoria/verificar', { noPersona: true }), api('/auditoria/invariantes', { noPersona: true }), api('/auditoria/ancora', { noPersona: true }),
+      api('/auditoria'+(state.auditCase?'?caso='+encodeURIComponent(state.auditCase):'')).catch(e=>{if(e.status===403)return [];throw e;}), api('/auditoria/verificar', { noPersona: true }), api('/auditoria/invariantes', { noPersona: true }), api('/auditoria/ancora', { noPersona: true }),
     ]);
-    const rows = events.slice(0, 12).map(e => `<tr><td>${e.seq}</td><td>${fmtDate(e.instante)}</td><td>${esc(e.papel)}</td><td><strong>${esc(titleCase(e.acao))}</strong><div class="small muted">${esc(e.objeto)}</div></td><td class="hash">${esc(e.hash)}</td></tr>`).join('');
+    const rows = events.map(e => `<tr><td>${e.seq}</td><td>${fmtDate(e.instante)}</td><td>${esc(e.papel)}</td><td><strong>${esc(titleCase(e.acao))}</strong><div class="small muted">${esc(e.objeto)}</div></td><td>${e.de||e.para?esc(titleCase(e.de)||'—')+' → '+esc(titleCase(e.para)||'—'):'—'}</td><td class="hash">${esc(e.hash)}</td></tr>`).join('');
     const invariants = Object.entries(inv.invariantes || {}).map(([key, value]) => `<div class="step-item ${inv.violacoes?.includes(Number(key)) ? 'current' : 'done'}"><span class="step-number">${inv.violacoes?.includes(Number(key)) ? '!' : '✓'}</span><div><strong>Invariante ${key}</strong><small>${esc(value)}</small></div>${badge(inv.violacoes?.includes(Number(key)) ? 'Violação' : 'Válida', inv.violacoes?.includes(Number(key)) ? 'danger' : 'success')}</div>`).join('');
     const content = `<div class="notice ${chain.integra && inv.ok ? 'success' : 'danger'}"><span class="notice-icon">${chain.integra && inv.ok ? '✓' : '!'}</span><div><strong>${chain.integra ? 'Cadeia de hash íntegra' : 'Falha na cadeia de hash'}</strong><br>${chain.eventos ?? events.length} eventos verificados · ${inv.ok ? 'invariantes sem violações.' : 'Foram encontradas violações.'}</div></div>
       <div class="stat-grid mt-16"><div class="stat"><span>Eventos registrados</span><strong>${chain.eventos ?? events.length}</strong></div><div class="stat"><span>Integridade da trilha</span><strong>${chain.integra ? 'Íntegra' : 'Falha'}</strong></div><div class="stat"><span>Invariantes válidas</span><strong>${Object.keys(inv.invariantes||{}).length - (inv.violacoes||[]).length}/${Object.keys(inv.invariantes||{}).length}</strong></div></div>
       <div class="card"><div class="flex-between"><h2>Verificações</h2>${button('Atualizar verificações', 'refresh', 'outline', 'data-page="audit"')}</div><div class="form-actions">${button('Verificar integridade', 'verifyAudit', 'dark')}${button('Simular adulteração', 'tamperAudit', 'danger')}</div><p class="help-text mt-12">A adulteração é uma ação de demonstração que altera um registro fictício e deve ser seguida por nova verificação.</p></div>
       <div class="card"><div class="card-head"><div><h2>Invariantes do sistema</h2><p>Regras de consistência conferidas independentemente.</p></div>${badge(inv.ok ? 'Todas válidas' : 'Com violações', inv.ok ? 'success' : 'danger')}</div><div class="step-list">${invariants}</div></div>
       <div class="card"><div class="card-head"><div><h2>Âncora pública</h2><p>Rede de teste Sepolia · ${anchor.ativa ? 'configurada' : 'não configurada'}</p></div>${badge(anchor.ativa ? 'Ativa' : 'Desativada', anchor.ativa ? 'success' : 'warning')}</div><p class="muted small">${anchor.ativa ? 'O hash da trilha pode ser publicado na rede de teste.' : 'Sem configuração de rede, a tela informa a indisponibilidade sem interromper o sistema.'}</p>${button('Ancorar hash agora', 'anchorAudit', 'outline', anchor.ativa ? '' : 'disabled')}</div>
-      <div class="card"><div class="card-head"><div><h2>Últimos eventos da trilha</h2><p>Exibição sem dados pessoais.</p></div>${badge(`${events.length} registros`, 'info')}</div><div class="table-wrap"><table><thead><tr><th>#</th><th>Data</th><th>Papel</th><th>Evento</th><th>Hash</th></tr></thead><tbody>${rows || '<tr><td colspan="5">Nenhum registro.</td></tr>'}</tbody></table></div></div>`;
+      <div class="card"><div class="card-head"><div><h2>Eventos da trilha</h2><p>Até 500 registros retornados pela API, sem dados pessoais.</p></div>${badge(`${events.length} registros`, 'info')}</div><form data-form="auditFilter" class="form-actions"><label for="auditCase">Filtrar por número do caso</label><input id="auditCase" type="number" min="1" step="1" name="caseId" value="${esc(state.auditCase)}" placeholder="Todos"><button class="button button-outline" type="submit">Filtrar</button></form><div class="table-wrap"><table><thead><tr><th>#</th><th>Data</th><th>Papel</th><th>Evento</th><th>De → para</th><th>Hash</th></tr></thead><tbody>${rows || '<tr><td colspan="6">Nenhum registro.</td></tr>'}</tbody></table></div></div>`;
     return shell('Auditoria e integridade', 'Consulte a trilha só-inserção, verifique a cadeia de hash e confira as invariantes.', content, 'audit', 'Transparência');
   }
 
@@ -729,32 +778,84 @@
     const panels = rules.map(r => `<div class="rule-panel"><div class="card-head"><div><h3>${esc(r.nome)} · ${esc(r.jurisdicao)}</h3><p>Versão ${esc(r.versao)} · vigente desde ${esc(r.vigente_desde)}</p></div>${badge('Vigente','success')}</div><div class="data-list"><div class="data-row"><span>Documentos do evento</span><strong>${esc(ruleList(r.evento.documentos))}</strong></div><div class="data-row"><span>Documentos do beneficiário</span><strong>${esc(ruleList(r.beneficiario.documentos))}</strong></div><div class="data-row"><span>Semelhança facial mínima</span><strong>${Number(r.beneficiario.facial_minimo).toFixed(2)}</strong></div><div class="data-row"><span>Confirmações</span><strong>${r.confirmacoes.necessarias} de ${r.confirmacoes.de}</strong></div><div class="data-row"><span>Revisão humana</span><strong>${esc(ruleLabel(r.revisao_humana))}</strong></div><div class="data-row"><span>Prazo de contestação</span><strong>${r.prazo_contestacao_dias} dias</strong></div><div class="data-row"><span>Recebimento direto</span><strong>${esc(ruleLabel(r.recebimento_direto))}</strong></div><div class="data-row"><span>Contestação suspende</span><strong>${esc(ruleLabel(r.contestacao_suspende))}</strong></div></div></div>`).join('');
     const content = `<div class="notice"><span class="notice-icon">§</span><div>O motor combina as jurisdições envolvidas e aplica a regra mais exigente para cada item. Aurora, Bruma e Cora são países fictícios criados para esta demonstração.</div></div><div class="rule-grid mt-16">${panels}</div>
       <div class="card mt-16"><div class="card-head"><div><h2>Simular combinação de regras</h2><p>Faça uma simulação sem alterar qualquer caso.</p></div></div><form data-form="ruleSimulation"><div class="form-grid"><div class="field"><label>Residência do beneficiário</label><select name="residencia"><option value="A">Aurora (A)</option><option value="B" selected>Bruma (B)</option><option value="C">Cora (C)</option></select></div><div class="field"><label>Local do registro do óbito</label><select name="jurisdicao_obito"><option value="A" selected>Aurora (A)</option><option value="B">Bruma (B)</option><option value="C">Cora (C)</option></select></div><div class="field"><label>Idade do beneficiário</label><input type="number" name="idade" min="0" max="150" value="34"></div><div class="field"><label>Valor bruto (USD)</label><input type="number" name="valor_usd" min="0" step="100" value="30000"></div></div><div class="form-actions"><button type="submit" class="button button-dark">Simular parecer</button></div></form><div id="ruleResult"></div></div>`;
-    return shell('Regras por jurisdição', 'Conheça os parâmetros aplicados pelo motor e simule a combinação das exigências.', content, 'rules', 'Transparência');
+    const register = state.mode==='sandbox'?'<div class="card"><h2>Cadastrar jurisdição</h2><p class="muted small">A operação será realizada pela analista Ana; o motor valida e registra a regra.</p>'+button('Carregar exemplo de Cora','loadCora','outline')+'<form data-form="registerRule"><div class="field mt-12"><label for="ruleYaml">Regra YAML</label><textarea id="ruleYaml" name="yaml" rows="12" required spellcheck="false"></textarea></div><div class="form-actions"><button type="submit" class="button button-dark">Cadastrar jurisdição</button></div></form></div>':'';
+    return shell('Regras por jurisdição', 'Conheça os parâmetros aplicados pelo motor e simule a combinação das exigências.', content+register, 'rules', 'Transparência');
   }
 
   async function renderDemo() {
     const [clock, guide] = await Promise.all([api('/demo/relogio', { noPersona: true }), api('/demo/roteiro', { noPersona: true })]);
-    const journeys = guide.jornadas || [];
-    const cards = journeys.map(j => `<div class="rule-panel"><div class="card-head"><div><h3>${esc(j.titulo)}</h3><p>Família ${esc(j.familia)}</p></div>${badge(`${j.passos?.length || 0} passos`, 'info')}</div><p class="small muted">${esc(j.resumo)}</p><div class="progress-track mt-12"><span style="width:100%"></span></div><p class="help-text mt-12">Roteiro de referência da API. As ações são executadas nos serviços individuais.</p></div>`).join('');
-    const content = `<div class="card"><div class="card-head"><div><h2>Sua sandbox</h2><p>Esta sessão usa um conjunto isolado de dados fictícios.</p></div>${badge(state.sandbox.slice(0,8), 'success')}</div><div class="data-row"><span>Identificador</span><strong class="hash">${esc(state.sandbox)}</strong></div><div class="data-row"><span>Expiração</span><strong>24 horas após criação</strong></div><div class="form-actions">${button('Criar nova sandbox', 'createSandbox', 'outline')}${button('Ver perfis disponíveis', 'showPersonas', 'dark')}</div></div>
+    const journeys = guide.jornadas || [];state.journeys=journeys;
+    const cards = journeys.map(j => {
+      const visited=state.tourVisited[j.id]||[];
+      return `<div class="rule-panel"><h3>${esc(j.titulo)}</h3><p class="small muted">${esc(j.resumo)}</p><div class="progress-track"><span style="width:${visited.length/Math.max(1,j.passos.length)*100}%"></span></div><p class="help-text">${visited.length} de ${j.passos.length} etapas abertas (não significa concluídas).</p><details><summary>Ver roteiro passo a passo</summary><ol class="tour-list">${j.passos.map((s,i)=>`<li><strong>${i+1}. ${esc(s.persona?personName(s.persona):'Sistema')}</strong><p>${esc(s.descricao)}</p><small>Resultado esperado: HTTP ${s.espera?.status||200}</small><div class="form-actions">${button('Ir para esta tela','tour:'+j.id+':'+i,'outline')}</div></li>`).join('')}</ol></details></div>`;
+    }).join('');
+    const content = `<div class="card"><div class="card-head"><div><h2>Sua sandbox</h2><p>Esta sessão usa um conjunto isolado de dados fictícios.</p></div>${badge(state.sandbox.slice(0,8), 'success')}</div><div class="data-row"><span>Identificador</span><strong class="hash">${esc(state.sandbox)}</strong></div><div class="data-row"><span>Expiração</span><strong>${state.expiresAt?esc(fmtDate(state.expiresAt)):'Data não informada pela API'}</strong></div><div class="form-actions">${button('Criar nova sandbox', 'createSandbox', 'outline')}${button('Ver perfis disponíveis', 'showPersonas', 'dark')}</div></div>
       <div class="card"><div class="card-head"><div><h2>Relógio da demonstração</h2><p>Horário de Brasília · permite avançar prazos sem esperar.</p></div>${badge(`${Number(clock.adiantado_em_dias || 0).toLocaleString('pt-BR')} dias adiantados`, 'info')}</div><div class="data-row"><span>Agora (Brasília)</span><strong>${fmtDate(clock.agora_brasilia)}</strong></div><div class="form-actions">${button('+1 dia', 'advanceClock:1', 'outline')}${button('+7 dias', 'advanceClock:7', 'outline')}${button('+30 dias', 'advanceClock:30', 'outline')}${button('Voltar ao presente', 'resetClock', 'light')}</div></div>
-      <div class="card"><div class="card-head"><div><h2>Perfis de demonstração</h2><p>Alterne entre as pessoas e papéis para acompanhar as diferentes etapas.</p></div></div><div class="persona-grid">${state.personas.map(p => `<button class="persona-tile" data-action="switchPersona:${p.chave}"><span class="avatar">${esc(p.nome.split(' ').slice(0,2).map(w=>w[0]).join(''))}</span><span><strong>${esc(p.nome)}</strong><small>${esc(p.tipo)} · ${p.jurisdicao}</small></span></button>`).join('')}</div></div>
+      <div class="card"><div class="card-head"><div><h2>Perfis de demonstração</h2><p>Alterne entre as pessoas e papéis para acompanhar as diferentes etapas.</p></div></div><div class="persona-grid">${state.personas.map(p => `<button class="persona-tile" data-action="switchPersona:${p.chave}"><span class="avatar">${esc(p.nome.split(' ').slice(0,2).map(w=>w[0]).join(''))}</span><span><strong>${esc(p.nome)}</strong><small>${esc(personRole(p))} · ${esc(p.jurisdicao)}</small></span></button>`).join('')}</div></div>
       <div class="card"><div class="card-head"><div><h2>Roteiros guiados</h2><p>Três jornadas descritas pela própria API do projeto.</p></div></div><div class="rule-grid">${cards}</div></div>
       <div class="card"><div class="card-head"><div><h2>Rotinas do sistema</h2><p>Ações controladas para simular tarefas periódicas.</p></div></div><div class="form-actions">${button('Verificar inatividade', 'checkInactivity', 'outline')}${button('Abrir busca ativa', 'runActiveSearch', 'outline')}${button('Limpar sandboxes expiradas', 'cleanSandboxes', 'outline')}</div></div>
       <div class="notice warning mt-16"><span class="notice-icon">!</span><div>O ambiente de demonstração não deve receber documentos verdadeiros, dados pessoais, chaves ou informações financeiras reais.</div></div>`;
     return shell('Ambiente de demonstração', 'Explore as jornadas, alterne entre perfis e controle o relógio da sandbox.', content, 'demo', 'Demonstração');
   }
 
+  function personRole(p){
+    if(p.tipo!=='cliente')return titleCase(p.tipo);
+    if(['antonio','giulia'].includes(p.chave))return 'Titular';
+    if(['helena','rui','joana','beatriz','paolo','elena','bianchi'].includes(p.chave))return 'Guardião';
+    if(p.chave==='marco')return 'Representante legal';
+    if(p.chave==='ines')return 'Investidora';
+    if(p.chave==='otto')return 'Investidor sem cadastro';
+    return 'Beneficiário / cidadão';
+  }
+  function renderDetails(obj){
+    return '<div class="data-list">'+Object.entries(obj||{}).map(([k,v])=>{
+      if(v==null)return '';
+      if(typeof v==='object')return '<details><summary>'+esc(titleCase(k))+'</summary>'+renderDetails(v)+'</details>';
+      return '<div class="data-row"><span>'+esc(titleCase(k))+'</span><strong>'+esc(k.endsWith('_usd')?fmtUsd(v):typeof v==='boolean'?(v?'Sim':'Não'):v)+'</strong></div>';
+    }).join('')+'</div>';
+  }
+  function renderOffer(o,address,fromShare=false){
+    const mine=Boolean(address&&o.vendedor===address), recipient=Boolean(address&&o.recebedor===address);
+    const canAccept=o.sucessao?(fromShare||recipient||state.persona==='eduardo'):mine;
+    const active=['ABERTA','COMPROMETIDA'].includes(o.estado);
+    const proposals=(o.historico||[]).map(p=>`<div class="data-row"><span>Proposta #${p.proposta_id} · ${fmtUsd(p.preco_por_cota_usd)} por cota<small class="data-detail hash">${esc(p.comprador)} · ${fmtDate(p.instante)}</small></span><div>${badge(titleCase(p.estado),'info')}<div class="form-actions">${p.estado==='PENDENTE'&&o.estado==='ABERTA'&&canAccept?button('Aceitar','marketAccept:'+p.proposta_id,'dark'):''}${p.estado==='PENDENTE'&&address===p.comprador?button('Cancelar proposta','marketCancelProposal:'+p.proposta_id,'danger'):''}${p.estado==='ACEITA'&&!o.sucessao&&(mine||address===p.comprador)?button('Liquidar','marketSettle:'+p.proposta_id,'dark'):''}</div></div></div>`).join('');
+    const f=o.faixa||{};
+    return `<div class="card market-offer"><div class="card-head"><div><h2>Oferta #${o.id} · ${Number(o.quantidade||0).toLocaleString('pt-BR')} cotas</h2><p>${o.sucessao?'Oferta de sucessão':'Oferta comum'} · ${esc(o.disponivel?'Disponível para propostas':'Não disponível para novas propostas')}</p></div>${badge(titleCase(o.estado),'info')}</div><div class="stat-grid"><div class="stat"><span>Piso</span><strong>${fmtUsd(f.piso_usd)}</strong></div><div class="stat"><span>Referência</span><strong>${fmtUsd(f.referencia_usd)}</strong></div><div class="stat"><span>Teto</span><strong>${fmtUsd(f.cotacao_tela_usd)}</strong></div></div><h3>Histórico de propostas</h3>${proposals||'<p class="muted small">Nenhuma proposta.</p>'}${!fromShare&&o.estado==='ABERTA'&&o.disponivel&&address&&!mine&&!recipient?`<form data-form="marketPropose" data-id="${o.id}"><div class="field"><label>Preço por cota (USD)</label><input name="price" type="number" min=".01" step=".01" required value="${esc(f.referencia_usd||'')}"></div><div class="form-actions"><button type="submit" class="button button-dark">Propor compra</button></div></form>`:''}${active&&mine&&!o.sucessao?button('Cancelar oferta','marketCancelOffer:'+o.id,'danger'):''}${o.sucessao&&o.estado==='COMPROMETIDA'?'<p class="help-text">A liquidação sucessória depende da execução pelo cartório, após todos os requisitos.</p>':''}</div>`;
+  }
   async function renderMarket() {
     const market = await api('/mercado');
     let wallet = null; try { wallet = await api('/mercado/minha-carteira'); } catch (e) { if (e.status !== 403) throw e; }
-    const offers = (market.ofertas || []).map(o => `<div class="data-row"><span>Oferta #${o.id} · ${esc(o.vendedor || 'Vendedor')}</span><strong>${Number(o.cotas||0).toLocaleString('pt-BR')} cotas · ${esc(o.estado || '')}</strong></div>`).join('');
-    const content = `<div class="notice warning"><span class="notice-icon">ⓘ</span><div>Mercado secundário fictício. As transferências e propostas são regidas pelas verificações de carteira e pelas regras do projeto.</div></div>
-      <div class="stat-grid mt-16"><div class="stat"><span>Cotação de tela</span><strong>${fmtUsd(market.parametros.cotacao_tela_usd)}</strong><small>por cota</small></div><div class="stat"><span>Ofertas abertas</span><strong>${market.ofertas?.length || 0}</strong></div><div class="stat"><span>Carência</span><strong>${market.parametros.carencia_meses} meses</strong></div></div>
-      ${wallet ? `<div class="card"><div class="card-head"><div><h2>Minha carteira · ${esc(personName(state.persona))}</h2><p class="hash">${esc(wallet.endereco)}</p></div>${badge(wallet.aprovada ? 'Carteira aprovada' : 'Não aprovada', wallet.aprovada ? 'success' : 'danger')}</div><div class="data-row"><span>Cotas livres</span><strong>${Number(wallet.livre || 0).toLocaleString('pt-BR')}</strong></div><div class="data-row"><span>Reservadas em ofertas</span><strong>${Number(wallet.reservado_em_ofertas || 0).toLocaleString('pt-BR')}</strong></div><div class="data-row"><span>Saldo em USD</span><strong>${fmtUsd(wallet.dolares_usd)}</strong></div></div>` : ''}
-      <div class="card"><div class="card-head"><div><h2>Ofertas disponíveis</h2><p>${esc(market.regra_de_preco)}</p></div></div>${offers || '<p class="muted small">Ainda não há ofertas publicadas nesta sandbox.</p>'}</div>
-      <div class="card"><h2>Lista pública de carteiras</h2><p class="muted small">A rede consulta apenas o endereço e o estado de aprovação, sem nomes ou países.</p>${button('Consultar lista de carteiras', 'loadWallets', 'outline')}<div id="walletList"></div></div>`;
-    return shell('Mercado secundário', 'Consulte a carteira da persona, ofertas e condições de negociação da demonstração.', content, 'market');
+    const offers=(market.ofertas||[]).map(o=>renderOffer(o,wallet?.endereco)).join('');
+    const movements=(wallet?.movimentos||[]).map(m=>`<div class="data-row"><span>${esc(titleCase(m.tipo))} · ${fmtDate(m.instante)}</span><strong>${m.entrada?'+':'−'}${m.ativo==='COTA'?Number(m.quantidade).toLocaleString('pt-BR')+' cotas':fmtUsd(m.quantidade)}</strong></div>`).join('');
+    const own=wallet?`<div class="card"><h2>Minha carteira · ${esc(personName(state.persona))}</h2><p class="hash">${esc(wallet.endereco)}</p>${badge(wallet.aprovada?'Carteira aprovada':'Não aprovada',wallet.aprovada?'success':'danger')}<div class="data-row"><span>Cotas livres</span><strong>${wallet.livre}</strong></div><div class="data-row"><span>Reservadas</span><strong>${wallet.reservado_em_ofertas}</strong></div><div class="data-row"><span>Saldo em USD</span><strong>${fmtUsd(wallet.dolares_usd)}</strong></div><h3>Movimentos</h3>${movements||'<p class="muted small">Sem movimentos.</p>'}</div>`:'';
+    const operations=wallet?`<div class="card"><h2>Operações de carteira</h2><form data-form="marketOffer"><div class="field"><label>Quantidade de cotas para oferta</label><input name="cotas" type="number" min="1" step="1" required></div><div class="form-actions"><button class="button button-dark" type="submit">Publicar oferta</button></div></form><form data-form="marketTransfer" class="mt-16"><div class="form-grid"><div class="field"><label>Carteira de destino</label><input name="para" required pattern="0x[0-9a-fA-F]{40}"></div><div class="field"><label>Quantidade de cotas</label><input name="cotas" type="number" min="1" step="1" required></div></div><div class="form-actions"><button class="button button-outline" type="submit" value="verify">Verificar transferência</button><button class="button button-dark" type="submit" value="send">Transferir</button></div><input type="hidden" name="de" value="${esc(wallet.endereco)}"><div id="transferResult"></div></form></div>`:'';
+    const simulation=`<div class="card"><h2>Simular preço</h2><form data-form="marketSimulation"><div class="form-grid"><div class="field full"><label>Endereço do vendedor</label><input name="vendedor" value="${esc(wallet?.endereco||'')}" required></div><div class="field"><label>Cotas</label><input name="cotas" type="number" min="1" step="1" required></div><div class="field"><label>Preço por cota (opcional)</label><input name="preco_por_cota_usd" type="number" min=".01" step=".01"></div></div><div class="form-actions"><button class="button button-outline" type="submit">Simular</button></div></form><div id="marketResult"></div></div>`;
+    const content=`<div class="notice"><div>${esc(market.regra_de_preco)}. As operações são sujeitas às validações da API.</div></div><div class="stat-grid mt-16"><div class="stat"><span>Cotação</span><strong>${fmtUsd(market.parametros.cotacao_tela_usd)}</strong></div><div class="stat"><span>Ofertas abertas</span><strong>${(market.ofertas||[]).filter(o=>o.estado==='ABERTA').length}</strong></div><div class="stat"><span>Carência</span><strong>${market.parametros.carencia_meses} meses</strong></div></div>${own}${offers||'<div class="card"><p>Não há ofertas publicadas.</p></div>'}${operations}${simulation}<div class="card"><h2>Carteiras e regras de bloqueio</h2>${button('Consultar carteiras','loadWallets','outline')}${button('Códigos de bloqueio','marketCodes','outline')}<div id="walletList"></div><div id="marketCodes"></div></div>`;
+    return shell('Mercado secundário','Consulte a carteira, negocie cotas e acompanhe propostas.',content,'market');
+  }
+  async function renderMachines(){
+    const data=await api('/maquinas',{noPersona:true});
+    const cards=Object.entries(data).map(([name,rows])=>`<div class="card"><h2>${esc(titleCase(name))}</h2><div class="machine-list">${rows.map(r=>`<div class="machine-row"><span>${esc(titleCase(r.de))}</span><small>${esc(titleCase(r.acao))} →</small><span>${esc((r.para||[]).map(titleCase).join(' / '))}</span></div>`).join('')}</div></div>`).join('');
+    return shell('Máquinas de estados','Transições permitidas pelas regras do sistema.',cards,'machines','Transparência');
+  }
+  async function renderCases(){
+    const rows=await api('/casos');
+    return shell('Lista de casos','Protocolos acessíveis à equipe.', '<div class="card">'+(rows.map(c=>'<div class="data-row"><span>'+esc(c.protocolo)+' · '+esc(personName(c.titular))+'</span><strong>'+esc(titleCase(c.estado))+'</strong>'+button('Acompanhar','teamCase:'+c.id,'outline')+'</div>').join('')||'<p>Nenhum caso registrado.</p>')+'</div>','cases');
+  }
+  function tourPage(route,persona){
+    if(route.includes('/mercado'))return 'market';
+    if(route.includes('/regras')||route.includes('/motor/'))return 'rules';
+    if(route.includes('/auditoria')||route.includes('adulteracao'))return 'audit';
+    if(route.includes('/analista')||route.includes('/revisao')||route.includes('/decisao')||route.includes('/arquivamento'))return 'analyst';
+    if(route.includes('/executar'))return 'executor';
+    if(route.includes('/confirmacoes')||route.includes('/recusas'))return 'guardian';
+    if(route.includes('/contestacoes'))return 'contest';
+    if(route.includes('/titular'))return 'owner';
+    if(route.includes('/eventos'))return 'reportDeath';
+    if(route.includes('/caixa-de-entrada'))return 'inbox';
+    if(route.includes('/acesso'))return 'access';
+    if(route.includes('/simulacao')||route.includes('/quinhoes/'))return 'myShares';
+    return 'demo';
   }
 
   async function buildPage() {
@@ -780,6 +881,8 @@
       case 'executor': return renderExecutor();
       case 'audit': return renderAudit();
       case 'rules': return renderRules();
+      case 'machines': return renderMachines();
+      case 'cases': return renderCases();
       case 'demo': return renderDemo();
       case 'market': return renderMarket();
       default: return renderLanding();
@@ -789,7 +892,7 @@
   async function render() {
     const root = $('#mainContent');
     root.innerHTML = '<div class="page-loading"><span class="loader"></span><span>Carregando informações…</span></div>';
-    try { updateHeader(); root.innerHTML = await buildPage(); }
+    try { alignTeamPersona();saveState();syncHistory();updateHeader(); root.innerHTML = await buildPage(); }
     catch (error) {
       root.innerHTML = shell('Não foi possível carregar esta página', 'Verifique se o servidor da API está em execução e tente novamente.', `<div class="card"><div class="notice danger"><span class="notice-icon">!</span><div>${esc(error.message)}</div></div><div class="form-actions">${button('Tentar novamente', 'refresh', 'dark')}${button('Voltar ao início', 'home', 'outline')}</div></div>`, state.page);
       explainError(error);
@@ -851,8 +954,8 @@
           await api(`/quinhoes/${id}/documentos`, { method: 'POST', body: { documento: cleanDoc(doc) } });
           toast('Documento enviado para análise.', 'success'); state.quinhaoId = id; state.page = 'quinhao'; break;
         }
-        case 'proofOfLife': await api('/titular/prova-de-vida', { method: 'POST', body: {} }); toast('Confirmação de vida registrada.', 'success'); state.page = 'owner'; break;
-        case 'revokeInstruction': await api('/titular/instrucoes/revogar', { method: 'POST', body: {} }); toast('Instrução revogada.', 'success'); state.page = 'owner'; break;
+        case 'proofOfLife': {const r=await api('/titular/prova-de-vida',{method:'POST',body:{}});toast(r.caso_revogado?'Prova de vida registrada. Caso #'+r.caso_revogado+' revogado.':'Confirmação de vida registrada.','success');state.page='owner';break;}
+        case 'revokeInstruction': if(!window.confirm('Revogar a instrução vigente? O histórico será preservado.'))return; await api('/titular/instrucoes/revogar', { method: 'POST', body: {} }); toast('Instrução revogada.', 'success'); state.page = 'owner'; break;
         case 'caseAssessor':
           state.persona = 'carlos'; state.page = 'protocol'; break;
         case 'completeEvent': {
@@ -865,13 +968,12 @@
           toast('Documento enviado. O estado do protocolo foi atualizado.', 'success'); break;
         }
         case 'confirmEvent':
-        case 'refuseEvent': {
+        {
           const id = Number(parts[0]);
           if (!Number.isSafeInteger(id) || id <= 0 || id !== state.caseId) throw new Error('Protocolo inválido. Atualize a página.');
           const c = await api('/casos/' + id);
           if (!c.pode_manifestar) throw new Error('O perfil atual não pode se manifestar nesta etapa.');
-          const motivo = name === 'refuseEvent' ? window.prompt('Informe o motivo da discordância. Não inclua dados pessoais reais:') : null;
-          if (name === 'refuseEvent' && !motivo?.trim()) return;
+          const motivo=null;
           await api('/casos/' + id + (name === 'confirmEvent' ? '/confirmacoes' : '/recusas'), { method: 'POST', body: name === 'confirmEvent' ? {} : { motivo: motivo.trim() } });
           toast(name === 'confirmEvent' ? 'Manifestação registrada.' : 'Discordância registrada para análise.', 'success'); state.page = 'guardian'; break;
         }
@@ -903,9 +1005,29 @@
           await api('/demo/simular-adulteracao', { method: 'POST', body: {}, noPersona: true }); toast('Adulteração simulada. Execute a verificação para visualizar a falha.', 'error'); state.page = 'audit'; break;
         }
         case 'anchorAudit': await api('/auditoria/ancorar', { method: 'POST', body: {} }); toast('Solicitação de ancoragem concluída.', 'success'); state.page = 'audit'; break;
+        case 'useCode': {
+          const code=parts[0];state.page='access';await render();const field=$('#accessCode');if(field){field.value=code;field.focus();}return;
+        }
+        case 'selectContest': state.caseId=Number(parts[0]);state.page='contest';break;
+        case 'teamCase': state.caseId=Number(parts[0]);state.persona='carlos';state.page='protocol';break;
+        case 'loadCora': {const r=await api('/regras/exemplo-C',{noPersona:true});$('#ruleYaml').value=r.yaml;return;}
+        case 'tour': {
+          const j=state.journeys.find(x=>x.id===parts[0]),i=Number(parts[1]),s=j?.passos[i];if(!s)return;
+          state.tourVisited[j.id]=[...new Set([...(state.tourVisited[j.id]||[]),i])];
+          if(s.persona)state.persona=s.persona;state.page=tourPage(s.rota,s.persona);break;
+        }
+        case 'marketAccept':
+        case 'marketCancelProposal':
+        case 'marketCancelOffer':
+        case 'marketSettle': {
+          if(!window.confirm('Confirma esta operação de mercado?'))return;
+          const routes={marketAccept:'propostas/'+parts[0]+'/aceite',marketCancelProposal:'propostas/'+parts[0]+'/cancelamento',marketCancelOffer:'ofertas/'+parts[0]+'/cancelamento',marketSettle:'propostas/'+parts[0]+'/liquidacao'};
+          await api('/mercado/'+routes[name],{method:'POST',body:{}});toast('Operação registrada.','success');break;
+        }
+        case 'marketCodes':{const rows=await api('/mercado/codigos',{noPersona:true});$('#marketCodes').innerHTML=rows.map(r=>'<div class="data-row"><strong>'+esc(r.codigo)+' · '+esc(r.nome)+'</strong><span>'+esc(r.motivo)+'</span></div>').join('');return;}
         case 'loadWallets': {
           const wallets = await api('/mercado/carteiras', { noPersona: true });
-          const host = $('#walletList'); if (host) host.innerHTML = `<div class="table-wrap mt-12"><table><thead><tr><th>Endereço</th><th>Aprovação</th></tr></thead><tbody>${wallets.map(w => `<tr><td class="hash">${esc(w.endereco)}</td><td>${badge(w.aprovada?'Aprovada':'Não aprovada',w.aprovada?'success':'warning')}</td></tr>`).join('')}</tbody></table></div>`;
+          const host = $('#walletList'); if (host) host.innerHTML = `<div class="table-wrap mt-12"><table><thead><tr><th>Endereço</th><th>Aprovação</th></tr></thead><tbody>${wallets.map(w => `<tr><td class="hash">${esc(w.endereco)}</td><td>${badge(w.aprovada?'Aprovada':'Não aprovada',w.aprovada?'success':'warning')}${state.mode==='sandbox'&&state.personas.find(p=>p.chave===state.persona)?.tipo==='analista'?`<form data-form="walletApproval" data-address="${esc(w.endereco)}"><input name="motivo" required placeholder="Motivo do cadastro"><button type="submit" value="${w.aprovada?'false':'true'}" class="button button-outline">${w.aprovada?'Reprovar':'Aprovar'}</button></form>`:''}</td></tr>`).join('')}</tbody></table></div>`;
           return;
         }
         default: if (pages.some(p => p.id === name)) state.page = name; else return;
@@ -923,8 +1045,8 @@
     if (p.tipo === 'auditor') return 'audit';
     if (['antonio','giulia'].includes(key)) return 'owner';
     if (['helena','rui','beatriz','paolo','elena','bianchi'].includes(key)) return 'guardian';
-    if (['sofia','pedro','luca','chiara','marco'].includes(key)) return key === 'pedro' || key === 'marco' ? (state.caseId ? 'protocol' : 'reportDeath') : 'access';
-    return 'services';
+    if (['sofia','pedro','luca','chiara','marco'].includes(key)) return key === 'pedro' ? (state.caseId ? 'protocol' : 'reportDeath') : 'access';
+    return ['ines','otto'].includes(key)?'market':'services';
   }
 
   async function handleForm(form) {
@@ -1019,6 +1141,31 @@
           await api(`/casos/${form.dataset.id}/arquivamento`, { method: 'POST', body: { justificativa: get('justificativa'), documento_externo: get('documento_externo') } });
           toast('Caso arquivado.', 'success'); state.page = 'analyst'; break;
         }
+        case 'guardianRefusal': {
+          const id=Number(form.dataset.id);const c=await api('/casos/'+id);if(!c.pode_manifestar)throw new Error('Manifestação não permitida nesta etapa.');
+          await api('/casos/'+id+'/recusas',{method:'POST',body:{motivo:String(get('motivo')).trim()}});toast('Discordância registrada.','success');state.page='guardian';break;
+        }
+        case 'auditFilter': state.auditCase=String(get('caseId')||'');break;
+        case 'registerRule': {
+          if(state.mode!=='sandbox')throw new Error('Disponível apenas no sandbox.');
+          await api('/regras',{method:'POST',headers:{'X-Persona':'ana'},body:{yaml:get('yaml')}});state.persona='ana';toast('Jurisdição cadastrada.','success');break;
+        }
+        case 'marketPropose': await api('/mercado/ofertas/'+form.dataset.id+'/propostas',{method:'POST',body:{preco_por_cota_usd:Number(get('price'))}});toast('Proposta registrada.','success');break;
+        case 'marketOffer': await api('/mercado/ofertas',{method:'POST',body:{cotas:Number(get('cotas'))}});toast('Oferta registrada.','success');break;
+        case 'marketTransfer':{
+          const payload={para:get('para'),cotas:Number(get('cotas'))};
+          if(form.dataset.submitAction==='verify'){const r=await api('/mercado/verificar',{method:'POST',body:{...payload,de:get('de')}});$('#transferResult').innerHTML=renderDetails(r);return;}
+          if(!window.confirm('Confirma a transferência de cotas?'))return;
+          await api('/mercado/transferencias',{method:'POST',body:payload});toast('Transferência registrada.','success');break;
+        }
+        case 'marketSimulation':{
+          const params=new URLSearchParams();for(const k of ['vendedor','cotas','preco_por_cota_usd'])if(get(k))params.set(k,get(k));
+          const r=await api('/mercado/simulacao?'+params.toString());$('#marketResult').innerHTML=renderDetails(r);return;
+        }
+        case 'walletApproval':{
+          if(!window.confirm('Confirma a alteração da aprovação?'))return;
+          await api('/mercado/carteiras/'+encodeURIComponent(form.dataset.address)+'/aprovacao',{method:'POST',body:{aprovada:form.dataset.submitAction==='true',motivo:get('motivo')}});toast('Aprovação atualizada.','success');break;
+        }
         case 'ruleSimulation': {
           const result = await api('/motor/simular', { method: 'POST', body: { jurisdicao_obito: get('jurisdicao_obito'), residencia: get('residencia'), idade: Number(get('idade')), valor_usd: Number(get('valor_usd')) }, noPersona: true });
           const host = $('#ruleResult'); if (host) host.innerHTML = renderRuleResult(result);
@@ -1029,6 +1176,18 @@
     } catch (error) { explainError(error); }
   }
 
+  function syncHistory(){
+    if(!window.history||!window.location)return;
+    const path='#/'+state.page+(['quinhao','simulation'].includes(state.page)&&state.quinhaoId?'/'+state.quinhaoId:'');
+    if(window.location.hash!==path)window.history[window.location.hash?'pushState':'replaceState'](null,'',path);
+  }
+  if(window.addEventListener)window.addEventListener('popstate',()=>{
+    const [page,id]=String(window.location.hash||'').replace(/^#\//,'').split('/');
+    if(page==='demo'&&state.mode!=='sandbox'){enterDemo();return;}
+    if(!allowedPage(page)||!['login','quinhao','simulation',...pages.map(p=>p.id)].includes(page))return;
+    if(['quinhao','simulation'].includes(page)){if(!/^\d+$/.test(id||''))return;state.quinhaoId=Number(id);}
+    state.page=page;render();
+  });
   document.addEventListener('click', event => {
     const pageButton = event.target.closest('[data-page]');
     const actionButton = event.target.closest('[data-action]');
@@ -1037,7 +1196,7 @@
       openPage(pageButton.dataset.page);
       return;
     }
-    if (actionButton) { event.preventDefault(); doAction(actionButton.dataset.action, actionButton); }
+    if (actionButton) { event.preventDefault(); if(actionButton.disabled||actionButton.dataset.busy==='1')return;actionButton.dataset.busy='1';doAction(actionButton.dataset.action, actionButton).finally(()=>{actionButton.dataset.busy='';}); }
   });
   document.addEventListener('input',event=>{ if(event.target.matches('[name="percent"]') && event.target.closest('[data-beneficiary-row]')) updateBeneficiaryRows(); });
   document.addEventListener('change',event=>{

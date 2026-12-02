@@ -39,7 +39,7 @@ async function checkStartup(source) {
   assert(fresh.root.innerHTML.includes('Identifique-se'),'Entrada de titular não renderizou');
   const saved = fixture({'cd.sandbox':'teste','cd.persona':'pedro','cd.role':'citizen','cd.accountEmail':'pedro@cartorio.test',accounts:{'cd.accounts.v1':JSON.stringify({'pedro@cartorio.test':{role:'citizen',key:'pedro'}})}});
   await saved.app.loadSession();
-  assert(saved.root.innerHTML.includes('Olá, Pedro'),'Sessão existente não renderizou: '+saved.root.innerHTML.slice(0,300));
+  assert((saved.root.innerHTML.includes('Olá, Pedro')||saved.root.innerHTML.includes('Bem-vindo, Pedro')),'Sessão existente não renderizou: '+saved.root.innerHTML.slice(0,300));
   assert(saved.calls.includes('/api/demo/personas'),'Sessão não consultou personas');
   const people=[{chave:'luca',nome:'Luca',idade:16},{chave:'marco',idade:40},{chave:'chiara',idade:35}];
   const guards=['paolo','elena','bianchi'];
