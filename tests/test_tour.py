@@ -102,9 +102,10 @@ def test_erros_de_entrada(api):
     assert _passo(api, "extras", 99, sb).status_code == 404
     sem = _passo(api, "extras", 2)
     assert sem.status_code == 422 and sem.json()["regra"] == "x_sandbox_obrigatorio"
-    assert _passo(api, "extras", 2, "sandbox-que-nao-existe").status_code == 404
+    desconhecido = _passo(api, "extras", 2, "sandbox-que-nao-existe")
+    assert desconhecido.status_code == 410 and desconhecido.json()["erro"] == "sandbox_expirado"
     assert api.get("/api/demo/roteiro/nao-existe/progresso", headers={"X-Sandbox": sb}).status_code == 404
-    assert api.get("/api/demo/roteiro/extras/progresso", headers={"X-Sandbox": "nao-existe"}).status_code == 404
+    assert api.get("/api/demo/roteiro/extras/progresso", headers={"X-Sandbox": "nao-existe"}).status_code == 410
     assert api.get("/api/demo/roteiro/extras/progresso").status_code == 422  # X-Sandbox obrigatório
 
 

@@ -1,7 +1,7 @@
 """Modelo único de erro da API e os tratadores que garantem esse formato.
 
 Toda resposta de erro tem o mesmo corpo:  {"erro": codigo, "mensagem": texto em PT, ...contexto}
-Vale para erros de domínio (403, 404, 409, 422), para dados inválidos (422 do
+Vale para erros de domínio (403, 404, 409, 410, 422, 429), para dados inválidos (422 do
 Pydantic), para rotas inexistentes (404/405) e para falhas inesperadas (500).
 """
 from __future__ import annotations

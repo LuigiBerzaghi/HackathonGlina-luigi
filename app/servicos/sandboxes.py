@@ -12,14 +12,14 @@ import hashlib
 import logging
 import os
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.dominio.erros import LimiteExcedido
+from app.dominio.erros import LimiteExcedido, SandboxExpirado
 from app.models import Sandbox
-from app.servicos.relogio import agora_real
+from app.servicos.relogio import agora_real, utc
 
 log = logging.getLogger("cartorio")
 _SAL_PROCESSO = secrets.token_hex(16)
@@ -85,6 +85,28 @@ def conferir_limite(sessao: Session, origem: str) -> None:
         raise LimiteExcedido(
             f"Você já criou {n} demos na última hora (limite {limite}). Use uma das que já tem "
             "(guarde o X-Sandbox) ou tente de novo mais tarde.", limite_por_hora=limite)
+
+
+def expira_em(criado_em) -> datetime:
+    """Quando o sandbox deixa de valer: criação + SANDBOX_TTL_HORAS, no relógio REAL (adiantar o relógio da
+    demo para pular prazos não encurta a vida do sandbox). É o mesmo critério da limpeza."""
+    return utc(criado_em) + timedelta(hours=ttl_horas())
+
+
+def conferir_ativo(sessao: Session, sandbox_id: str) -> Sandbox:
+    """Toda rota com X-Sandbox passa por aqui antes de fazer qualquer coisa.
+    Sandbox vencido ou desconhecido -> 410 sandbox_expirado, e nada é executado nem gravado na trilha."""
+    sb = sessao.get(Sandbox, sandbox_id) if sandbox_id else None
+    if sb is None:
+        raise SandboxExpirado(
+            "Este sandbox de demonstração não existe mais (expirou, foi limpo ou a demo reiniciou). "
+            "Crie outro em POST /api/demo/sandbox; nada foi executado.", motivo="nao_encontrado", expirou_em=None)
+    fim = expira_em(sb.criado_em)
+    if agora_real() >= fim:
+        raise SandboxExpirado(
+            f"Este sandbox de demonstração expirou (cada um vale {ttl_horas():g} h). Crie outro em "
+            "POST /api/demo/sandbox; nada foi executado.", motivo="expirado", expirou_em=fim.isoformat())
+    return sb
 
 
 def limpar_antigos(sessao: Session, horas: float | None = None) -> int:

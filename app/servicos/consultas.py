@@ -22,9 +22,10 @@ from app.models import (
     Posicao,
     Quinhao,
     Recusa,
+    Sandbox,
 )
 from app.motor import regras as motor_regras
-from app.servicos import cartorio
+from app.servicos import cartorio, sandboxes
 from app.servicos.relogio import agora, hoje, idade, utc
 
 EQUIPE = {"analista", "executor", "auditor", "assessor"}
@@ -324,6 +325,12 @@ def trilha(sessao: Session, sb: str, ator: Pessoa, caso_id: int | None = None, l
              "hash": a.hash[:16]} for a in sessao.scalars(q.order_by(Auditoria.seq.desc()).limit(limite))]
 
 
+def expiracao(sessao: Session, sb: str) -> dict:
+    """Até quando o sandbox vale (relógio real). Depois disso, toda rota responde 410 sandbox_expirado."""
+    s = sessao.get(Sandbox, sb)
+    return {"expira_em": sandboxes.expira_em(s.criado_em).isoformat(), "ttl_horas": sandboxes.ttl_horas()}
+
+
 def relogio(sessao: Session, sb: str) -> dict:
     from app.servicos import relogio as rel
-    return rel.estado(sessao, sb)
+    return rel.estado(sessao, sb) | expiracao(sessao, sb)

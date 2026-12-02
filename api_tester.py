@@ -150,6 +150,7 @@ class World:
         if r.status == 429:
             raise SemSandbox(r.text[:200])
         R.expect("POST /demo/sandbox cria sandbox", r, 200)
+        R.check("POST /demo/sandbox traz expira_em", bool((r.json or {}).get("expira_em")), r, "AVISO")
         self.sb = (r.json or {}).get("sandbox")
         self.personas = {p["chave"]: p for p in (r.json or {}).get("personas", [])}
 
@@ -518,7 +519,12 @@ def bloco_seguranca(api, R):
     r = w2.post(f"/api/casos/{cid}/confirmacoes", "helena")
     R.check("não dá para confirmar caso de outro sandbox", r.status in (403, 404), r)
     r = api.call("GET", "/api/casos", {"X-Sandbox": "00000000-inexistente", "X-Persona": "ana"})
-    R.check("sandbox inexistente -> 404/403 (nunca 2xx/5xx)", r.status in (403, 404), r)
+    R.check("sandbox inexistente -> 410 sandbox_expirado (nunca 2xx/5xx)",
+            r.status == 410 and (r.json or {}).get("erro") == "sandbox_expirado", r)
+    for metodo, rota, corpo in (("POST", "/api/demo/relogio/avancar", {"dias": 1}),
+                                ("POST", "/api/demo/simular-adulteracao", None), ("GET", "/api/mercado", None)):
+        r = api.call(metodo, rota, {"X-Sandbox": "00000000-inexistente"}, corpo)
+        R.check(f"sandbox inexistente em {metodo} {rota} -> 410 (nada executado)", r.status == 410, r)
 
     # --- cabeçalhos
     r = api.call("GET", "/api/titular/sucessao")
@@ -776,6 +782,9 @@ def bloco_demo_ancora(api, R, destrutivo):
     """Relógio da demo (voltar), âncora na Sepolia e limpeza de sandboxes."""
     w = World(api, R)
     R.expect("relógio: voltar sem ter avançado", w.post("/api/demo/relogio/voltar"), 200)
+    rel = w.get("/api/demo/relogio")
+    R.check("relógio traz expira_em do sandbox (criação + SANDBOX_TTL_HORAS)",
+            bool((rel.json or {}).get("expira_em")) and (rel.json or {}).get("ttl_horas") is not None, rel)
     av = w.post("/api/demo/relogio/avancar", None, {"dias": 5})
     R.expect("relógio: avançar 5 dias", av, 200)
     R.expect("relógio: avançar 0 dias -> 422", w.post("/api/demo/relogio/avancar", None, {"dias": 0}), 422)

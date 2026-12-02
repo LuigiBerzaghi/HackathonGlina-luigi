@@ -31,8 +31,8 @@ from starlette.concurrency import run_in_threadpool
 from app.db import transacao
 from app.dominio import rotulos
 from app.dominio.erros import NaoEncontrado, RegraViolada, TransicaoInvalida
-from app.models import Sandbox, TourProgresso
-from app.servicos import roteiro
+from app.models import TourProgresso
+from app.servicos import roteiro, sandboxes
 from app.servicos.relogio import agora_real, utc
 
 _VAR = re.compile(r"\{(\w+)\}")
@@ -186,8 +186,7 @@ def _cabecalhos_de_origem(request: Request) -> dict:
 # ------------------------------------------------------------------ banco (rodam no threadpool)
 def _ler_progresso(fabrica, sb: str, jornada_id: str) -> dict | None:
     with transacao(fabrica) as s:
-        if s.get(Sandbox, sb) is None:
-            raise NaoEncontrado("Sandbox não encontrado (expirou?). Comece a jornada de novo pelo passo 1.")
+        sandboxes.conferir_ativo(s, sb)  # vencido ou desconhecido -> 410, nada é executado
         t = s.scalars(select(TourProgresso).where(TourProgresso.sandbox_id == sb,
                                                   TourProgresso.jornada == jornada_id)).first()
         if t is None:
@@ -205,8 +204,7 @@ def _iniciar(fabrica, sb: str, jornada_id: str, variaveis: dict, registro: dict)
 def _reservar(fabrica, sb: str, jornada_id: str, n: int) -> dict:
     """Marca o passo n como em execução (transação serializada). Só passa se n for o próximo passo."""
     with transacao(fabrica) as s:
-        if s.get(Sandbox, sb) is None:
-            raise NaoEncontrado("Sandbox não encontrado (expirou?). Comece a jornada de novo pelo passo 1.")
+        sandboxes.conferir_ativo(s, sb)  # vencido ou desconhecido -> 410, nada é executado
         t = s.scalars(select(TourProgresso).where(TourProgresso.sandbox_id == sb,
                                                   TourProgresso.jornada == jornada_id)).first()
         if t is None:

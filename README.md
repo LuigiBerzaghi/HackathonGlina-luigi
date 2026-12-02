@@ -408,10 +408,10 @@ O mesmo serviço entrega o portal em `http://localhost:8000` e a API em `http://
 ## Testes
 
 ```bash
-pytest                               # 252 testes, cerca de 3 minutos
+pytest                               # 296 testes, cerca de 3 minutos
 cd contracts && forge test -vv       # 90 testes Foundry: âncora, Interface de Sucessão e mercado (unitários, fuzz e invariantes)
 python api_tester.py --base-url http://localhost:8000 --include-destructive
-                                     # testador de ponta a ponta contra a API no ar (625 checagens, só biblioteca padrão)
+                                     # testador de ponta a ponta contra a API no ar (649 checagens, só biblioteca padrão)
 ```
 
 Os testes cobrem:
@@ -432,7 +432,7 @@ Os testes cobrem:
   - consulta e execução concordando em sequências aleatórias;
   - e um teste de paridade que lê os `.sol` e confere códigos, motivos, ordem das regras e parâmetros.
 - **Auditoria:** gatilho recusa UPDATE e DELETE; adulteração quebra a cadeia; trilha sem dados pessoais; recusas registradas; âncora com nó RPC simulado.
-- **API e demo:** matriz de permissões (OWASP), modelo único de erro e OpenAPI, erro 500 sem stack trace, relógio, limite e limpeza de sandboxes, `DEMO_MODE`, `render.yaml` coerente, nenhuma dependência copyleft, e o **roteiro da demo executado passo a passo**.
+- **API e demo:** matriz de permissões (OWASP), modelo único de erro e OpenAPI, erro 500 sem stack trace, relógio, limite e limpeza de sandboxes, **expiração do sandbox (`expira_em` e 410 em toda rota com `X-Sandbox`, vencido ou desconhecido, sem executar nem gravar nada)**, `DEMO_MODE`, `render.yaml` coerente, nenhuma dependência copyleft, e o **roteiro da demo executado passo a passo**.
 - **Tour e front:** as três jornadas inteiras pelo tour do servidor; passos em ordem, sem repetir e sem dois cliques simultâneos; limite por IP também no tour; o progresso sai junto com o sandbox; toda tabela com `sandbox_id` entra na limpeza; rótulos para todo estado e toda ação da trilha; a Chiara vê o caso e contesta; o "Estou bem" com caso aberto; condições com data em Brasília; código de acesso sem hífen.
 - **Invariantes:** 30 sequências × 60 ações aleatórias (guiadas e caóticas, incluindo recusas, arquivamento, busca ativa, relógio voltando e o mercado secundário), com as 11 invariantes conferidas **depois de cada ação** por um verificador independente. As 3 últimas são do mercado: ninguém fora da lista movimenta, tudo se conserva, e cada quinhão move cotas uma vez, junto com a execução. Na rede, o teste de invariantes do Foundry faz o mesmo com 128 rodadas × 60 ações. Para rodar mais: `INVARIANTES_SEQUENCIAS=300 pytest tests/test_invariantes.py`.
 
@@ -500,6 +500,11 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 - **Personas:** cada uma vem com `papel`, o papel na história (ex.: "Representante legal do Luca"), e `tela_inicial`, a página do front por onde começa.
 - **Executor:** cada item de `condicoes` tem `condicao`, `nome` legível, `ok` e `detalhe`. O prazo vem em horário de Brasília (`01/01/2027 14:26 (Brasília)`) e também em ISO, em `prazo_fim`.
 - **Código de acesso:** o formato é `XX-XXXX` (ex.: `6C-E8BE`). A API aceita também minúsculas, espaços e sem o hífen.
+- **Expiração do sandbox:** `POST /api/demo/sandbox`, `GET /api/demo/relogio` e as rotas de avançar e voltar o relógio trazem `expira_em` (criação + `SANDBOX_TTL_HORAS`, no relógio real) e `ttl_horas`.
+  - Adiantar o relógio da demo para pular prazos não encurta a vida do sandbox.
+  - Toda rota com `X-Sandbox` confere o sandbox **antes** de fazer qualquer coisa. Vencido ou desconhecido, ela responde 410 `sandbox_expirado`, com `motivo` e `expirou_em`. Nada é executado, e nem a tentativa vai para a trilha.
+  - Antes disso, um `X-Sandbox` desconhecido podia devolver 200 com dados vazios, ou 500 no relógio.
+  - O portal trata o 410 criando outro sandbox.
 - **Instrução por beneficiário:** cada item de `indicacoes` em `POST /api/titular/instrucoes` aceita `observacao` (até 500 caracteres). Ela aparece no histórico do titular (`GET /api/titular/sucessao`) e, para o beneficiário ou o representante, em `GET /api/quinhoes/{id}` → `instrucao_do_titular`, **só depois da identidade verificada**. O texto nunca entra na trilha; só o hash da instrução o cobre.
 - **Canais de aviso (e-mail, SMS, WhatsApp):** cada indicação aceita `canais` (padrão `["email", "sms"]`). O aviso discreto, e o reenvio do código na busca ativa, saem pelos canais que o **titular** cadastrou, para o beneficiário ou para o representante do menor. Nos seeds, a Sofia recebe por WhatsApp e e-mail. A caixa simulada (`GET /api/caixa-de-entrada`) mostra o `canal` de cada mensagem.
 - **Guardião discorda do evento:** `POST /api/casos/{id}/recusas {motivo}`. O motivo só aparece para o analista, na fila. Para sair de `ANALISE_HUMANA`, o analista arquiva com `POST /api/casos/{id}/arquivamento {justificativa, documento_externo}` (caso `ARQUIVADO`) ou o titular prova que está vivo (caso `REVOGADO`). `GET /api/analista/fila` traz `recusas` e `impasses` (com `recusas`, `confirmacoes_feitas` e `necessarias`); `GET /api/casos/{id}` traz `recusas` e `minha_manifestacao`.
@@ -526,6 +531,7 @@ Toda resposta de erro tem o corpo `{"erro": codigo, "mensagem": texto em portugu
 | 409 | `transicao_invalida`, `ja_executado` | A ação não existe no estado atual |
 | 422 | `regra_violada` | Regra de negócio (vem com `regra`, às vezes `pendentes` ou `codigo_bloqueio`) |
 | 422 | `dados_invalidos` | Corpo ou cabeçalho fora do formato (vem com `campos`) |
+| 410 | `sandbox_expirado` | O `X-Sandbox` não vale mais: passou de `SANDBOX_TTL_HORAS` (`motivo: "expirado"`, com `expirou_em`) ou o servidor não o conhece, porque foi limpo ou a demo reiniciou (`motivo: "nao_encontrado"`). Nada é executado: crie outro sandbox |
 | 429 | `limite_excedido` | Muitas demos criadas pelo mesmo IP na última hora |
 | 500 | `erro_interno` | Falha inesperada: sem stack trace na resposta, com `referencia` para achar o erro no log |
 
@@ -534,7 +540,7 @@ Toda resposta de erro tem o corpo `{"erro": codigo, "mensagem": texto em portugu
 | Variável | Padrão | Efeito |
 |---|---|---|
 | `SANDBOX_LIMITE_POR_HORA` | `20` | Máximo de `POST /api/demo/sandbox` por IP por hora (429 `limite_excedido` acima disso) |
-| `SANDBOX_TTL_HORAS` | `24` | Sandboxes mais velhos que isso são apagados no startup e em `POST /api/sistema/limpar-sandboxes` |
+| `SANDBOX_TTL_HORAS` | `24` | Validade de cada sandbox. `POST /api/demo/sandbox` e `GET /api/demo/relogio` devolvem `expira_em`. Depois disso, toda rota com `X-Sandbox` responde 410 `sandbox_expirado`, e o sandbox é apagado no startup e em `POST /api/sistema/limpar-sandboxes` |
 | `SANDBOX_SAL` | aleatório por processo | Sal do hash do IP. O IP em si nunca é guardado |
 | `DEMO_MODE` | `1` | Com `1`, `POST /api/demo/simular-adulteracao` funciona (e fica marcado na trilha como simulação). Com qualquer outro valor, responde 403 |
 
@@ -548,7 +554,7 @@ O arquivo `render.yaml`, na raiz do repositório, já descreve o serviço: Pytho
 2. Confira o resumo (um serviço web, plano free) e clique em **Apply**. O primeiro build leva poucos minutos.
 3. Abra `https://<nome>.onrender.com/docs` e crie um sandbox (`POST /api/demo/sandbox`). Se `/api/saude` responder `{"ok": true}`, está no ar.
 4. **Cold start:** o plano free "dorme" depois de 15 minutos sem acesso, e o primeiro acesso leva cerca de 1 minuto. Durante a avaliação (05 a 07/12), configure um ping gratuito (UptimeRobot, cron-job.org ou similar) em `GET /api/saude` a cada 10 minutos.
-5. **Banco:** o SQLite do plano free é apagado a cada deploy ou reinício. Isso não atrapalha, porque cada visitante cria o próprio sandbox; um link de sandbox antigo só deixa de funcionar.
+5. **Banco:** o SQLite do plano free é apagado a cada deploy ou reinício. Isso não atrapalha, porque cada visitante cria o próprio sandbox. Um sandbox antigo passa a responder 410 `sandbox_expirado`, e o portal cria outro sozinho, sem repetir a operação.
 6. **Front (P2):** o portal é estático (HTML, CSS e JS sem build) e vai no repositório em `frontend/dist`; o FastAPI o serve na raiz. Não precisa mudar o `buildCommand`.
 7. **Âncora na Sepolia (opcional):** preencha `SEPOLIA_RPC_URL`, `ANCORA_PRIVATE_KEY` e `ANCORA_CONTRATO` em **Environment** no painel. Elas nunca vão para o repositório.
 

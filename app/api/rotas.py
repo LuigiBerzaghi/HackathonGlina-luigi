@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -39,7 +39,15 @@ def _ler(request: Request, sb: str, persona: str | None, fn):
         return fn(s, ator)
 
 
-SB = Header(..., alias="X-Sandbox")
+def _sandbox_ativo(request: Request, sb: str = Header(..., alias="X-Sandbox")) -> str:
+    """Todo X-Sandbox é conferido ANTES da rota: inexistente ou vencido -> 410 `sandbox_expirado`.
+    Assim nenhuma rota responde com dados vazios, grava na trilha ou quebra para um sandbox que não vale."""
+    with transacao(_f(request)) as s:
+        sandboxes.conferir_ativo(s, sb)
+    return sb
+
+
+SB = Depends(_sandbox_ativo)
 PERSONA = Header(..., alias="X-Persona")
 
 
@@ -172,6 +180,15 @@ _resposta_429 = {"model": ErroOut, "description": "Limite de demos por IP por ho
                      "erro": "limite_excedido", "mensagem": "Você já criou 20 demos na última hora (limite 20).",
                      "limite_por_hora": 20}}}}
 
+RESPOSTA_410 = {"model": ErroOut,
+                "description": "O sandbox do X-Sandbox não vale mais: passou de SANDBOX_TTL_HORAS ou o servidor não o "
+                               "conhece (limpo, ou a demo reiniciou). Nada foi executado: crie outro em "
+                               "POST /api/demo/sandbox.",
+                "content": {"application/json": {"example": {
+                    "erro": "sandbox_expirado", "motivo": "expirado", "expirou_em": "2026-12-03T17:26:05+00:00",
+                    "mensagem": "Este sandbox de demonstração expirou (cada um vale 24 h). Crie outro em "
+                                "POST /api/demo/sandbox; nada foi executado."}}}}
+
 
 @r.post("/demo/sandbox", tags=["demo"], summary="Cria uma cópia só sua das duas famílias",
         responses={429: _resposta_429})
@@ -181,7 +198,7 @@ def criar_sandbox(request: Request):
     with transacao(_f(request)) as s:
         sandboxes.conferir_limite(s, origem)
         sb = seeds.criar_sandbox(s, origem_hash=origem)
-        return {"sandbox": sb, "personas": consultas.personas(s, sb)}
+        return {"sandbox": sb, **consultas.expiracao(s, sb), "personas": consultas.personas(s, sb)}
 
 
 @r.get("/demo/personas", tags=["demo"])
@@ -216,7 +233,7 @@ def roteiro_demo():
                     "pular, repetir ou dois cliques ao mesmo tempo dão 409 com o `proximo` passo. A resposta "
                     "traz a tela do front (`passo.tela`), o resultado, as variáveis guardadas (id do caso, "
                     "código da mensagem...) e o `proximo_passo`. Dados FICTÍCIOS.",
-        responses={429: _resposta_429})
+        responses={429: _resposta_429, 410: RESPOSTA_410})
 async def executar_passo_roteiro(jornada: str, n: int, request: Request,
                                  sb: str | None = Header(None, alias="X-Sandbox")):
     from app.servicos import tour
@@ -244,7 +261,7 @@ def avancar_relogio(corpo: RelogioIn, request: Request, sb: str = SB):
         auditoria.registrar(s, sb, objeto=f"sandbox:{sb[:8]}", acao="avancar_relogio_demo", papel="sistema",
                             detalhe={"dias": corpo.dias})
         prontos = cartorio.sincronizar(s, sb)
-        return relogio.estado(s, sb) | {"quinhoes_prontos": prontos}
+        return relogio.estado(s, sb) | consultas.expiracao(s, sb) | {"quinhoes_prontos": prontos}
     return _acao(request, sb, None, "avancar_relogio", "sandbox", fn)
 
 
@@ -260,7 +277,7 @@ def voltar_relogio(request: Request, sb: str = SB):
                f"Já há registros feitos com o relógio adiantado; ele voltou só até o último deles "
                f"(ainda {est['adiantado_em_dias']:g} dia(s) à frente) para a trilha nunca andar para trás. "
                "Para recomeçar do zero, crie um sandbox novo.")
-        return est | res | {"mensagem": msg}
+        return est | consultas.expiracao(s, sb) | res | {"mensagem": msg}
     return _acao(request, sb, None, "voltar_relogio", "sandbox", fn)
 
 
@@ -734,3 +751,9 @@ def simular(corpo: SimularIn, request: Request, sb: str = SB):
 @r.get("/maquinas", tags=["regras"], summary="As máquinas de estados, como dados")
 def maquinas():
     return {nome: estados.descrever(nome) for nome in estados.MAQUINAS}
+
+
+# Toda rota que depende do X-Sandbox documenta o 410 no /docs (o sandbox pode ter expirado).
+for _rota in r.routes:
+    if any(d.call is _sandbox_ativo for d in getattr(getattr(_rota, "dependant", None), "dependencies", [])):
+        _rota.responses.setdefault(410, RESPOSTA_410)

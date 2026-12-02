@@ -94,7 +94,7 @@ python -m pytest tests/test_mercado_regras.py tests/test_mercado_secundario.py t
 | `test_mercado_api.py` | O mesmo, pela API |
 | `test_mercado_paridade.py` | Lê os arquivos `.sol` e confere que o backend usa os mesmos códigos, motivos, ordem de regras e números dos contratos |
 
-Para rodar a suíte inteira, com as invariantes do mercado nas sequências aleatórias: `python -m pytest` (252 testes).
+Para rodar a suíte inteira, com as invariantes do mercado nas sequências aleatórias: `python -m pytest` (296 testes).
 
 ## 3. Testar na mão pela API (Swagger)
 
@@ -141,7 +141,7 @@ Com a API do passo 3 rodando, abra **outro** terminal na raiz do repositório e 
 
 ```powershell
 python api_tester.py --only mercado          # só o mercado (~80 checagens)
-python api_tester.py --include-destructive   # tudo (625 checagens)
+python api_tester.py --include-destructive   # tudo (649 checagens)
 ```
 
 **Esperado:** `0 FALHAS`. O relatório sai em `report.md`.
