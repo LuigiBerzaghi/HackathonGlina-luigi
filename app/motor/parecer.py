@@ -27,6 +27,21 @@ NOMES_SAIDA = {
 }
 
 
+# Nomes curtos, para listas dentro de uma frase.
+NOMES_SAIDA_CURTO = {
+    "portabilidade_propria": "portabilidade para a sua carteira",
+    "portabilidade_custodiante": "portabilidade para um custodiante habilitado",
+    "resgate": "resgate",
+    "custodia_menor": "conta de custódia até a maioridade",
+    "venda_secundario": "venda no mercado secundário",
+}
+
+
+def _lista(itens: list[str]) -> str:
+    """["a", "b", "c"] -> "a, b ou c"."""
+    return itens[0] if len(itens) == 1 else ", ".join(itens[:-1]) + " ou " + itens[-1] if itens else "nenhuma"
+
+
 @dataclass
 class Fatos:
     identidade_verificada: bool
@@ -64,6 +79,13 @@ class Resultado:
         return [i for i in self.itens if i.status == "faltando"]
 
 
+def nomes_jurisdicoes(fontes: list[str]) -> str:
+    """["A", "B"] -> "Aurora e Bruma" (nomes fictícios, para frases; o código fica nas `fontes`)."""
+    from app.dominio.rotulos import FONTES
+    nomes = [FONTES.get(f, f) for f in fontes]
+    return nomes[0] if len(nomes) == 1 else ", ".join(nomes[:-1]) + " e " + nomes[-1] if nomes else "—"
+
+
 def _fonte(jurs: list[str], campo: str) -> str:
     return ", ".join(f"{j}·{campo}" for j in jurs)
 
@@ -98,7 +120,8 @@ def avaliar(regra: RegraQuinhao, fatos: Fatos) -> Resultado:
     itens.append(Item(
         "identidade",
         "cumprido" if fatos.identidade_verificada else "faltando",
-        f"Identidade conferida (reconhecimento facial simulado ≥ {regra.facial_minimo.valor:.2f}).",
+        f"Identidade conferida (reconhecimento facial simulado de pelo menos "
+        f"{regra.facial_minimo.valor:.2f}".replace(".", ",") + ").",
         regra.facial_minimo.fontes,
     ))
 
@@ -107,10 +130,11 @@ def avaliar(regra: RegraQuinhao, fatos: Fatos) -> Resultado:
         nome = NOMES_DOC.get(doc, doc)
         if doc in fatos.docs_invalidos and doc not in fatos.docs_validos:
             itens.append(Item(f"doc:{doc}", "bloqueio",
-                              f"O {nome} enviado não tem assinatura válida do emissor. Indício de fraude.",
+                              f"O documento enviado ({nome}) não tem assinatura válida do emissor. "
+                              "Indício de fraude.",
                               [_fonte(fontes, "documentos")]))
         elif doc in fatos.docs_validos:
-            itens.append(Item(f"doc:{doc}", "cumprido", f"{nome.capitalize()} autêntico recebido.",
+            itens.append(Item(f"doc:{doc}", "cumprido", f"Recebido, com assinatura válida: {nome}.",
                               [_fonte(fontes, "documentos")]))
         else:
             itens.append(Item(f"doc:{doc}", "faltando", f"Falta: {nome}.", [_fonte(fontes, "documentos")]))
@@ -127,9 +151,10 @@ def avaliar(regra: RegraQuinhao, fatos: Fatos) -> Resultado:
 
     # 5. recebimento direto
     if regra.recebimento_direto.valor == "vedado":
+        opcoes = [NOMES_SAIDA_CURTO.get(x, x) for x in saidas_permitidas(regra)]
         itens.append(Item("recebimento_direto", "aviso",
                           "Pela regra da sua residência, você não pode receber as cotas na carteira pessoal. "
-                          "Opções: portabilidade para custodiante habilitado ou resgate.",
+                          f"Opções: {_lista(opcoes)}.",
                           [_fonte(regra.recebimento_direto.fontes, "recebimento_direto")]))
 
     # 6. revisão humana (obrigatória pela regra OU porque um guardião discordou do evento)
@@ -182,11 +207,11 @@ def explicar(resultado: str, itens: list[Item], regra: RegraQuinhao, saidas: lis
         if recusas:
             tipo = "obrigatória porque um guardião discordou do evento"
         elif regra.revisao.valor == "obrigatoria":
-            tipo = "obrigatória pela regra de " + ", ".join(regra.revisao.fontes)
+            tipo = "obrigatória pela regra de " + nomes_jurisdicoes(regra.revisao.fontes)
         else:
             tipo = "recomendada"
         return ("Seus documentos estão completos. Agora um analista precisa revisar o caso "
                 f"(revisão {tipo}). Depois disso abre o prazo de contestação de {regra.prazo_dias.valor} dias.")
     opcoes = "; ".join(NOMES_SAIDA[s] for s in saidas)
     return (f"Aprovado. Começa o prazo de contestação de {regra.prazo_dias.valor} dias "
-            f"(regra de {', '.join(regra.prazo_dias.fontes)}). Enquanto isso, escolha: {opcoes}.")
+            f"(regra de {nomes_jurisdicoes(regra.prazo_dias.fontes)}). Enquanto isso, escolha: {opcoes}.")

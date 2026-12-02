@@ -123,7 +123,7 @@ def test_rotas_sem_sandbox_continuam_abertas(api):
     assert api.get("/api/demo/rotulos").status_code == 200
     assert api.get("/api/maquinas").status_code == 200
     assert api.get("/api/demo/documentos", headers={"X-Persona": "pedro"}).status_code == 200
-    assert api.post("/api/publico/sou-beneficiario", json={"nome": "X", "data_nascimento": "1990-01-01"}).status_code == 200
+    assert api.post("/api/publico/sou-beneficiario", json={"nome": "Pessoa Exemplo", "data_nascimento": "1990-01-01"}).status_code == 200
 
 
 def test_um_sandbox_vencido_nao_afeta_os_outros(api, app):

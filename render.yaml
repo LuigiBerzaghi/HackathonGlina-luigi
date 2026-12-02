@@ -19,6 +19,9 @@ services:
         value: "20"
       - key: SANDBOX_TTL_HORAS
         value: "24"
+      # De quanto em quanto tempo os sandboxes vencidos são apagados do banco (além do startup).
+      - key: SANDBOX_LIMPEZA_MINUTOS
+        value: "30"
       - key: SANDBOX_SAL
         generateValue: true
       # Âncora na Sepolia (opcional). Sem estas três, a rota responde "âncora desativada".

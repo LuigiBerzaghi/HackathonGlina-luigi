@@ -260,6 +260,57 @@ MOVIMENTOS_MERCADO = {
 
 JURISDICOES = {"A": "Aurora (fictícia)", "B": "Bruma (fictícia)", "C": "Cora (fictícia)"}
 
+# Campos do resultado de uma execução (o "recibo" do quinhão). Ids internos e hashes ficam no detalhe técnico.
+CAMPOS_EXECUCAO = {
+    "saida": "Forma de recebimento",
+    "nome": "Forma de recebimento",
+    "cotas": "Cotas",
+    "bruto_usd": "Valor bruto das cotas (cotação de tela)",
+    "tarifa_usd": "Tarifa",
+    "carencia_restante_meses": "Carência que falta (meses)",
+    "penalidade_percentual": "Penalidade de saída antecipada",
+    "penalidade_usd": "Penalidade",
+    "penalidade_residual_percentual": "Penalidade que faltava",
+    "liquido_usd": "Valor líquido recebido",
+    "cotacao_tela_usd": "Cotação de tela por cota",
+    "piso_usd": "Piso (valor de resgate de hoje)",
+    "preco_referencia_usd": "Preço de referência por cota",
+    "preco_por_cota_usd": "Preço por cota (proposta aceita)",
+    "desagio_percentual": "Deságio sobre a cotação de tela",
+    "desagio_usd": "Deságio total",
+    "spread_percentual": "Spread da estrutura",
+    "spread_usd": "Spread da estrutura",
+    "bruto_venda_usd": "Valor bruto da venda",
+    "explicacao": "Como a conta foi feita",
+    "comprador": "Carteira de quem comprou",
+    "recebedor": "Carteira que recebeu os dólares",
+    "de": "Carteira de origem",
+    "para": "Carteira de destino",
+    "cotas_queimadas": "Cotas resgatadas",
+    "movimento": "Movimento na carteira",
+    "oferta_id": "Oferta (id interno)",
+    "proposta_id": "Proposta (id interno)",
+    "movimento_id": "Movimento (id interno)",
+    "referencia": "Referência da sucessão (hash)",
+}
+
+REVISAO = {"obrigatoria": "Revisão obrigatória", "recomendada": "Revisão recomendada",
+           "nao_exigida": "Revisão não exigida"}
+
+# De onde vem uma exigência: a jurisdição (A, B, C) ou um fato do caso.
+FONTES = {"recusa_guardiao": "discordância de um guardião", **{k: v.replace(" (fictícia)", "")
+                                                                for k, v in JURISDICOES.items()}}
+
+# Família (ou grupo) de cada persona, para o front não misturar as histórias nos seletores.
+FAMILIAS = {"almeida": "Família Almeida", "moretti": "Família Moretti", "mercado": "Investidores do mercado",
+            "equipe": "Equipe da estrutura"}
+FAMILIA_DA_PERSONA = {
+    **dict.fromkeys(["antonio", "marta", "sofia", "pedro", "helena", "rui", "joana", "beatriz"], "almeida"),
+    **dict.fromkeys(["giulia", "luca", "marco", "chiara", "paolo", "elena", "bianchi"], "moretti"),
+    **dict.fromkeys(["ines", "otto"], "mercado"),
+    **dict.fromkeys(["carlos", "ana", "bruno", "eduardo", "auditoria"], "equipe"),
+}
+
 # Papel de cada persona na história da demo e a tela do front por onde ela começa.
 # As telas são os ids de página do front (frontend/src/app.js).
 PERSONAS = {
@@ -290,8 +341,18 @@ PERSONAS = {
 TELAS = {
     "home", "services", "faq", "demo", "access", "inbox", "myShares", "quinhao", "simulation",
     "publicBeneficiary", "reportDeath", "protocol", "owner", "guardian", "contest", "assessor",
-    "analyst", "executor", "market", "audit", "rules",
+    "analyst", "executor", "market", "audit", "rules", "machines", "cases",
 }
+
+
+def estado(maquina: str, codigo: str) -> str:
+    """Rótulo de um estado de uma máquina (EM_PARTILHA -> "Em partilha")."""
+    return ESTADOS.get(maquina, {}).get(codigo, codigo.replace("_", " ").capitalize())
+
+
+def br(numero: float, casas: int = 2) -> str:
+    """Número no formato brasileiro: 0.9 -> "0,90"; 3000 (casas=0) -> "3.000"."""
+    return f"{numero:,.{casas}f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 def acao(codigo: str) -> str:
@@ -321,6 +382,10 @@ def tudo() -> dict:
         "resultados_contato": RESULTADOS_CONTATO,
         "movimentos_mercado": MOVIMENTOS_MERCADO,
         "jurisdicoes": JURISDICOES,
+        "campos_execucao": CAMPOS_EXECUCAO,
+        "revisao": REVISAO,
+        "fontes": FONTES,
+        "familias": FAMILIAS,
         "como_usar": ("Estados: estados[<máquina>][<ESTADO>]. Ação da trilha: acoes[<acao>]; se começar com "
                       "'recusado:', use prefixos_acao['recusado:'] + acoes_da_api[<resto>]. Item do parecer "
                       "'doc:<tipo>': documentos[<tipo>]."),

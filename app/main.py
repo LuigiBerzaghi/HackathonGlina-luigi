@@ -1,13 +1,16 @@
 """Cartório Digital — API. Rode com:  uvicorn app.main:app --reload"""
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 
 from app.api import erros_http
 from app.api.rotas import r
@@ -19,6 +22,8 @@ DESCRICAO = (
     "Todos os dados, pessoas, documentos e regras são FICTÍCIOS e não representam leis de países reais."
 )
 
+
+log = logging.getLogger("cartorio")
 
 if not logging.getLogger().handlers:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -38,8 +43,43 @@ TAGS = [
 ]
 
 
+def _intervalo_limpeza_segundos() -> float:
+    """SANDBOX_LIMPEZA_MINUTOS (padrão 30): de quanto em quanto tempo os sandboxes vencidos saem do banco.
+    0 desliga a rotina (a limpeza ainda roda no startup e pela rota /api/sistema/limpar-sandboxes)."""
+    return float(os.getenv("SANDBOX_LIMPEZA_MINUTOS", "30")) * 60
+
+
+async def _limpeza_periodica(app: FastAPI, intervalo: float) -> None:
+    """Apaga de verdade os sandboxes vencidos enquanto o servidor está no ar. O acesso a um sandbox vencido já
+    é bloqueado na hora (410); esta rotina garante que os REGISTROS também saiam, sem esperar um reinício."""
+    while True:
+        await asyncio.sleep(intervalo)
+        try:
+            await run_in_threadpool(_limpar, app)
+        except Exception:  # pragma: no cover - a rotina nunca derruba o servidor
+            log.exception("falha na limpeza periódica de sandboxes")
+
+
+def _limpar(app: FastAPI) -> int:
+    with transacao(app.state.fabrica) as s:
+        return sandboxes.limpar_antigos(s)
+
+
+@asynccontextmanager
+async def _ciclo_de_vida(app: FastAPI):
+    intervalo = _intervalo_limpeza_segundos()
+    tarefa = asyncio.create_task(_limpeza_periodica(app, intervalo)) if intervalo > 0 else None
+    app.state.limpeza_periodica = tarefa
+    try:
+        yield
+    finally:
+        if tarefa is not None:
+            tarefa.cancel()
+
+
 def criar_app(url_banco: str | None = None) -> FastAPI:
-    app = FastAPI(title="Cartório Digital — API", version="0.1.0", description=DESCRICAO, openapi_tags=TAGS)
+    app = FastAPI(title="Cartório Digital — API", version="0.1.0", description=DESCRICAO, openapi_tags=TAGS,
+                  lifespan=_ciclo_de_vida)
     engine = criar_engine(url_banco or os.getenv("DATABASE_URL", "sqlite:///./cartorio.db"))
     criar_tabelas(engine)
     app.state.engine = engine

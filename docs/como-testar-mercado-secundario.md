@@ -17,13 +17,13 @@ Os comandos abaixo estão primeiro para o **Windows (PowerShell)**, que é o que
 ### 0.1 Baixar o código
 
 ```powershell
-git clone https://github.com/LuigiBerzaghi/HackathonGlina-luigi.git
-cd HackathonGlina-luigi
-git checkout backend-cartorio
+git clone https://github.com/dugrossi/HackathonGlina.git
+cd HackathonGlina
+git checkout main
 git pull
 ```
 
-Se você já tinha clonado, basta `git checkout backend-cartorio` e `git pull`. A API agora fica na **raiz** do repositório: não existe mais `cd backend`.
+O repositório oficial do time é **dugrossi/HackathonGlina**, branch **main** (é o que vai para o Render). Se você já tinha clonado, basta `git checkout main` e `git pull`. Se ainda tem um clone antigo de um fork, troque a origem com `git remote set-url origin https://github.com/dugrossi/HackathonGlina.git`. A API fica na **raiz** do repositório: não existe mais `cd backend`.
 
 ### 0.2 Python e dependências (Windows, PowerShell)
 

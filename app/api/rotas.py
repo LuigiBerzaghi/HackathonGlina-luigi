@@ -6,6 +6,8 @@ A permissão é conferida NO SERVIDOR, em cada ação, a partir da persona.
 from __future__ import annotations
 
 import os
+import re
+from datetime import date
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Request
@@ -142,8 +144,28 @@ class SimularIn(BaseModel):
 
 
 class SouBeneficiarioIn(BaseModel):
-    nome: str
-    data_nascimento: str
+    nome: str = Field(max_length=180)
+    data_nascimento: str = Field(max_length=10, description="AAAA-MM-DD")
+
+
+_NOME = re.compile(r"^[^\W\d_]+(?:[ '’.-][^\W\d_]+)*\.?$")
+
+
+def _validar_contato_publico(nome: str, data_nascimento: str) -> None:
+    """Nome de gente (letras, sem números) e data de nascimento possível. A resposta continua sempre a mesma."""
+    nome = " ".join((nome or "").split())
+    if len(nome) < 5 or len(nome.split()) < 2 or not _NOME.match(nome):
+        raise RegraViolada("Informe o nome completo, só com letras (por exemplo, Maria da Silva).",
+                           regra="nome_completo", campo="nome")
+    try:
+        nascimento = date.fromisoformat(data_nascimento)
+    except (TypeError, ValueError):
+        raise RegraViolada("Informe a data de nascimento no formato dd/mm/aaaa.", regra="data_nascimento",
+                           campo="data_nascimento") from None
+    hoje = relogio.agora_real().date()
+    if not (date(1900, 1, 1) <= nascimento <= hoje):
+        raise RegraViolada(f"A data de nascimento precisa estar entre 01/01/1900 e hoje ({hoje:%d/%m/%Y}).",
+                           regra="data_nascimento", campo="data_nascimento")
 
 
 class TransferenciaIn(BaseModel):
@@ -311,6 +333,7 @@ def simular_adulteracao(request: Request, sb: str = SB):
 @r.post("/publico/sou-beneficiario", tags=["publico"],
         summary="Para quem acha que é beneficiário. NUNCA confirma se existe algo.")
 def sou_beneficiario(corpo: SouBeneficiarioIn):
+    _validar_contato_publico(corpo.nome, corpo.data_nascimento)
     return {"mensagem": "Obrigado. Se houver algo em seu nome, entraremos em contato pelos canais cadastrados "
                         "pelo titular. Por segurança, não confirmamos a existência de investimentos por aqui."}
 

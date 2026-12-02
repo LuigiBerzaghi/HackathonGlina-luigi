@@ -24,7 +24,7 @@ async function checkStartup(source) {
     const win = { crypto: webcrypto, localStorage: {getItem(k){return accounts.get(k)||null;},setItem(k,v){accounts.set(k,v);}}, sessionStorage: { getItem(k) { return saved[k] || null; }, setItem(k,v) { saved[k]=v; } }, setTimeout() {} };
     let calls = [];
     const fetch = async path => { calls.push(path); return {ok:true,text:async()=>JSON.stringify(Object.hasOwn(responses,path)?responses[path]:path.endsWith('/personas')?[{chave:'pedro',nome:'Pedro',tipo:'cliente'}]:{})}; };
-    const start = source.replace('  loadSession().catch(error => {','  return { loadSession, openLogin, render, state, validateIndications, beneficiaryRow, renderLanding, renderLogin, applyAccessibility, registerAccount, authenticateAccount, renderAccess, renderOffer, renderMarket, renderOwner, renderQuinhao, renderRules, renderDemo, alignTeamPersona, allowedPage, titleCase, pageForPersona, tourPage, renderMachines };\n  loadSession().catch(error => {');
+    const start = source.replace('  loadSession().catch(error => {','  return { loadSession, openLogin, render, state, validateIndications, beneficiaryRow, renderLanding, renderLogin, applyAccessibility, registerAccount, authenticateAccount, renderAccess, renderOffer, renderMarket, renderOwner, renderQuinhao, renderRules, renderDemo, alignTeamPersona, allowedPage, titleCase, pageForPersona, tourPage, renderMachines, renderAudit, renderContest, renderReceipt, refusalHtml, rotulo, est, validatePublicContact, renderPublicBeneficiary, renderAnalyst, renderExecutor };\n  loadSession().catch(error => {');
     if (start === source) throw Error('Test hook missing');
     const app = new Function('document','window','fetch','AbortController','setTimeout','clearTimeout','TextEncoder',start.replace('(() => {','return (() => {'))(doc,win,fetch,class {signal={};abort(){}},()=>1,()=>{},TextEncoder);
     return {app,root:els['#mainContent'],footer,calls};
@@ -36,7 +36,7 @@ async function checkStartup(source) {
   assert(fresh.calls.length === 0,'Página pública depende da API');
   assert(fresh.footer[0].hidden && !fresh.footer[1].hidden,'Visibilidade do rodapé incorreta');
   await fresh.app.openLogin('owner');
-  assert(fresh.root.innerHTML.includes('Identifique-se'),'Entrada de titular não renderizou');
+  assert(fresh.root.innerHTML.includes('Entrar com conta de teste')&&fresh.root.innerHTML.includes('testLogin:owner:antonio')&&fresh.root.innerHTML.includes('testLogin:owner:giulia'),'Entrada de titular sem conta de teste');
   const saved = fixture({'cd.sandbox':'teste','cd.persona':'pedro','cd.role':'citizen','cd.accountEmail':'pedro@cartorio.test',accounts:{'cd.accounts.v1':JSON.stringify({'pedro@cartorio.test':{role:'citizen',key:'pedro'}})}});
   await saved.app.loadSession();
   assert((saved.root.innerHTML.includes('Olá, Pedro')||saved.root.innerHTML.includes('Bem-vindo, Pedro')),'Sessão existente não renderizou: '+saved.root.innerHTML.slice(0,300));
@@ -64,8 +64,14 @@ async function checkStartup(source) {
     '/api/caixa-de-entrada':[{corpo:'Use o código 6C-E8BE',canal:'email'}],
     '/api/mercado':{parametros:{cotacao_tela_usd:10,carencia_meses:24},ofertas:[offer,{...offer,id:5,estado:'LIQUIDADA'}]},
     '/api/mercado/minha-carteira':{endereco:'0xC',aprovada:false,livre:20,reservado_em_ofertas:0,dolares_usd:500,movimentos:[{ativo:'USD',tipo:'liquidacao',entrada:true,quantidade:123}]},
-    '/api/titular/sucessao':{titular:'antonio',posicao:{cotas:5000,valor_usd:50000},historico:[],caso_ativo:{id:2,estado:'ANALISE_HUMANA'},alerta_prova_de_vida:false,instrucao_congelada:true},
-    '/api/quinhoes/7':{id:7,estado:'EXECUTADO',identidade_verificada:true,parecer:{resultado:'APROVA',itens:[{codigo:'evento_confirmado',status:'cumprido',mensagem:'Evento confirmado por dois guardiões'}]},execucao:{tipo:'venda_secundario',detalhes:{liquido_usd:28947.5}}},
+    '/api/titular/sucessao':{titular:'antonio',posicao:{cotas:5000,valor_usd:50000},historico:[],caso_ativo:{id:2,protocolo:'CD-2026-0002',estado:'ANALISE_HUMANA'},alerta_prova_de_vida:false,instrucao_congelada:true,pode_provar_vida:true,prova_de_vida_motivo:'caso_aberto'},
+    '/api/quinhoes/7':{id:7,estado:'EXECUTADO',titular:'António Almeida',identidade_verificada:true,parecer:{resultado:'APROVA',itens:[{codigo:'evento_confirmado',status:'cumprido',mensagem:'Evento confirmado por dois guardiões'}]},execucao:{tipo:'venda_secundario',instante:'2027-01-05T12:00:00+00:00',detalhes:{cotas:3000,preco_por_cota_usd:9.75,bruto_venda_usd:29250,spread_usd:292.5,tarifa_usd:10,liquido_usd:28947.5,cotacao_tela_usd:10,desagio_percentual:2.5,comprador:'0x897a1234567890abcdef1234567890abcdef8750',movimento_id:12,oferta_id:4,referencia:'0x0396aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacc60'}}},
+    '/api/auditoria':[],
+    '/api/auditoria/verificar':{integra:false,eventos:1,total_eventos:61,quebra_no_seq:2214,quebra_na_posicao:1},
+    '/api/auditoria/invariantes':{ok:false,violacoes:['I8: cadeia de hash quebrada no evento 2214'],invariantes:{'1':'Um','8':'Oito','11':'Onze'}},
+    '/api/auditoria/ancora':{ativa:false},
+    '/api/meus-casos':[{id:3,protocolo:'CD-3',titular:'Giulia Moretti',estado:'REVOGADO',sou_parte:true,pode_contestar:false,prazo_contestacao:{aberto:false,ate:null,ate_brasilia:null},contestacao_alcance:{valor:'caso',fontes:['B']},instrucao_congelada_versao:2,contestacoes:[{id:7,estado:'ABERTA',alcance:'caso',minha:true,aberta_em:'2026-12-01T10:00:00+00:00'}]}],
+    '/api/meus-quinhoes':[],
     '/api/demo/documentos':[],
     '/api/regras':[],
     '/api/demo/relogio':{},
@@ -73,19 +79,26 @@ async function checkStartup(source) {
     '/api/maquinas':{caso:[{de:'COMUNICADO',acao:'confirmar',para:['EM_PARTILHA']}]}
   };
   const f=fixture({},apiData);f.app.state.sandbox='teste';f.app.state.personas=personas;f.app.state.mode='sandbox';f.app.state.persona='pedro';
-  const access=await f.app.renderAccess();assert(access.includes('minlength="7"')&&access.includes('useCode:6C-E8BE'),'Código de acesso incompatível');
+  const access=await f.app.renderAccess();assert(access.includes('minlength="6"')&&access.includes('-?[0-9A-Fa-f]{4}')&&access.includes('useCode:6C-E8BE'),'Código de acesso incompatível');
   const market=await f.app.renderMarket();assert(market.includes('Propor compra')&&market.includes('3.000 cotas')&&market.includes('Cancelar proposta')&&market.includes('Movimentos'),'Mercado incompleto');
   assert(f.app.renderOffer(offer,'0xB').includes('marketAccept:8'),'Aceite indisponível para recebedor');
-  const owner=await f.app.renderOwner();assert(owner.includes('proofOfLife')&&owner.includes('Caso #2'),'Prova de vida ausente no caso ativo');
+  const owner=await f.app.renderOwner();assert(owner.includes('proofOfLife')&&owner.includes('CD-2026-0002'),'Prova de vida ausente no caso ativo');
+  apiData['/api/titular/sucessao']={...apiData['/api/titular/sucessao'],pode_provar_vida:false,prova_de_vida_motivo:null};
+  const executado=await f.app.renderOwner();assert(!executado.includes('proofOfLife')&&executado.includes('já foi executado'),'“Estou bem” aparece depois da execução');
   const share=await f.app.renderQuinhao(7);assert(share.includes('Resultado da execução')&&share.includes('Evento confirmado por dois guardiões')&&!share.includes('Escolha como receber'),'Resultado final incorreto');
+  assert(share.includes('Você recebeu')&&share.includes('28.947,50')&&share.includes('0x897a…8750')&&share.includes('2,5%')&&!share.includes('Oferta id'),'Recibo da execução incompleto');
+  const audit=await f.app.renderAudit();assert(audit.includes('Quebra no evento #2214')&&audit.includes('2/3')&&audit.includes('Violação: cadeia de hash quebrada')&&audit.includes('61'),'Auditoria não mostra a violação');
+  const contest=await f.app.renderContest();assert(contest.includes('Contestação #7')&&!contest.includes('data-form="contest"')&&!contest.includes('até a API incluir'),'Contestação mostra formulário indevido');
+  const recusa=f.app.refusalHtml({mensagem:'Bloqueado',regra:'condicoes_execucao',pendentes:['prazo_vencido']});assert(recusa.includes('Por que não deu')&&recusa.includes('Prazo de contestação vencido')&&!recusa.includes('prazo_vencido'),'Cartão de recusa cru');
+  assert(f.app.validatePublicContact('1213213','1990-01-01')&&f.app.validatePublicContact('Maria Silva','222222-02-12')&&!f.app.validatePublicContact('Inês Duarte','1990-05-01'),'Validação do contato público');
   assert((await f.app.renderRules()).includes('loadCora'),'Cadastro Cora indisponível');
-  assert((await f.app.renderDemo()).includes('Ir para esta tela')&&(await f.app.renderDemo()).includes('0 de 1 etapas abertas'),'Roteiro não navegável');
+  const demo=await f.app.renderDemo();assert(demo.includes('tourNext:sofia')&&demo.includes('Comece aqui')&&demo.indexOf('Comece aqui')<demo.indexOf('Relógio'),'Tour executável ausente');
   assert((await f.app.renderMachines()).includes('Em partilha'),'Máquinas não renderizadas');
   f.app.state.page='audit';f.app.alignTeamPersona();assert(f.app.state.persona==='auditoria','Persona da equipe não ajustada');
   assert(f.app.pageForPersona('marco')==='access','Marco redirecionado incorretamente');
   f.app.state.mode='portal';f.app.state.role='citizen';assert(f.app.allowedPage('market')&&!f.app.allowedPage('audit'),'Permissão visual cidadão incorreta');
-  assert(f.app.titleCase('EM_REVISAO')==='Em revisão','Rótulo sem acento');
-  return ['Código de acesso','Mercado e propostas','Prova de vida','Resultado da execução e parecer','Cora','Tour guiado','Máquinas de estados','Persona da equipe','Marco e permissões de mercado','Rótulos','Cadastro e login','Rejeição de senha e perfil incorretos','E-mail duplicado','Beneficiário único','Representante obrigatório','Início sandbox','Cadastro','Página inicial sem API','Filtragem dos links','Entrada por perfil','Sessão existente restaurada'];
+  assert(f.app.est('quinhao','EM_REVISAO')==='Em revisão por analista'&&f.app.rotulo('acoes','recusado:executar')==='Tentativa recusada: executar o quinhão'&&f.app.rotulo('canais','whatsapp')==='WhatsApp','Rótulo sem acento');
+  return ['Recibo da execução','Auditoria após adulteração','Contestação já registrada','Cartão “Por que não deu”','Validação do contato público','Estou bem após execução','Código de acesso','Mercado e propostas','Prova de vida','Resultado da execução e parecer','Cora','Tour guiado','Máquinas de estados','Persona da equipe','Marco e permissões de mercado','Rótulos','Cadastro e login','Rejeição de senha e perfil incorretos','E-mail duplicado','Beneficiário único','Representante obrigatório','Início sandbox','Cadastro','Página inicial sem API','Filtragem dos links','Entrada por perfil','Sessão existente restaurada'];
 }
 
 const source = await readFile(new URL('../src/app.js', import.meta.url), 'utf8');
