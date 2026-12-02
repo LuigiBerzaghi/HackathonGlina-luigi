@@ -13,3 +13,7 @@ A branch de trabalho é `auditoria-final`; o fluxo agendado vive também na bran
 ## Fork Luigi
 
 Cada execução, inclusive quando o cache da candidata é usado, consulta as branches e os PRs abertos de `LuigiBerzaghi/HackathonGlina-luigi`. Registra SHA, commits exclusivos do oficial e resultado de `git merge-tree` contra a candidata. A verificação é textual e não executa código da fork do colega, nem publica merges. Compatibilidade funcional exige integração revisada e testes posteriores. Conflitos na fork do colega são informativos e não tornam inválida uma candidata que passou nos testes com o oficial.
+
+## Candidata integrada
+
+A partir desta revisão, o monitor agendado na `main` da fork verifica `front-integrado` (base Luigi + melhorias Davi) com o `main` oficial e inventaria as branches do Luigi. `auditoria-final` continua preservada como candidata anterior e tem seu próprio CI por push. A troca do alvo de monitoramento não equivale a aprovação, merge ou publicação da candidata.

@@ -25,7 +25,7 @@ jobs:
       - name: Baixar candidata sem credenciais persistentes
         uses: actions/checkout@v4
         with:
-          ref: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/auditoria-final') && github.sha || 'auditoria-final' }}
+          ref: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/auditoria-final') && github.sha || 'front-integrado' }}
           fetch-depth: 0
           persist-credentials: false
 
