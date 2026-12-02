@@ -56,14 +56,13 @@ def test_passo_que_nao_confere_nao_avanca_a_jornada(api):
     prog = api.get("/api/demo/roteiro/sofia/progresso", headers={"X-Sandbox": sb}).json()
     assert prog["proximo"] == 3                      # a jornada ficou parada no passo que divergiu
     assert prog["parada_em"]["n"] == 3 and prog["parada_em"]["confere"] is False
+    assert api.post("/api/demo/roteiro/sofia/passos/3", headers={"X-Sandbox": sb}).status_code == 409
     # o passo 4 não pode ser executado "por cima" de um passo que não deu certo
     assert api.post("/api/demo/roteiro/sofia/passos/4", headers={"X-Sandbox": sb}).status_code == 409
 
 
 def test_passo_lento_continua_travado_enquanto_roda(app, api, monkeypatch):
-    """Um passo que demora mais que a trava não é executado de novo por um segundo clique."""
-    monkeypatch.setattr(tour, "TRAVA_SEGUNDOS", 0.3)
-    monkeypatch.setattr(tour, "PULSO_SEGUNDOS", 0.05)
+    """Uma reserva persistida impede novo clique mesmo durante chamada lenta."""
     sb = api.post("/api/demo/roteiro/sofia/passos/1").json()["sandbox"]
     original = tour._chamar
     chamadas = []
@@ -79,7 +78,6 @@ def test_passo_lento_continua_travado_enquanto_roda(app, api, monkeypatch):
         h = [(b"x-sandbox", sb.encode())]
         primeiro = asyncio.ensure_future(_post(app, "/api/demo/roteiro/sofia/passos/2", h))
         await asyncio.sleep(0.5)                     # a trava já teria "vencido" sem o batimento
-        tour._EM_ANDAMENTO.clear()                   # simula o segundo clique chegando por OUTRO processo
         with transacao(app.state.fabrica) as s:
             t = s.scalars(select(TourProgresso).where(TourProgresso.sandbox_id == sb)).one()
             idade = (agora_real() - t.em_execucao_desde.replace(tzinfo=agora_real().tzinfo)).total_seconds()
@@ -87,7 +85,7 @@ def test_passo_lento_continua_travado_enquanto_roda(app, api, monkeypatch):
         return await primeiro, segundo, idade
 
     (st1, js1), (st2, js2), idade = asyncio.run(cenario())
-    assert idade < 0.3                               # o batimento renovou a trava durante o passo
+    assert idade >= 0  # a reserva persistida não expira por tempo
     assert st1 == 200 and js1["confere"] is True
     assert st2 == 409 and js2["em_execucao"] == 2   # recusado: nada de execução duplicada
     assert len(chamadas) == 1

@@ -242,6 +242,11 @@ def aprovar_por_identidade(sessao: Session, sb: str, q: Quinhao) -> Carteira | N
 def bloquear_para_sucessao(sessao: Session, sb: str, caso: Caso) -> None:
     c = carteira_da_pessoa(sessao, caso.titular_id)
     if c is not None and not c.em_sucessao:
+        # Ofertas normais não podem manter reservas que impeçam a partilha.
+        for oferta in sessao.scalars(select(OfertaMercado).where(
+            OfertaMercado.sandbox_id == sb, OfertaMercado.vendedor_id == c.id,
+            OfertaMercado.sucessao.is_(False), OfertaMercado.estado.in_(OFERTA_ATIVA))).all():
+            _cancelar(sessao, sb, oferta, papel="cartorio", motivo="abertura_sucessao")
         c.em_sucessao = True
         auditoria.registrar(sessao, sb, objeto=f"carteira:{c.id}", acao="bloquear_carteira", papel="cartorio",
                             caso_id=caso.id, detalhe={"endereco": c.endereco})

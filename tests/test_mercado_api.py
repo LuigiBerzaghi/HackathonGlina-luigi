@@ -80,7 +80,7 @@ def test_venda_do_quinhao_pela_api(tmp_path):
             "mover_usd", "recusado:propor"} <= set(acoes)
     inv = api.get("/api/auditoria/invariantes", headers=h()).json()
     assert inv["ok"] is True, inv["violacoes"]
-    assert len(inv["invariantes"]) == 11
+    assert len(inv["invariantes"]) == 12
 
 
 def test_consultas_do_mercado(tmp_path):

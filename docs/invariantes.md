@@ -15,6 +15,7 @@ Cada invariante é conferida por um verificador independente (`app/servicos/inva
 | 9 | Mercado: nenhuma cota ou dólar de teste se move se a carteira de origem ou a de destino não estava na lista de aprovados naquele momento; a carteira do titular em sucessão só se move pelo cartório | `test_mercado_regras.py`, `test_titular_em_sucessao_nao_vende_nem_transfere_por_fora`, `Invariantes.t.sol` |
 | 10 | Mercado: cotas e dólares se conservam (o saldo de cada carteira é a soma dos seus movimentos) e o reservado em ofertas nunca passa do saldo | `test_R6_saldo_insuficiente_e_reserva_de_oferta`, `invariant_conservacao`, `invariant_reserva_coberta_pelo_saldo` |
 | 11 | Sucessão no mercado: cada quinhão move cotas uma única vez, sempre junto com a sua execução, para o destino que a saída manda (beneficiário, custodiante, queima no resgate ou comprador na venda) | `test_cada_quinhao_move_cotas_uma_vez_mesmo_chamando_o_mercado_direto`, `test_mesma_venda_nao_liquida_duas_vezes`, `invariant_cada_quinhao_executa_uma_vez` |
+| 12 | Os quinhões conservam o saldo de cotas congelado na abertura da partilha | `test_partilha_considera_saldo_atual_e_maiores_restos`, `test_conservacao_da_partilha_detecta_alteracao` |
 
 As invariantes 9 a 11 releem a trilha (aprovações, bloqueios de sucessão e movimentos, em ordem) e o livro de movimentos, sem usar o serviço do mercado. Na rede de teste, `contracts/test/Invariantes.t.sol` confere o equivalente depois de cada ação aleatória de um ator (128 rodadas × 60 ações), além de preço sempre na faixa e concentração respeitada.
 
