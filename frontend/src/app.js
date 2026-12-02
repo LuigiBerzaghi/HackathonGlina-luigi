@@ -7,6 +7,9 @@
     sandbox: storage.getItem('cd.sandbox') || '',
     persona: storage.getItem('cd.persona') || 'pedro',
     personas: [],
+    mode: storage.getItem('cd.mode') === 'sandbox' ? 'sandbox' : 'portal',
+    role: storage.getItem('cd.role') || '',
+    loginRole: 'citizen',
     page: 'home',
     caseId: Number(storage.getItem('cd.caseId')) || null,
     quinhaoId: Number(storage.getItem('cd.quinhaoId')) || null,
@@ -70,14 +73,44 @@
     ]},
   ];
 
-  const PUBLIC_PAGES = new Set(['home', 'services', 'faq', 'publicBeneficiary']);
+  const PUBLIC_PAGES = new Set(['home', 'services', 'faq', 'publicBeneficiary', 'login']);
+  const roleInfo = {
+    citizen: { label: 'Cidadão / beneficiário', description: 'Consulte comunicações, acesse seu processo de sucessão ou informe um falecimento.', keys: ['sofia','pedro','chiara','marco','luca','marta','paolo','ines','otto'], pages: ['access','inbox','myShares','quinhao','simulation','publicBeneficiary','reportDeath','protocol','contest'], home: 'services' },
+    owner: { label: 'Titular', description: 'Organize suas instruções, beneficiários e pessoas de confiança.', keys: ['antonio','giulia'], pages: ['owner'], home: 'owner' },
+    guardian: { label: 'Guardião', description: 'Acompanhe solicitações de confirmação e registre sua manifestação.', keys: ['helena','rui','joana','beatriz','paolo','elena','bianchi'], pages: ['guardian','protocol','contest','reportDeath'], home: 'guardian' }
+  };
+  const activeRole = () => roleInfo[state.role] && state.sandbox ? roleInfo[state.role] : null;
+  const allowedPage = page => page === 'demo' || (state.mode === 'sandbox' && state.sandbox) ||
+    PUBLIC_PAGES.has(page) && (page !== 'publicBeneficiary' || !activeRole() || state.role === 'citizen') ||
+    Boolean(activeRole()?.pages.includes(page));
+  const visibleService = id => id !== 'demo' && allowedPage(id) && (state.mode === 'sandbox' || Boolean(activeRole()) || id === 'publicBeneficiary');
+  const profileHome = () => activeRole()?.home || 'home';
+  const roleNames = { citizen: 'Cidadão / beneficiário', owner: 'Titular', guardian: 'Guardião' };
   const SANDBOX_BOOTSTRAP_PAGES = new Set(['access', 'reportDeath']);
   const REPORT_DEATH_SOURCES = {
     antonio: ['pedro', 'carlos'],
     giulia: ['paolo', 'carlos'],
   };
 
-  const iconFor = (page) => ({
+  // Ícones vetoriais originais, sem dependência de fontes ou CDN.
+  const shapes = {
+    user: '<circle cx="12" cy="7" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/>',
+    owner: '<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18M10 13v2h4v-2"/>',
+    shield: '<path d="M12 2 3 6v6c0 5 4 8 9 10 5-2 9-5 9-10V6z"/><path d="m8 12 3 3 5-6"/>',
+    file: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6"/>',
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
+    key: '<circle cx="8" cy="8" r="5"/><path d="m12 12 8 8m-4-4 3-3m-1 5 3-3"/>',
+    home: '<path d="m3 10 9-7 9 7M5 9v12h14V9M10 21v-7h4v7"/>',
+    grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+    flag: '<path d="M5 22V3m0 1c5-4 9 4 15 0v11c-6 4-10-4-15 0"/>',
+    search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>',
+    arrow: '<path d="M4 12h16m-7-7 7 7-7 7"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 1-1 2-1 3m0 3h.01"/>'
+  };
+  const glyph = name => '<svg class="portal-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (shapes[name] || shapes.file) + '</svg>';
+  const iconFor = page => glyph(({home:'home', services:'grid', access:'key', inbox:'mail', myShares:'owner', publicBeneficiary:'user', reportDeath:'file', owner:'owner', guardian:'shield', contest:'flag', assessor:'search', analyst:'file', executor:'arrow', market:'owner', audit:'shield', rules:'file', demo:'grid', faq:'help', protocol:'clock'})[page]);
+  const oldIconFor = (page) => ({
     protocol: '▤', access: '⌑', inbox: '✉', myShares: '◫', publicBeneficiary: '○', reportDeath: '＋', owner: '⌂',
     guardian: '✓', contest: '⚑', assessor: '⌕', analyst: '▤', executor: '⇢', market: '◉', audit: '⌘', rules: '§', demo: '◇', faq: '?',
   }[page] || '▦');
@@ -131,13 +164,15 @@
     toast(msg, 'error');
   }
   function saveState() {
+    storage.setItem('cd.mode', state.mode);
+    storage.setItem('cd.role', state.role);
     storage.setItem('cd.sandbox', state.sandbox || '');
     storage.setItem('cd.persona', state.persona || 'pedro');
     storage.setItem('cd.caseId', state.caseId || '');
     storage.setItem('cd.quinhaoId', state.quinhaoId || '');
   }
 
-  async function createSandbox(quiet = false, targetPage = 'home') {
+  async function createSandbox(quiet = false, targetPage = 'demo', shouldRender = true) {
     try {
       const data = await api('/demo/sandbox', { method: 'POST', noSandbox: true, noPersona: true });
       state.sandbox = data.sandbox;
@@ -151,42 +186,53 @@
       saveState();
       updateHeader();
       if (!quiet) toast('Sua sandbox foi criada. Os dados desta sessão são fictícios.', 'success');
-      await render();
+      if (shouldRender) await render();
       return true;
     } catch (error) { explainError(error); return false; }
   }
 
+  async function enterDemo() {
+    state.mode = 'sandbox'; state.role = '';
+    if (!state.sandbox) { if (!await createSandbox(true, 'demo')) { state.mode = 'portal'; saveState(); } return; }
+    state.page = 'demo'; saveState(); await render();
+  }
+
+  async function openLogin(role = 'citizen', target = '') {
+    if (!roleInfo[role]) return;
+    state.loginRole = role; state.loginTarget = target;
+    state.mode = 'portal'; state.role = ''; state.page = 'login';
+    saveState(); await render();
+  }
+
   async function openPage(page) {
     if (!page) return;
-    if (!state.sandbox && !isPublicPage(page)) {
-      if (canBootstrapPage(page)) {
-        if (await createSandbox(true, page)) toast('Criamos uma sandbox de demonstração para liberar este serviço.', 'success');
-        return;
+    state.menuOpen = false;
+    $('#mobileMenu').classList.add('hidden');
+    $('#menuToggle').setAttribute('aria-expanded', 'false');
+    if (page === 'demo') return enterDemo();
+    if (!allowedPage(page)) {
+      if (!activeRole() && state.mode === 'portal') {
+        if (['access','reportDeath','protocol','myShares','inbox'].includes(page)) return openLogin('citizen', page);
+        if (page === 'owner') return openLogin('owner', page);
+        if (page === 'guardian') return openLogin('guardian', page);
       }
-      state.page = 'home';
-      saveState();
-      await render();
-      toast('Crie uma sandbox de demonstração para acessar este serviço.', 'error');
+      toast('Este serviço não está disponível para o perfil atual.', 'error');
       return;
     }
-    state.page = page;
-    state.menuOpen = false;
-    const mobileMenu = $('#mobileMenu');
-    const menuToggle = $('#menuToggle');
-    if (mobileMenu) mobileMenu.classList.add('hidden');
-    if (menuToggle) menuToggle.setAttribute('aria-expanded', 'false');
-    saveState();
-    await render();
+    state.page = page; saveState(); await render();
   }
 
   async function loadSession() {
     if (!state.sandbox) { updateHeader(); await render(); return; }
     try {
       state.personas = await api('/demo/personas', { noPersona: true });
-      if (!state.personas.some(p => p.chave === state.persona)) state.persona = 'pedro';
+      if (!state.personas.some(p => p.chave === state.persona)) { state.persona = 'pedro'; state.role = ''; }
+      if (state.mode === 'portal' && activeRole() && !activeRole().keys.includes(state.persona)) state.role = '';
+      if (state.mode === 'sandbox') state.page = 'demo';
+      else if (activeRole()) state.page = profileHome();
       updateHeader(); await render();
     } catch (error) {
-      state.sandbox = ''; state.personas = []; state.caseId = null; state.quinhaoId = null; saveState();
+      state.sandbox = ''; state.personas = []; state.caseId = null; state.quinhaoId = null; state.mode = 'portal'; state.role = ''; state.page = 'home'; saveState();
       updateHeader(); await render();
       toast('A sandbox anterior não está mais disponível. Crie uma nova para continuar.', 'error');
     }
@@ -195,8 +241,14 @@
   function updateHeader() {
     const control = $('#personaControl');
     const ribbon = $('#demoRibbon');
-    control.classList.toggle('hidden', !state.sandbox);
-    ribbon.hidden = !state.sandbox;
+    control.classList.toggle('hidden', !state.sandbox || state.mode !== 'sandbox');
+    ribbon.hidden = !state.sandbox || state.mode !== 'sandbox';
+    $('#portalAccount').hidden = state.mode === 'sandbox' || !activeRole();
+    $('#portalAccount').textContent = activeRole() ? personName(state.persona) + ' · ' + activeRole().label : '';
+    $('#exitPortal').hidden = !activeRole() && state.mode !== 'sandbox';
+    $('#enterPortal').hidden = Boolean(activeRole()) || state.mode === 'sandbox';
+    $('#sandboxEntry').textContent = state.mode === 'sandbox' ? 'Sandbox' : 'Entrar no sandbox';
+    $('footer [data-page]').forEach(el => { el.hidden = !allowedPage(el.dataset.page) || (el.dataset.page === 'demo' && state.mode !== 'sandbox'); });
     if (state.sandbox) {
       $('#personaSelect').innerHTML = personaOptions();
       $('#sandboxLabel').textContent = `Sandbox ${state.sandbox.slice(0, 8)} · perfil: ${personName(state.persona)}`;
@@ -207,9 +259,9 @@
   function shell(title, description, content, selected = state.page, kicker = 'Portal de serviços') {
     const groups = ['Geral', 'Para o cidadão', 'Para o titular', 'Guardiões e partes', 'Equipe', 'Transparência', 'Demonstração'];
     const side = groups.map(group => {
-      const items = pages.filter(p => p.group === group && (group === 'Geral' || state.sandbox || ['faq'].includes(p.id)));
+      const items = pages.filter(p => p.group === group && (p.id !== 'demo' || state.mode === 'sandbox') && allowedPage(p.id));
       if (!items.length) return '';
-      return `<div class="side-group"><h2>${group}</h2>${items.map(p => `<button data-page="${p.id}" class="${selected === p.id ? 'active' : ''}"><span class="side-icon">${p.icon}</span>${p.label}</button>`).join('')}</div>${group === 'Geral' || group === 'Equipe' ? '<div class="side-divider"></div>' : ''}`;
+      return `<div class="side-group"><h2>${group}</h2>${items.map(p => `<button data-page="${p.id}" class="${selected === p.id ? 'active' : ''}"><span class="side-icon">${iconFor(p.id)}</span>${p.label}</button>`).join('')}</div>${group === 'Geral' || group === 'Equipe' ? '<div class="side-divider"></div>' : ''}`;
     }).join('');
     return `<div class="container breadcrumb"><a href="#" data-page="home">Início</a> <span aria-hidden="true">›</span> ${esc(title)}</div>
       <div class="page-layout"><aside class="side-panel" aria-label="Menu de serviços">${side}</aside>
@@ -217,31 +269,25 @@
   }
 
   function renderLanding() {
-    const logged = Boolean(state.sandbox);
-    const quick = logged ? [
-      ['reportDeath','Comunicar falecimento','Inicie um caso com o envio do documento do evento.'],
-      ['access','Acessar com código','Abra seu caso com o código recebido pelos canais cadastrados.'],
-      ['owner','Minha sucessão','Consulte instruções, beneficiários e guardiões cadastrados.'],
-      ['myShares','Meus quinhões','Acompanhe seu processo e as próximas etapas.'],
-      ['guardian','Confirmar ou discordar','Manifeste-se como guardião de um evento.'],
-      ['audit','Auditoria e integridade','Verifique a trilha de eventos da sandbox.'],
-    ] : [
-      ['access','Acessar com código','Entre com o código de acesso que recebeu por mensagem.'],
-      ['reportDeath','Comunicar falecimento','Entenda as etapas para comunicar um evento.'],
-      ['publicBeneficiary','Acho que sou beneficiário','Registre um contato sem revelar informações protegidas.'],
-      ['services','Consultar serviços','Conheça os serviços disponíveis no portal.'],
-    ];
-    return `<section class="hero"><div class="hero-inner"><div><div class="eyebrow">Cartório Digital · Ambiente fictício</div><h1>Serviços digitais com clareza, segurança e transparência.</h1><p>Um portal demonstrativo para acompanhar processos de sucessão de cotas, consultar etapas e entender como as regras são aplicadas em cada situação.</p><div class="hero-actions">${logged ? button('Continuar no ambiente', 'services', 'primary') : button('Acessar ambiente de demonstração', 'createSandbox', 'primary')}${button('Conhecer os serviços', 'services', 'outline')}</div></div>
-      <div class="hero-panel"><h2>Um processo, etapas claras</h2><div class="hero-metric"><span class="metric-icon">✓</span><div><strong>Validação por etapas</strong><small>Evento, identidade, documentos e análise.</small></div></div><div class="hero-metric"><span class="metric-icon">⌘</span><div><strong>Registro de cada ação</strong><small>Trilha de auditoria encadeada por hash.</small></div></div><div class="hero-metric"><span class="metric-icon">§</span><div><strong>Regras explicadas</strong><small>Exigências com origem e justificativa.</small></div></div></div></div></section>
-      <section class="section"><div class="container"><div class="section-head"><div><div class="section-kicker">Acesso rápido</div><h2>Como podemos ajudar?</h2><p>Escolha o serviço que corresponde à sua necessidade.</p></div><button class="button button-outline" data-action="services">Ver todos os serviços <span aria-hidden="true">→</span></button></div>
-      <div class="service-grid service-grid-quick">${quick.map(([id, title, desc]) => `<button class="service-card" data-page="${id}"><span class="service-icon">${iconFor(id)}</span><span><h3>${title}</h3><p>${desc}</p><span class="card-arrow">Acessar serviço →</span></span></button>`).join('')}</div></div></section>
-      <section class="section-tight"><div class="container"><div class="section-head"><div><div class="section-kicker">Públicos atendidos</div><h2>Um portal para cada etapa do processo</h2><p>Organizamos a jornada em blocos simples, com linguagem pública e acompanhamento por etapas.</p></div></div><div class="audience-strip audience-showcase"><div class="audience-item"><span class="audience-kicker">Atendimento ao cidadão</span><strong>Cidadãos e beneficiários</strong><span>Consulte mensagens, documentos, códigos de acesso e o andamento do quinhão.</span></div><div class="audience-item"><span class="audience-kicker">Planejamento</span><strong>Titulares</strong><span>Organize instruções, escolha guardiões e acompanhe o histórico das versões.</span></div><div class="audience-item"><span class="audience-kicker">Proteção e conferência</span><strong>Guardiões e partes</strong><span>Confirme um evento, registre discordâncias e acompanhe contestações.</span></div><div class="audience-item"><span class="audience-kicker">Operação e controle</span><strong>Equipe técnica</strong><span>Analise casos, monitore pendências, execute quinhões e confira a trilha.</span></div></div><div class="journey-board"><div class="journey-step"><span>1</span><div><strong>Comunicar</strong><small>O cidadão abre o protocolo com dados fictícios.</small></div></div><div class="journey-step"><span>2</span><div><strong>Confirmar</strong><small>Guardiões analisam e registram sua manifestação.</small></div></div><div class="journey-step"><span>3</span><div><strong>Revisar</strong><small>A equipe verifica documentos e pendências.</small></div></div><div class="journey-step"><span>4</span><div><strong>Executar</strong><small>O quinhão é liberado somente quando as regras são atendidas.</small></div></div></div></div></section>
-      <section class="section"><div class="container"><div class="notice warning"><span class="notice-icon">ⓘ</span><div><strong>Atenção: ambiente exclusivamente demonstrativo.</strong><br>As pessoas, famílias, documentos, valores e jurisdições apresentados neste portal são fictícios e não representam regras ou procedimentos legais de países reais. Não insira dados pessoais ou documentos verdadeiros.</div></div></div></section>`;
+    if (state.mode === 'sandbox' && state.sandbox || activeRole()) return renderServices();
+    const roles = [['citizen','user','Sou cidadão / beneficiário'],['owner','owner','Sou titular'],['guardian','shield','Sou guardião']];
+    const steps = [['file','Comunicação','O evento é registrado com documentação fictícia.'],['shield','Confirmação','Pessoas autorizadas confirmam o evento.'],['search','Verificação e análise','Identidade, documentos e regras são conferidos.'],['arrow','Conclusão','Após os requisitos, a posição pode ser portada ou resgatada.']];
+    return `<section class="portal-hero"><div class="container portal-hero-inner"><div class="portal-hero-copy"><div class="eyebrow">Portal de sucessão digital</div><h1>Proteja o futuro.<br>Acompanhe cada etapa.</h1><p>Um caminho claro para registrar beneficiários, comunicar um falecimento e acompanhar processos de sucessão.</p><h2>Entrar como</h2><div class="portal-role-grid">${roles.map(([id,icon,label]) => `<button class="portal-role" data-action="login:${id}">${glyph(icon)}<span>${label}</span><span class="role-arrow" aria-hidden="true">›</span></button>`).join('')}</div><button class="portal-report" data-action="login:citizen:reportDeath">${glyph('file')} Comunicar falecimento <span aria-hidden="true">→</span></button></div><div class="portal-hero-art" aria-hidden="true"><svg viewBox="0 0 400 330" fill="none"><rect x="78" y="38" width="244" height="255" rx="28" fill="#e5eeeb" opacity=".12"/><rect x="112" y="69" width="176" height="192" rx="16" fill="#e9f3ee" opacity=".95"/><path d="M144 113h112M144 139h82M144 165h96M144 191h60" stroke="#557b76" stroke-width="7" stroke-linecap="round"/><circle cx="283" cy="228" r="64" fill="#e6b94d"/><path d="M283 184l-34 14v27c0 22 16 35 34 43 18-8 34-21 34-43v-27z" fill="#123f44"/><path d="m267 225 11 11 23-25" stroke="white" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="87" cy="254" r="26" fill="#fff" opacity=".12"/><path d="M54 81h36M72 63v36" stroke="#e6b94d" stroke-width="3" stroke-linecap="round"/></svg></div></div></section>
+      <section class="container portal-info" aria-label="Orientações"><article>${glyph('user')}<h2>Beneficiários</h2><p>Recebeu um código ou acredita ter sido indicado? Encontre o caminho para verificar sua identidade e acompanhar o processo.</p><button data-page="publicBeneficiary" class="portal-link">Acho que sou beneficiário →</button></article><article>${glyph('owner')}<h2>Titulares</h2><p>Registre e revise suas instruções de sucessão, indique beneficiários e escolha pessoas de confiança.</p><button data-action="login:owner" class="portal-link">Minha sucessão →</button></article><article>${glyph('clock')}<h2>Prazos e segurança</h2><p>O processo respeita as confirmações, a análise e o prazo de contestação de cada cenário. Nada é transferido automaticamente.</p><button data-page="faq" class="portal-link">Entenda as etapas →</button></article></section>
+      <section class="section portal-journey"><div class="container"><div class="section-head"><div><div class="section-kicker">Entenda o processo</div><h2>Como funciona</h2><p>Quatro etapas para acompanhar a sucessão com clareza.</p></div></div><div class="portal-steps">${steps.map(([icon,title,desc],i)=>`<article><div class="step-icon">${glyph(icon)}<span>${i+1}</span></div><h3>${title}</h3><p>${desc}</p></article>`).join('')}</div><div class="notice warning mt-16"><span class="notice-icon">ⓘ</span><div><strong>Projeto demonstrativo, não um cartório real.</strong> Use exclusivamente os perfis e documentos fictícios fornecidos. As regras não substituem a legislação nem a análise jurídica.</div></div></div></section>`;
+  }
+
+  function renderLogin() {
+    const role = roleInfo[state.loginRole] || roleInfo.citizen;
+    const reporting = state.loginTarget === 'reportDeath';
+    const keys = reporting ? role.keys.filter(key => ['pedro','paolo'].includes(key)) : role.keys;
+    const names = {antonio:'António Almeida',giulia:'Giulia Moretti',sofia:'Sofia Almeida',pedro:'Pedro Almeida',chiara:'Chiara Moretti',marco:'Marco Bellini (representante legal)',luca:'Luca Moretti',marta:'Marta Almeida',paolo:'Paolo Moretti',ines:'Inês Duarte',otto:'Otto Brandt',helena:'Helena Almeida',rui:'Rui Costa',joana:'Joana Prates',beatriz:'Beatriz Lemos',elena:'Elena Ricci',bianchi:'Dr. Bianchi'};
+    return `<section class="portal-login"><div class="container login-layout"><div><div class="section-kicker">Acesso ao portal</div><h1>${esc(reporting ? 'Comunicar falecimento' : role.label)}</h1><p>${esc(role.description)}</p><div class="notice"><div><strong>Acesso de demonstração</strong><br>Selecione uma identidade fictícia. Não há autenticação real, cadastro obrigatório ou uso de documentos pessoais.</div></div><button class="portal-link mt-16" data-page="home">← Voltar para a página inicial</button></div><div class="card login-card"><h2>Identifique-se</h2><p class="muted small">Escolha um perfil já cadastrado para acessar seus serviços.</p><div class="login-tabs">${Object.entries(roleInfo).map(([id,r])=>`<button type="button" data-action="login:${id}" class="${state.loginRole===id?'selected':''}">${esc(r.label)}</button>`).join('')}</div><form data-form="portalLogin"><div class="field"><label for="loginPersona">Perfil fictício</label><select required id="loginPersona" name="persona"><option value="">Selecione uma pessoa</option>${keys.map(k=>`<option value="${k}">${esc(names[k] || k)}</option>`).join('')}</select></div><div class="form-actions"><button type="submit" class="button button-dark button-block">Entrar no portal ${glyph('arrow')}</button></div></form></div></div></section>`;
   }
 
   function renderServices() {
-    const content = serviceGroups.map(group => `<div class="service-category"><h2>${esc(group.title)}</h2><div class="service-list">${group.items.map(([id,title,desc]) => `<button class="service-list-item" data-page="${id}"><span class="service-list-icon">${iconFor(id)}</span><span class="service-list-copy"><strong>${esc(title)}</strong><small>${esc(desc)}</small></span><span class="service-list-arrow">›</span></button>`).join('')}</div></div>`).join('');
-    return shell('Serviços disponíveis', 'Encontre o serviço desejado e acompanhe cada etapa em um só lugar.', `<div class="card">${content}</div>`, 'services');
+    const content = serviceGroups.map(group => ({...group, items: group.items.filter(([id]) => visibleService(id) || (id === 'demo' && state.mode === 'sandbox'))})).filter(group => group.items.length).map(group => `<div class="service-category"><h2>${esc(group.title)}</h2><div class="service-list">${group.items.map(([id,title,desc]) => `<button class="service-list-item" data-page="${id}"><span class="service-list-icon">${iconFor(id)}</span><span class="service-list-copy"><strong>${esc(title)}</strong><small>${esc(desc)}</small></span><span class="service-list-arrow">›</span></button>`).join('')}</div></div>`).join('');
+    return shell(activeRole() ? 'Olá, ' + personName(state.persona) : 'Serviços disponíveis', activeRole() ? 'Seu perfil: ' + activeRole().label + '. Selecione um dos seus serviços.' : 'Encontre o serviço desejado e acompanhe cada etapa em um só lugar.', `<div class="card">${content}</div>`, 'services');
   }
 
   function renderFaq() {
@@ -250,9 +296,10 @@
   }
 
   async function renderReportDeath() {
-    const titulares = state.personas.filter(p => ['antonio','giulia'].includes(p.chave));
+    const titulares = state.personas.filter(p => ['antonio','giulia'].includes(p.chave) && (state.mode === 'sandbox' || reportSourcesFor(p.chave).includes(state.persona)));
+    if (!titulares.length) return shell('Comunicar falecimento', 'Não há documento de evento disponível para este perfil fictício.', '<div class="card"><p>Utilize um comunicante autorizado na demonstração, como Pedro Almeida ou Paolo Moretti.</p>'+button('Voltar aos serviços','services','outline')+'</div>', 'reportDeath');
     const selectedTitular = titulares.some(p => p.chave === state.reportDeathDraft?.titular) ? state.reportDeathDraft.titular : (titulares[0]?.chave || 'antonio');
-    const reporterChoices = reportSourcesFor(selectedTitular);
+    const reporterChoices = reportSourcesFor(selectedTitular).filter(k => state.mode === 'sandbox' || k === state.persona);
     const selectedReporter = reporterChoices.includes(state.reportDeathDraft?.reporter)
       ? state.reportDeathDraft.reporter
       : (reporterChoices.includes(state.persona) ? state.persona : reporterChoices[0]);
@@ -453,7 +500,9 @@
 
   async function renderContest() {
     let c = null;
-    if (state.caseId) { try { c = await api(`/casos/${state.caseId}`); } catch (e) { if (e.status !== 404) throw e; } }
+    const ownCases = await api('/meus-casos');
+    const selected = ownCases.find(item => item.id === state.caseId) || ownCases[0];
+    if (selected) { state.caseId = selected.id; saveState(); c = await api(`/casos/${selected.id}`); }
     const content = !c ? `<div class="card">${emptyState('Nenhum caso disponível', 'O caso aparecerá aqui depois que um evento for comunicado nesta sandbox.', 'reportDeath', 'Comunicar falecimento')}</div>` : `<div class="card"><div class="card-head"><div><h2>${esc(c.protocolo)} · ${esc(c.titular)}</h2><p>Versão aplicada: v${c.instrucao_congelada_versao}</p></div>${badge(titleCase(c.estado), 'info')}</div><div class="data-row"><span>Prazo de contestação</span><strong>Conforme a jurisdição aplicável</strong></div><div class="notice mt-16">A contestação pode suspender um quinhão ou o caso inteiro, conforme a regra mais exigente entre as jurisdições envolvidas.</div></div><div class="card"><h2>O que você contesta e por quê</h2><form data-form="contest"><div class="field mt-12"><label for="contestReason">Motivo da contestação</label><textarea id="contestReason" name="motivo" required maxlength="1500" placeholder="Descreva, de forma objetiva, o motivo da contestação."></textarea></div><div class="form-actions"><button type="submit" class="button button-dark">Enviar contestação</button></div></form><p class="help-text mt-12">A decisão continua com quem tem autoridade para decidir. O sistema registra e aplica a regra.</p></div>`;
     return shell('Contestar um caso', 'Registre uma contestação e acompanhe o tratamento pela equipe responsável.', content, 'contest');
   }
@@ -583,9 +632,10 @@
   }
 
   async function buildPage() {
-    if (!state.sandbox && !isPublicPage(state.page)) state.page = 'home';
+    if (!allowedPage(state.page) || (!state.sandbox && !isPublicPage(state.page))) state.page = profileHome();
     switch (state.page) {
       case 'home': return renderLanding();
+      case 'login': return renderLogin();
       case 'services': return renderServices();
       case 'faq': return renderFaq();
       case 'reportDeath': return renderReportDeath();
@@ -619,6 +669,12 @@
       root.innerHTML = shell('Não foi possível carregar esta página', 'Verifique se o servidor da API está em execução e tente novamente.', `<div class="card"><div class="notice danger"><span class="notice-icon">!</span><div>${esc(error.message)}</div></div><div class="form-actions">${button('Tentar novamente', 'refresh', 'dark')}${button('Voltar ao início', 'home', 'outline')}</div></div>`, state.page);
       explainError(error);
     }
+    if (state.mode !== 'sandbox') {
+      $('[data-page], [data-action]', root).forEach(el => {
+        const name = el.dataset.page || el.dataset.action?.split(':')[0];
+        if (name === 'demo' || name === 'caseAssessor' || name === 'showPersonas' || (pages.some(p => p.id === name) && !allowedPage(name))) el.hidden = true;
+      });
+    }
     root.focus({ preventScroll: true });
     const caseSelect = $('#caseSelect');
     if (caseSelect) caseSelect.addEventListener('change', () => { state.caseId = Number(caseSelect.value); saveState(); render(); });
@@ -650,6 +706,11 @@
   async function doAction(action, element) {
     const [name, ...parts] = action.split(':');
     try {
+      if (name === 'login') return openLogin(parts[0], parts[1] || '');
+      if (name === 'exitPortal') { state.mode = 'portal'; state.role = ''; state.page = 'home'; state.caseId = null; state.quinhaoId = null; saveState(); return render(); }
+      if (name === 'demo') return enterDemo();
+      if (pages.some(p => p.id === name) && !allowedPage(name)) return openPage(name);
+      if (state.mode !== 'sandbox' && ['createSandbox','showPersonas','switchPersona','caseAssessor','advanceClock','resetClock','checkInactivity','runActiveSearch','cleanSandboxes','verifyAudit','tamperAudit','anchorAudit'].includes(name)) throw new Error('Ação disponível apenas no sandbox.');
       switch (name) {
         case 'createSandbox': await createSandbox(); return;
         case 'services': state.page = 'services'; break;
@@ -746,12 +807,24 @@
     const submitter = form.querySelector('button[type="submit"]:focus');
     try {
       switch (form.dataset.form) {
+        case 'portalLogin': {
+          const role = roleInfo[state.loginRole];
+          const key = get('persona');
+          if (!role?.keys.includes(key)) throw new Error('Escolha um perfil autorizado para esta área.');
+          if (!state.sandbox && !await createSandbox(true, 'home', false)) return;
+          if (!state.personas.some(p => p.chave === key)) throw new Error('Perfil indisponível nesta demonstração.');
+          state.mode = 'portal'; state.role = state.loginRole; state.persona = key;
+          state.caseId = null; state.quinhaoId = null; state.docs = [];
+          state.page = role.pages.includes(state.loginTarget) ? state.loginTarget : role.home;
+          state.loginTarget = ''; break;
+        }
         case 'reportDeath': {
           state.reportDeathDraft = { titular: get('titular'), reporter: get('eventReporter') || '' };
           const doc = get('documentIndex') === null || get('documentIndex') === '' ? null : cleanDoc(state.docs[Number(get('documentIndex'))]);
           const extraDocs = fd.getAll('eventExtraDocs').map(i => cleanDoc(state.docs[Number(i)])).filter(Boolean);
           if (!doc || doc.tipo !== 'atestado_obito' || doc.sobre !== get('titular')) throw new Error('Selecione um atestado do titular.');
           const reporter = get('eventReporter');
+          if (state.mode !== 'sandbox' && reporter !== state.persona) throw new Error('O comunicante deve ser o perfil atual.');
           if (!reportSourcesFor(get('titular')).includes(reporter)) throw new Error('Selecione um comunicante disponível.');
           const result = await api('/eventos', { method: 'POST', headers: { 'X-Persona': reporter }, body: { titular: get('titular'), jurisdicao_obito: get('jurisdicao_obito'), documentos: [doc, ...extraDocs] } });
           state.persona = reporter;
@@ -835,6 +908,7 @@
     handleForm(form);
   });
   $('#personaSelect').addEventListener('change', event => {
+    if (state.mode !== 'sandbox') return;
     state.persona = event.target.value;
     if (state.page === 'reportDeath') state.reportDeathDraft = { ...(state.reportDeathDraft || { titular: 'antonio' }), reporter: event.target.value };
     saveState(); updateHeader(); state.page = pageForPersona(state.persona); render();

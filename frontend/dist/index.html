@@ -36,6 +36,10 @@
         <button data-page="faq" class="nav-link">Ajuda e FAQ</button>
       </nav>
       <div class="header-actions">
+        <span id="portalAccount" class="portal-account" hidden></span>
+        <button id="enterPortal" class="button button-outline header-entry" data-action="login:citizen">Entrar</button>
+        <button id="exitPortal" class="button button-outline header-entry" data-action="exitPortal" hidden>Sair</button>
+        <button id="sandboxEntry" class="button button-dark header-entry" data-page="demo">Entrar no sandbox</button>
         <div id="personaControl" class="persona-control hidden">
           <label for="personaSelect">Você está vendo como</label>
           <select id="personaSelect" aria-label="Selecionar perfil de demonstração"></select>
