@@ -156,31 +156,37 @@ Depois da demo no Render, troque a URL: `--base-url https://<demo>.onrender.com`
 
 ## 5. Ver na blockchain (opcional; o Loui faz na Sepolia)
 
-**Local, sem gastar nada.** O roteiro é um script `bash`. No Windows, ele roda no **Git Bash**, que vem junto com o Git for Windows: procure "Git Bash" no menu Iniciar.
+**Local, sem gastar nada.** Você vai usar dois terminais do PowerShell.
 
-Terminal 1 (PowerShell): suba o nó de teste local e deixe aberto.
+Terminal 1: suba o nó de teste local e deixe a janela aberta.
 
 ```powershell
 anvil
 ```
 
-Terminal 2 (**Git Bash**, não o PowerShell), na pasta do repositório. Por exemplo, se ela estiver em `C:\Users\luigi\Documents\HackathonGlina-luigi`, no Git Bash isso é `/c/Users/luigi/Documents/HackathonGlina-luigi`:
+Terminal 2: na pasta do repositório, rode o roteiro. O script é `bash`, mas dá para chamá-lo direto do PowerShell com o `bash` que vem junto com o Git, sem abrir o Git Bash.
 
-```bash
-cd /c/Users/SEU_USUARIO/caminho/HackathonGlina-luigi/contracts
-export PATH="$PATH:$HOME/.foundry/bin"
-RPC_URL=http://127.0.0.1:8545 \
-CHAVE_GESTOR=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 \
-bash demo/demo-rede-de-teste.sh
+```powershell
+cd contracts
+$env:RPC_URL = "http://127.0.0.1:8545"
+$env:CHAVE_GESTOR = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+& "C:\Program Files\Git\bin\bash.exe" demo/demo-rede-de-teste.sh
 ```
 
-No Linux/Mac é o mesmo bloco, num terminal comum.
+Se aparecer "não encontra o caminho", o Git está instalado em outra pasta. Rode `where.exe git` e use o mesmo caminho, trocando `cmd\git.exe` por `bin\bash.exe`.
+
+Linux/Mac:
+
+```bash
+cd contracts
+RPC_URL=http://127.0.0.1:8545 CHAVE_GESTOR=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 bash demo/demo-rede-de-teste.sh
+```
 
 A chave acima é a primeira conta padrão do anvil, só para teste local.
 
 **Esperado:** 13 linhas ✅ e 9 linhas ⛔, cada bloqueio com o código e o motivo. No fim: `Sofia recebeu US$ 28.947,50`. O relatório fica em `contracts/demo/ultima-demo.md`.
 
-**Na Sepolia:** use uma carteira **só de teste**, com cerca de 0,05 ETH de faucet. Troque `RPC_URL` pelo nó da Sepolia e `CHAVE_GESTOR` pela chave dessa carteira, e nunca a coloque num arquivo do repositório. Os links do Etherscan saem no relatório e vão para o README.
+**Na Sepolia:** use uma carteira **só de teste**, com cerca de 0,05 ETH de faucet. Troque `$env:RPC_URL` pelo nó da Sepolia e `$env:CHAVE_GESTOR` pela chave dessa carteira, e nunca a coloque num arquivo do repositório. Os links do Etherscan saem no relatório e vão para o README.
 
 ## Se algo falhar
 
@@ -190,6 +196,7 @@ A chave acima é a primeira conta padrão do anvil, só para teste local.
 | `a execução de scripts foi desabilitada neste sistema` (ao ativar o `.venv`) | `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`, depois ative de novo |
 | `python` não é reconhecido / abre a Microsoft Store | Use `py` no lugar de `python`, ou instale o Python em python.org marcando "Add python.exe to PATH" |
 | `uvicorn` ou `pytest` não é reconhecido | Use `python -m uvicorn …` e `python -m pytest …`, com o `(.venv)` ativo |
+| `bash.exe` não encontrado (passo 5) | `where.exe git` mostra onde o Git está; use `…\Git\bin\bash.exe` dessa pasta |
 | `forge` / `anvil` não é reconhecido | Feche e abra o terminal (ou rode de novo a linha `$env:Path += …` do passo 0.3) |
 | `No such file or directory` com `backend/` | A API foi para a raiz: rode os comandos na pasta principal do repositório, sem `cd backend` |
 | `429 limite_excedido` no testador | Suba a API com `SANDBOX_LIMITE_POR_HORA` = 1000 (passo 3) |
