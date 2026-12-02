@@ -1,0 +1,27 @@
+# Contratos da rede de teste (Sepolia). Dados FICTÍCIOS.
+# Dependências copiadas em lib/ (só licenças permissivas): OpenZeppelin 5.1.0 (MIT) e forge-std 1.9.4 (MIT).
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.24"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 200
+remappings = [
+    "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
+    "forge-std/=lib/forge-std/src/",
+]
+
+[fuzz]
+runs = 1000
+
+[invariant]
+runs = 128
+depth = 60
+fail_on_revert = false
+
+[lint]
+lint_on_build = false

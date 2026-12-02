@@ -1,0 +1,4 @@
+-r requirements-ancora.txt   # inclui requirements.txt + eth-account (testes da âncora)
+pytest==9.2.0           # MIT
+# Sem httpx: ele depende do certifi (MPL-2.0, copyleft). Os testes da API usam
+# tests/cliente.py, um cliente ASGI de ~100 linhas só com a biblioteca padrão.

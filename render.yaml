@@ -1,0 +1,31 @@
+# Blueprint do Render para a demo pública do Cartório Digital (dados FICTÍCIOS).
+# No Render: New → Blueprint → escolha este repositório e a branch. Nada de segredo aqui.
+services:
+  - type: web
+    name: cartorio-digital
+    runtime: python
+    plan: free
+    # requirements-ancora.txt = requirements.txt + eth-account (âncora opcional; sem as variáveis, fica desligada)
+    buildCommand: pip install -r requirements-ancora.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/saude
+    envVars:
+      # O Render usa 3.14 por padrão em serviços novos; fixamos a versão testada.
+      - key: PYTHON_VERSION
+        value: "3.13.5"
+      - key: DEMO_MODE
+        value: "1"
+      - key: SANDBOX_LIMITE_POR_HORA
+        value: "20"
+      - key: SANDBOX_TTL_HORAS
+        value: "24"
+      - key: SANDBOX_SAL
+        generateValue: true
+      # Âncora na Sepolia (opcional). Sem estas três, a rota responde "âncora desativada".
+      # Preencha no painel do Render (Environment), NUNCA neste arquivo.
+      - key: SEPOLIA_RPC_URL
+        sync: false
+      - key: ANCORA_PRIVATE_KEY
+        sync: false
+      - key: ANCORA_CONTRATO
+        sync: false

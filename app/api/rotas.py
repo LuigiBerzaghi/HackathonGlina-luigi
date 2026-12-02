@@ -1,0 +1,700 @@
+"""Rotas REST. Cabeçalhos em toda chamada (menos criar sandbox):
+    X-Sandbox: id do sandbox do visitante
+    X-Persona: chave da pessoa que está agindo (troca de persona da demo)
+A permissão é conferida NO SERVIDOR, em cada ação, a partir da persona.
+"""
+from __future__ import annotations
+
+import os
+from typing import Any, Literal
+
+from fastapi import APIRouter, Header, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+
+from app.api.erros_http import RESPOSTAS_ERRO, ErroOut
+from app.db import transacao
+from app.dominio import estados
+from app.dominio.erros import PermissaoNegada, RegraViolada
+from app.motor import parecer as motor_parecer
+from app.motor import regras as motor_regras
+from app.servicos import auditoria, cartorio, consultas, mercado, relogio, sandboxes, seeds
+from app.servicos.acoes import executar_acao
+
+# Toda rota documenta 403, 404, 409 e 422 com o mesmo modelo de erro (ErroOut).
+r = APIRouter(responses=RESPOSTAS_ERRO)
+
+
+def _f(request: Request):
+    return request.app.state.fabrica
+
+
+def _acao(request: Request, sb: str, persona: str | None, acao: str, objeto: str, fn):
+    return executar_acao(_f(request), sb, persona, acao, objeto, fn)
+
+
+def _ler(request: Request, sb: str, persona: str | None, fn):
+    with transacao(_f(request)) as s:
+        ator = cartorio.pessoa(s, sb, persona) if persona else None
+        return fn(s, ator)
+
+
+SB = Header(..., alias="X-Sandbox")
+PERSONA = Header(..., alias="X-Persona")
+
+
+# ------------------------------------------------------------------ corpos
+class IndicacaoIn(BaseModel):
+    beneficiario: str
+    percentual: float
+    representante: str | None = None
+    observacao: str | None = Field(
+        None, max_length=500,
+        description="Instrução do titular para ESTE beneficiário. Só ele (ou o representante) vê, "
+                    "e só depois de verificar a identidade. Nunca entra na trilha de auditoria.")
+    canais: list[Literal["email", "sms", "whatsapp"]] = Field(
+        default=["email", "sms"], min_length=1,
+        description="Por onde avisar este beneficiário (ou o representante) quando houver um evento.")
+
+
+class InstrucaoIn(BaseModel):
+    indicacoes: list[IndicacaoIn]
+    guardioes: list[str]
+    observacao: str | None = None
+
+
+class EventoIn(BaseModel):
+    titular: str
+    jurisdicao_obito: str
+    documentos: list[dict[str, Any]] = []
+
+
+class DocumentoIn(BaseModel):
+    documento: dict[str, Any]
+
+
+class IdentidadeIn(BaseModel):
+    documento: dict[str, Any]
+    placar_facial_simulado: float = Field(ge=0, le=1)
+    outros_documentos: list[dict[str, Any]] = []
+
+
+class CodigoIn(BaseModel):
+    codigo: str
+
+
+class RevisaoIn(BaseModel):
+    decisao: str  # concluir | dispensar | negar
+    justificativa: str
+
+
+class ContestacaoIn(BaseModel):
+    motivo: str
+    quinhao_id: int | None = None
+
+
+class ContatoIn(BaseModel):
+    canal: str = Field(description="telefone | email | whatsapp | sms | presencial | carta")
+    resultado: str = Field(description="localizado | sem_resposta | dados_desatualizados")
+    nota: str | None = Field(None, max_length=500, description="Anotação livre. NÃO vai para a trilha.")
+
+
+class RecusaIn(BaseModel):
+    motivo: str = Field(min_length=1, max_length=1000)
+
+
+class ArquivamentoIn(BaseModel):
+    justificativa: str
+    documento_externo: str
+
+
+class DecisaoIn(BaseModel):
+    decisao: str  # procedente | improcedente
+    justificativa: str
+    documento_externo: str
+
+
+class EscolhaIn(BaseModel):
+    saida: str
+
+
+class RelogioIn(BaseModel):
+    dias: float = Field(gt=0, le=400)
+
+
+class RegraIn(BaseModel):
+    yaml: str
+
+
+class SimularIn(BaseModel):
+    jurisdicao_obito: str
+    residencia: str
+    idade: int | None = Field(None, ge=0, le=150)
+    valor_usd: float = Field(10000, ge=0)
+
+
+class SouBeneficiarioIn(BaseModel):
+    nome: str
+    data_nascimento: str
+
+
+class TransferenciaIn(BaseModel):
+    para: str = Field(description="Endereço (0x…) da carteira de destino, como em GET /mercado/carteiras")
+    cotas: int = Field(ge=0)
+
+
+class OfertaIn(BaseModel):
+    cotas: int = Field(ge=0, description="Quantas cotas pôr à venda (ficam reservadas até cancelar ou liquidar)")
+
+
+class PropostaIn(BaseModel):
+    preco_por_cota_usd: float = Field(gt=0, le=1_000_000, description="Preço por cota, em dólares (ex.: 9.75)")
+
+
+class AprovacaoIn(BaseModel):
+    aprovada: bool
+    motivo: str = Field(description="Código curto, sem dados pessoais: cadastro_concluido, cadastro_vencido…")
+
+
+class VerificarIn(BaseModel):
+    de: str
+    para: str
+    cotas: int = Field(ge=0)
+
+
+def _centavos(usd: float) -> int:
+    return round(usd * 100)
+
+
+# ------------------------------------------------------------------ demo
+_resposta_429 = {"model": ErroOut, "description": "Limite de demos por IP por hora (SANDBOX_LIMITE_POR_HORA).",
+                 "content": {"application/json": {"example": {
+                     "erro": "limite_excedido", "mensagem": "Você já criou 20 demos na última hora (limite 20).",
+                     "limite_por_hora": 20}}}}
+
+
+@r.post("/demo/sandbox", tags=["demo"], summary="Cria uma cópia só sua das duas famílias",
+        responses={429: _resposta_429})
+def criar_sandbox(request: Request):
+    origem = sandboxes.hash_origem(sandboxes.ip_da_requisicao(request.headers,
+                                                              request.client.host if request.client else None))
+    with transacao(_f(request)) as s:
+        sandboxes.conferir_limite(s, origem)
+        sb = seeds.criar_sandbox(s, origem_hash=origem)
+        return {"sandbox": sb, "personas": consultas.personas(s, sb)}
+
+
+@r.get("/demo/personas", tags=["demo"])
+def personas(request: Request, sb: str = SB):
+    return _ler(request, sb, None, lambda s, _: consultas.personas(s, sb))
+
+
+@r.get("/demo/documentos", tags=["demo"], summary="Documentos FICTÍCIOS que a persona tem para enviar")
+def biblioteca(persona: str = PERSONA):
+    from app.servicos import documentos
+    return [d | {"assinatura_confere": documentos.verificar(d)} for d in seeds.biblioteca(persona)]
+
+
+@r.get("/demo/relogio", tags=["demo"], summary="Hora do sandbox em UTC e em Brasília, e quanto está adiantado")
+def ver_relogio(request: Request, sb: str = SB):
+    return _ler(request, sb, None, lambda s, _: consultas.relogio(s, sb))
+
+
+@r.get("/demo/roteiro", tags=["demo"],
+        summary="Passos das jornadas da Sofia e da família Moretti (persona, rota, corpo, o que esperar)")
+def roteiro_demo():
+    from app.servicos import roteiro
+    return roteiro.roteiro()
+
+
+@r.post("/demo/relogio/avancar", tags=["demo"], summary="Avança o relógio do sandbox (pular prazos)")
+def avancar_relogio(corpo: RelogioIn, request: Request, sb: str = SB):
+    def fn(s, _):
+        novo = relogio.avancar(s, sb, corpo.dias)
+        auditoria.registrar(s, sb, objeto=f"sandbox:{sb[:8]}", acao="avancar_relogio_demo", papel="sistema",
+                            detalhe={"dias": corpo.dias})
+        prontos = cartorio.sincronizar(s, sb)
+        return relogio.estado(s, sb) | {"quinhoes_prontos": prontos}
+    return _acao(request, sb, None, "avancar_relogio", "sandbox", fn)
+
+
+@r.post("/demo/relogio/voltar", tags=["demo"],
+        summary="Zera o avanço do relógio (auditado). Nunca volta antes do último registro da trilha")
+def voltar_relogio(request: Request, sb: str = SB):
+    def fn(s, _):
+        res = relogio.voltar(s, sb)
+        auditoria.registrar(s, sb, objeto=f"sandbox:{sb[:8]}", acao="voltar_relogio_demo", papel="sistema",
+                            detalhe=res)
+        est = relogio.estado(s, sb)
+        msg = ("Relógio de volta ao horário real." if res["zerado"] else
+               f"Já há registros feitos com o relógio adiantado; ele voltou só até o último deles "
+               f"(ainda {est['adiantado_em_dias']:g} dia(s) à frente) para a trilha nunca andar para trás. "
+               "Para recomeçar do zero, crie um sandbox novo.")
+        return est | res | {"mensagem": msg}
+    return _acao(request, sb, None, "voltar_relogio", "sandbox", fn)
+
+
+def demo_ativa() -> bool:
+    """DEMO_MODE=1 (padrão na demo pública) liga as rotas que só existem para demonstração."""
+    return os.getenv("DEMO_MODE", "1") == "1"
+
+
+@r.post("/demo/simular-adulteracao", tags=["demo"],
+        summary="⚠️ ROTA DE DEMONSTRAÇÃO: simula um invasor alterando a trilha direto no banco",
+        description="**Rota de demonstração.** Só funciona com a variável `DEMO_MODE=1` (o padrão na demo "
+                    "pública); com qualquer outro valor responde 403. Simula alguém com acesso direto ao banco "
+                    "alterando uma linha antiga da trilha, para mostrar que `GET /auditoria/verificar` detecta. "
+                    "Afeta só o sandbox do cabeçalho `X-Sandbox`. Nunca habilite fora da demo.")
+def simular_adulteracao(request: Request, sb: str = SB):
+    if not demo_ativa():
+        raise PermissaoNegada("Rota de demonstração desativada neste servidor (DEMO_MODE diferente de 1).",
+                              regra="demo_mode")
+    with transacao(_f(request)) as s:
+        # registra ANTES que a adulteração é uma simulação da demo (a cadeia vai quebrar numa linha antiga)
+        auditoria.registrar(s, sb, objeto=f"sandbox:{sb[:8]}", acao="simular_adulteracao_demo", papel="sistema",
+                            detalhe={"aviso": "adulteracao simulada para demonstracao"})
+        s.execute(text("DROP TRIGGER IF EXISTS auditoria_sem_update"))
+        s.execute(text("UPDATE auditoria SET papel = 'adulterado' WHERE seq = (SELECT MIN(seq) FROM auditoria "
+                       "WHERE sandbox_id = :sb AND acao = 'publicar')"), {"sb": sb})
+        from app.db import TRIGGERS_AUDITORIA
+        s.execute(text(TRIGGERS_AUDITORIA[0]))
+    return {"feito": True, "dica": "Agora chame GET /auditoria/verificar"}
+
+
+@r.post("/publico/sou-beneficiario", tags=["publico"],
+        summary="Para quem acha que é beneficiário. NUNCA confirma se existe algo.")
+def sou_beneficiario(corpo: SouBeneficiarioIn):
+    return {"mensagem": "Obrigado. Se houver algo em seu nome, entraremos em contato pelos canais cadastrados "
+                        "pelo titular. Por segurança, não confirmamos a existência de investimentos por aqui."}
+
+
+# ------------------------------------------------------------------ titular
+@r.get("/titular/sucessao", tags=["titular"])
+def minha_sucessao(request: Request, sb: str = SB, persona: str = PERSONA):
+    return _ler(request, sb, persona, lambda s, a: consultas.minha_sucessao(s, sb, a))
+
+
+@r.post("/titular/instrucoes", tags=["titular"], summary="Publica nova versão (a anterior vira SUBSTITUIDA)")
+def publicar(corpo: InstrucaoIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        inst = cartorio.publicar_instrucao(s, sb, a, [i.model_dump() for i in corpo.indicacoes],
+                                           corpo.guardioes, corpo.observacao)
+        return consultas._instrucao_dict(s, inst)
+    return _acao(request, sb, persona, "publicar_instrucao", f"titular:{persona}", fn)
+
+
+@r.post("/titular/instrucoes/revogar", tags=["titular"])
+def revogar(request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "revogar_instrucao", f"titular:{persona}",
+                 lambda s, a: consultas._instrucao_dict(s, cartorio.revogar_instrucao(s, sb, a)))
+
+
+@r.post("/titular/prova-de-vida", tags=["titular"], summary="Estou bem: fecha alertas e revoga caso aberto")
+def prova_de_vida(request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "provar_vida", f"titular:{persona}",
+                 lambda s, a: cartorio.provar_vida(s, sb, a))
+
+
+# ------------------------------------------------------------------ sistema
+@r.post("/sistema/verificar-inatividade", tags=["sistema"])
+def inatividade(request: Request, sb: str = SB):
+    return _acao(request, sb, None, "verificar_inatividade", "sistema",
+                 lambda s, _: {"alertas_abertos": cartorio.verificar_inatividade(s, sb)})
+
+
+@r.post("/sistema/limpar-sandboxes", tags=["sistema"],
+        summary="Apaga sandboxes com mais de SANDBOX_TTL_HORAS (24 h). Também roda ao iniciar o servidor")
+def limpar_sandboxes(request: Request):
+    with transacao(_f(request)) as s:
+        return {"removidos": sandboxes.limpar_antigos(s), "ttl_horas": sandboxes.ttl_horas()}
+
+
+@r.post("/sistema/busca-ativa", tags=["sistema"],
+        summary="Abre a busca ativa de quem não usou o código em `localizacao_dias` (também roda no sincronizar)")
+def busca_ativa(request: Request, sb: str = SB):
+    return _acao(request, sb, None, "busca_ativa", "sistema",
+                 lambda s, _: {"buscas_abertas": cartorio.atualizar_buscas_ativas(s, sb)})
+
+
+# ------------------------------------------------------------------ assessor
+@r.get("/assessor/fila", tags=["assessor"], summary="Busca ativa: beneficiários que não responderam")
+def fila_assessor(request: Request, sb: str = SB, persona: str = PERSONA):
+    return _ler(request, sb, persona, lambda s, a: consultas.fila_assessor(s, sb, a))
+
+
+@r.post("/quinhoes/{quinhao_id}/contatos", tags=["assessor"],
+        summary="Assessor registra uma tentativa de contato (auditada; 'localizado' reenvia o código)")
+def contato(quinhao_id: int, corpo: ContatoIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        ct = cartorio.registrar_contato(s, sb, a, quinhao_id, corpo.canal, corpo.resultado, corpo.nota)
+        return {"contato_id": ct.id, "resultado": ct.resultado,
+                "busca_concluida": ct.resultado == "localizado"}
+    return _acao(request, sb, persona, "registrar_contato", f"quinhao:{quinhao_id}", fn)
+
+
+# ------------------------------------------------------------------ evento / caso
+@r.post("/eventos", tags=["caso"], summary="Comunicar falecimento (gera protocolo)")
+def comunicar(corpo: EventoIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        c = cartorio.comunicar_evento(s, sb, a, corpo.titular, corpo.jurisdicao_obito, corpo.documentos)
+        return {"caso_id": c.id, "protocolo": c.protocolo, "estado": c.estado}
+    return _acao(request, sb, persona, "comunicar_evento", f"titular:{corpo.titular}", fn)
+
+
+@r.post("/casos/{caso_id}/documentos", tags=["caso"])
+def doc_evento(caso_id: int, corpo: DocumentoIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "enviar_documento_evento", f"caso:{caso_id}",
+                 lambda s, a: {"estado": cartorio.enviar_documento_evento(s, sb, a, caso_id, corpo.documento).estado})
+
+
+@r.get("/casos", tags=["caso"])
+def listar_casos(request: Request, sb: str = SB, persona: str = PERSONA):
+    return _ler(request, sb, persona, lambda s, a: consultas.casos(s, sb, a))
+
+
+@r.get("/casos/{caso_id}", tags=["caso"])
+def ver_caso(caso_id: int, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _ler(request, sb, persona, lambda s, a: consultas.caso(s, sb, a, caso_id))
+
+
+@r.post("/casos/{caso_id}/confirmacoes", tags=["caso"], summary="Guardião confirma o evento")
+def confirmar(caso_id: int, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "confirmar_evento", f"caso:{caso_id}",
+                 lambda s, a: {"estado": cartorio.confirmar_evento(s, sb, a, caso_id).estado})
+
+
+@r.post("/casos/{caso_id}/recusas", tags=["caso"],
+        summary="Guardião DISCORDA do evento (vai para a trilha e para o analista)")
+def recusar(caso_id: int, corpo: RecusaIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        caso = cartorio.recusar_evento(s, sb, a, caso_id, corpo.motivo)
+        return {"estado": caso.estado, "recusas": cartorio.total_recusas(s, caso.id),
+                "confirmacoes_necessarias": caso.confirmacoes_necessarias}
+    return _acao(request, sb, persona, "recusar_evento", f"caso:{caso_id}", fn)
+
+
+@r.post("/casos/{caso_id}/arquivamento", tags=["analista"],
+        summary="Analista arquiva caso em impasse, citando documento externo (nada é executado)")
+def arquivar(caso_id: int, corpo: ArquivamentoIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "arquivar_caso", f"caso:{caso_id}",
+                 lambda s, a: {"estado": cartorio.arquivar_caso(s, sb, a, caso_id, corpo.justificativa,
+                                                                 corpo.documento_externo).estado})
+
+
+@r.post("/casos/{caso_id}/contestacoes", tags=["caso"])
+def contestar(caso_id: int, corpo: ContestacaoIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        c = cartorio.contestar(s, sb, a, caso_id, corpo.motivo, corpo.quinhao_id)
+        return {"contestacao_id": c.id, "alcance": c.alcance}
+    return _acao(request, sb, persona, "contestar", f"caso:{caso_id}", fn)
+
+
+@r.post("/contestacoes/{contestacao_id}/decisao", tags=["analista"])
+def decidir(contestacao_id: int, corpo: DecisaoIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        c = cartorio.decidir_contestacao(s, sb, a, contestacao_id, corpo.decisao, corpo.justificativa,
+                                         corpo.documento_externo)
+        return {"estado": c.estado, "decisao": c.decisao}
+    return _acao(request, sb, persona, "decidir_contestacao", f"contestacao:{contestacao_id}", fn)
+
+
+# ------------------------------------------------------------------ beneficiário
+@r.post("/acesso", tags=["beneficiario"], summary="Entrar com o código da mensagem")
+def acessar(corpo: CodigoIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "acessar", "acesso",
+                 lambda s, a: {"quinhao_id": cartorio.acessar_por_codigo(s, sb, a, corpo.codigo).id})
+
+
+@r.get("/meus-quinhoes", tags=["beneficiario"])
+def meus(request: Request, sb: str = SB, persona: str = PERSONA):
+    return _ler(request, sb, persona, lambda s, a: consultas.meus_quinhoes(s, sb, a))
+
+
+@r.get("/caixa-de-entrada", tags=["beneficiario"], summary="E-mail, SMS e WhatsApp simulados")
+def caixa(request: Request, sb: str = SB, persona: str = PERSONA):
+    return _ler(request, sb, persona, lambda s, a: consultas.caixa_de_entrada(s, sb, a))
+
+
+@r.get("/quinhoes/{quinhao_id}", tags=["beneficiario"])
+def ver_quinhao(quinhao_id: int, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _ler(request, sb, persona, lambda s, a: consultas.quinhao(s, sb, a, quinhao_id))
+
+
+@r.post("/quinhoes/{quinhao_id}/identidade", tags=["beneficiario"])
+def identidade(quinhao_id: int, corpo: IdentidadeIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "enviar_identidade", f"quinhao:{quinhao_id}",
+                 lambda s, a: {"estado": cartorio.enviar_identidade(
+                     s, sb, a, quinhao_id, corpo.documento, corpo.placar_facial_simulado,
+                     corpo.outros_documentos).estado})
+
+
+@r.post("/quinhoes/{quinhao_id}/documentos", tags=["beneficiario"])
+def doc_quinhao(quinhao_id: int, corpo: DocumentoIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "enviar_documento", f"quinhao:{quinhao_id}",
+                 lambda s, a: {"estado": cartorio.enviar_documento(s, sb, a, quinhao_id, corpo.documento).estado})
+
+
+@r.get("/quinhoes/{quinhao_id}/simulacao", tags=["beneficiario"], summary="Portabilidade × resgate, com a conta")
+def simulacao(quinhao_id: int, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        consultas.quinhao(s, sb, a, quinhao_id)  # mesma checagem de acesso
+        q = cartorio._obter(s, cartorio.Quinhao, quinhao_id, sb)
+        if a.id in {q.beneficiario_id, q.representante_id} and not q.identidade_verificada:
+            raise PermissaoNegada("Confirme sua identidade primeiro.")
+        return cartorio.simular_saidas(s, q)
+    return _ler(request, sb, persona, fn)
+
+
+@r.post("/quinhoes/{quinhao_id}/escolha", tags=["beneficiario"])
+def escolher(quinhao_id: int, corpo: EscolhaIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "escolher_saida", f"quinhao:{quinhao_id}",
+                 lambda s, a: {"estado": cartorio.escolher_saida(s, sb, a, quinhao_id, corpo.saida).estado})
+
+
+# ------------------------------------------------------------------ analista / executor
+@r.get("/analista/fila", tags=["analista"])
+def fila_analista(request: Request, sb: str = SB, persona: str = PERSONA):
+    return _ler(request, sb, persona, lambda s, a: consultas.fila_analista(s, sb, a))
+
+
+@r.post("/quinhoes/{quinhao_id}/revisao", tags=["analista"])
+def revisar(quinhao_id: int, corpo: RevisaoIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "revisar", f"quinhao:{quinhao_id}",
+                 lambda s, a: {"estado": cartorio.revisar(s, sb, a, quinhao_id, corpo.decisao,
+                                                          corpo.justificativa).estado})
+
+
+@r.get("/executor/fila", tags=["executor"])
+def fila_executor(request: Request, sb: str = SB, persona: str = PERSONA):
+    return _ler(request, sb, persona, lambda s, a: consultas.fila_executor(s, sb, a))
+
+
+@r.post("/quinhoes/{quinhao_id}/executar", tags=["executor"])
+def executar(quinhao_id: int, request: Request, sb: str = SB, persona: str = PERSONA,
+             chave: str = Header(..., alias="Idempotency-Key")):
+    def fn(s, a):
+        ex = cartorio.executar(s, sb, a, quinhao_id, chave)
+        return {"execucao_id": ex.id, "tipo": ex.tipo, "detalhes": ex.detalhes}
+    return _acao(request, sb, persona, "executar", f"quinhao:{quinhao_id}", fn)
+
+
+# ------------------------------------------------------------------ auditoria
+@r.get("/auditoria", tags=["auditoria"])
+def trilha(request: Request, caso: int | None = None, sb: str = SB, persona: str = PERSONA):
+    return _ler(request, sb, persona, lambda s, a: consultas.trilha(s, sb, a, caso))
+
+
+@r.get("/auditoria/verificar", tags=["auditoria"], summary="Recalcula a cadeia de hash")
+def verificar(request: Request, sb: str = SB):
+    return _ler(request, sb, None, lambda s, _: auditoria.verificar(s, sb))
+
+
+@r.get("/auditoria/invariantes", tags=["auditoria"], summary="Confere as 8 invariantes agora")
+def invariantes(request: Request, sb: str = SB):
+    from app.servicos import invariantes as inv
+
+    def fn(s, _):
+        violacoes = inv.checar(s, sb)
+        return {"ok": not violacoes, "violacoes": violacoes,
+                "invariantes": {str(k): t for k, t in inv.DESCRICAO.items()}}
+    return _ler(request, sb, None, fn)
+
+
+@r.get("/auditoria/ancora", tags=["auditoria"],
+        summary="Estado da âncora na Sepolia e as ancoragens deste sandbox (opcional)")
+def ancora_status(request: Request, sb: str = SB):
+    from app.models import Auditoria
+    from app.servicos import ancora
+    from sqlalchemy import select as _select
+
+    def fn(s, _):
+        eventos = s.scalars(_select(Auditoria).where(Auditoria.sandbox_id == sb, Auditoria.acao == "ancorar_trilha")
+                            .order_by(Auditoria.seq.desc())).all()
+        return ancora.status() | {"ancoragens": [e.detalhe | {"seq": e.seq, "instante": consultas._iso(e.instante)}
+                                                 for e in eventos]}
+    return _ler(request, sb, None, fn)
+
+
+@r.post("/auditoria/ancorar", tags=["auditoria"],
+        summary="Publica o último hash da trilha na Sepolia. Sem configuração, responde 'âncora desativada'",
+        responses={502: {"model": ErroOut, "description": "O nó RPC da Sepolia não respondeu ou recusou."}})
+def ancorar(request: Request, sb: str = SB, persona: str = PERSONA):
+    from app.servicos import ancora
+
+    def fn(s, a):
+        if a is None or a.tipo not in {"auditor", "analista"}:
+            raise PermissaoNegada("Só a auditoria ou um analista ancoram a trilha.")
+        st = ancora.status()
+        if not st["ativa"]:
+            return st | {"ancorado": False}
+        cadeia = auditoria.verificar(s, sb)
+        if not cadeia["integra"]:
+            raise RegraViolada(f"A trilha não fecha (quebra no evento {cadeia['quebra_no_seq']}). "
+                               "Não ancoramos o hash de uma trilha adulterada.", regra="trilha_integra")
+        res = ancora.publicar(sb, cadeia["ultimo_hash"])
+        # O hash ancorado cobre a trilha ATÉ o evento anterior a este registro.
+        auditoria.registrar(s, sb, objeto=f"sandbox:{sb[:8]}", acao="ancorar_trilha", papel=a.tipo, ator_id=a.id,
+                            detalhe={"tx": res["tx"], "hash_ancorado": res["hash_ancorado"],
+                                     "eventos_cobertos": cadeia["eventos"], "rede": "sepolia",
+                                     "contrato": res["contrato"]})
+        return st | res | {"ancorado": True, "eventos_cobertos": cadeia["eventos"]}
+    return _acao(request, sb, persona, "ancorar_trilha", "auditoria", fn)
+
+
+# ------------------------------------------------------------------ mercado secundário (ponte com o D-9)
+@r.get("/mercado", tags=["mercado"],
+       summary="Parâmetros, regra de preço e ofertas com o histórico de propostas")
+def mercado_painel(request: Request, sb: str = SB):
+    return _ler(request, sb, None, lambda s, _: mercado.painel(s, sb))
+
+
+@r.get("/mercado/carteiras", tags=["mercado"],
+       summary="A lista de aprovados como a rede a veria: endereço -> sim/não, sem nome nem país")
+def mercado_carteiras(request: Request, sb: str = SB):
+    return _ler(request, sb, None, lambda s, _: mercado.lista_publica(s, sb))
+
+
+@r.get("/mercado/minha-carteira", tags=["mercado"],
+       summary="Saldo, reservado, permanência, carência herdada e movimentos da persona")
+def mercado_minha_carteira(request: Request, sb: str = SB, persona: str = PERSONA):
+    return _ler(request, sb, persona, lambda s, a: mercado.minha_carteira(s, sb, a))
+
+
+@r.get("/mercado/ofertas/{oferta_id}", tags=["mercado"], summary="Uma oferta e o histórico de propostas")
+def mercado_oferta(oferta_id: int, request: Request, sb: str = SB):
+    return _ler(request, sb, None, lambda s, _: mercado.oferta(s, sb, oferta_id))
+
+
+@r.get("/mercado/simulacao", tags=["mercado"],
+       summary="A regra econômica com números: faixa de preço, conta da venda e comparação com o resgate")
+def mercado_simulacao(request: Request, vendedor: str, cotas: int, preco_por_cota_usd: float | None = None,
+                      sb: str = SB):
+    preco = None if preco_por_cota_usd is None else _centavos(preco_por_cota_usd)
+    return _ler(request, sb, None, lambda s, _: mercado.simular_preco(s, sb, vendedor, cotas, preco))
+
+
+@r.post("/mercado/verificar", tags=["mercado"],
+        summary="Esta transferência passaria agora? Se não, o código e o motivo (como explicarTransferencia)")
+def mercado_verificar(corpo: VerificarIn, request: Request, sb: str = SB):
+    return _ler(request, sb, None, lambda s, _: mercado.verificar(s, sb, corpo.de, corpo.para, corpo.cotas))
+
+
+@r.post("/mercado/transferencias", tags=["mercado"],
+        summary="Transferência direta entre clientes: só passa se as duas carteiras estão aprovadas e as regras deixam")
+def mercado_transferir(corpo: TransferenciaIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "transferir_cotas", "mercado",
+                 lambda s, a: mercado.transferir(s, sb, a, corpo.para, corpo.cotas))
+
+
+@r.post("/mercado/ofertas", tags=["mercado"], summary="Pôr cotas à venda (ficam reservadas)")
+def mercado_ofertar(corpo: OfertaIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        o = mercado.ofertar(s, sb, a, corpo.cotas)
+        return mercado.oferta(s, sb, o.id)
+    return _acao(request, sb, persona, "ofertar", "mercado", fn)
+
+
+@r.post("/mercado/ofertas/{oferta_id}/propostas", tags=["mercado"],
+        summary="Propor um preço por cota, dentro da faixa [piso, cotação de tela]")
+def mercado_propor(oferta_id: int, corpo: PropostaIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        p = mercado.propor(s, sb, a, oferta_id, _centavos(corpo.preco_por_cota_usd))
+        return {"proposta_id": p.id, "estado": p.estado, "oferta": mercado.oferta(s, sb, oferta_id)}
+    return _acao(request, sb, persona, "propor", f"oferta:{oferta_id}", fn)
+
+
+@r.post("/mercado/propostas/{proposta_id}/aceite", tags=["mercado"],
+        summary="Quem vende aceita (na venda de um quinhão, o beneficiário ou o representante)")
+def mercado_aceitar(proposta_id: int, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        p = mercado.aceitar(s, sb, a, proposta_id)
+        return {"proposta_id": p.id, "estado": p.estado, "oferta": mercado.oferta(s, sb, p.oferta_id)}
+    return _acao(request, sb, persona, "aceitar_proposta", f"proposta:{proposta_id}", fn)
+
+
+@r.post("/mercado/propostas/{proposta_id}/liquidacao", tags=["mercado"],
+        summary="Liquida a proposta aceita (oferta comum). A venda de um quinhão é liquidada pelo executor")
+def mercado_liquidar(proposta_id: int, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "liquidar", f"proposta:{proposta_id}",
+                 lambda s, a: mercado.liquidar(s, sb, a, proposta_id))
+
+
+@r.post("/mercado/ofertas/{oferta_id}/cancelamento", tags=["mercado"], summary="Quem vende cancela a oferta")
+def mercado_cancelar_oferta(oferta_id: int, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "cancelar_oferta", f"oferta:{oferta_id}",
+                 lambda s, a: {"estado": mercado.cancelar_oferta(s, sb, a, oferta_id).estado})
+
+
+@r.post("/mercado/propostas/{proposta_id}/cancelamento", tags=["mercado"],
+        summary="Quem propôs desiste de uma proposta pendente")
+def mercado_cancelar_proposta(proposta_id: int, request: Request, sb: str = SB, persona: str = PERSONA):
+    return _acao(request, sb, persona, "cancelar_proposta", f"proposta:{proposta_id}",
+                 lambda s, a: {"estado": mercado.cancelar_proposta(s, sb, a, proposta_id).estado})
+
+
+@r.post("/mercado/carteiras/{endereco}/aprovacao", tags=["mercado"],
+        summary="Gestão (analista) põe ou tira uma carteira da lista de aprovados")
+def mercado_aprovacao(endereco: str, corpo: AprovacaoIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        c = mercado.gestor_definir_aprovacao(s, sb, a, endereco, corpo.aprovada, corpo.motivo)
+        return {"endereco": c.endereco, "aprovada": c.aprovada}
+    return _acao(request, sb, persona, "definir_aprovacao", "mercado", fn)
+
+
+@r.get("/mercado/codigos", tags=["mercado"],
+       summary="Os códigos de bloqueio (iguais aos dos contratos) com o motivo em português")
+def mercado_codigos():
+    from app.motor import mercado as motor_mercado
+    return [{"codigo": c, "nome": motor_mercado.NOMES[c], "motivo": motor_mercado.MENSAGENS[c]}
+            for c in sorted(motor_mercado.NOMES) if c != motor_mercado.OK]
+
+
+# ------------------------------------------------------------------ regras e motor
+@r.get("/regras", tags=["regras"])
+def listar_regras(request: Request, sb: str = SB):
+    return _ler(request, sb, None, lambda s, _: motor_regras.listar(s, sb))
+
+
+@r.get("/regras/exemplo-C", tags=["regras"], summary="O YAML da Jurisdição C, para colar ao vivo")
+def exemplo_c():
+    return {"yaml": (motor_regras.PASTA_REGRAS / "exemplos" / "C.yaml").read_text(encoding="utf-8")}
+
+
+@r.post("/regras", tags=["regras"], summary="Adiciona jurisdição ou nova versão — sem reprogramar")
+def nova_regra(corpo: RegraIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def fn(s, a):
+        if a is None or a.tipo != "analista":
+            raise PermissaoNegada("Só analistas cadastram regras.")
+        regra = motor_regras.ler_yaml(corpo.yaml)
+        motor_regras.salvar(s, sb, regra)
+        auditoria.registrar(s, sb, objeto=f"regra:{regra.jurisdicao}", acao="cadastrar_regra", papel="analista",
+                            ator_id=a.id, versoes_regras={regra.jurisdicao: regra.versao})
+        return regra.model_dump(mode="json")
+    return _acao(request, sb, persona, "cadastrar_regra", "regras", fn)
+
+
+@r.post("/motor/simular", tags=["regras"], summary="E se? Combina regras sem mexer em nenhum caso")
+def simular(corpo: SimularIn, request: Request, sb: str = SB):
+    def fn(s, _):
+        em = relogio.hoje(s, sb)
+        rc = motor_regras.combinar_caso(s, sb, em, corpo.jurisdicao_obito, [corpo.residencia])
+        rq = motor_regras.combinar_quinhao(s, sb, em, corpo.jurisdicao_obito, corpo.residencia, corpo.idade,
+                                           corpo.valor_usd, rc.contestacao_suspende)
+        return {
+            "jurisdicoes": rq.jurisdicoes, "versoes": rq.versoes,
+            "documentos_evento": rc.documentos_evento,
+            "confirmacoes": {"necessarias": rc.confirmacoes.valor, "fontes": rc.confirmacoes.fontes},
+            "documentos_beneficiario": rq.documentos,
+            "facial_minimo": {"valor": rq.facial_minimo.valor, "fontes": rq.facial_minimo.fontes},
+            "revisao": {"valor": rq.revisao.valor, "fontes": rq.revisao.fontes},
+            "prazo_contestacao_dias": {"valor": rq.prazo_dias.valor, "fontes": rq.prazo_dias.fontes},
+            "recebimento_direto": rq.recebimento_direto.valor, "menor": rq.menor,
+            "contestacao_suspende": {"valor": rc.contestacao_suspende.valor, "fontes": rc.contestacao_suspende.fontes},
+            "saidas_permitidas": motor_parecer.saidas_permitidas(rq),
+        }
+    return _ler(request, sb, None, fn)
+
+
+@r.get("/maquinas", tags=["regras"], summary="As máquinas de estados, como dados")
+def maquinas():
+    return {nome: estados.descrever(nome) for nome in estados.MAQUINAS}

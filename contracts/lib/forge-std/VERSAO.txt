@@ -1,0 +1,2 @@
+forge-std v1.9.4 (MIT OR Apache-2.0; usamos sob MIT), pasta src copiada sem alterações.
+Fonte: https://github.com/foundry-rs/forge-std/tree/v1.9.4

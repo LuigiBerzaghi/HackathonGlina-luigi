@@ -1,0 +1,21 @@
+# Jurisdição A — Aurora. FICTÍCIA: hipótese do laboratório, não é lei de país real.
+jurisdicao: A
+nome: Aurora
+versao: "2026.11.1"
+vigente_desde: 2026-01-01
+evento:
+  documentos: [atestado_obito]
+beneficiario:
+  documentos: [identidade, vinculo]
+  facial_minimo: 0.85
+confirmacoes: {necessarias: 2, de: 3}
+revisao_humana: recomendada          # pode ser dispensada com justificativa
+prazo_contestacao_dias: 15
+recebimento_direto: permitido
+maioridade: 18
+menor:
+  destino: custodia
+  resgate: vedado
+  revisao: recomendada
+  exige: [representante_legal]
+contestacao_suspende: quinhao

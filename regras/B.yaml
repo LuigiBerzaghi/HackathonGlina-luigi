@@ -1,0 +1,21 @@
+# Jurisdição B — Bruma. FICTÍCIA: hipótese do laboratório, não é lei de país real.
+jurisdicao: B
+nome: Bruma
+versao: "2026.11.1"
+vigente_desde: 2026-01-01
+evento:
+  documentos: [atestado_obito, certidao_registro_apostilada]
+beneficiario:
+  documentos: [identidade, vinculo, residencia_fiscal]
+  facial_minimo: 0.90
+confirmacoes: {necessarias: 2, de: 3}
+revisao_humana: obrigatoria          # nunca pode ser dispensada
+prazo_contestacao_dias: 30
+recebimento_direto: vedado           # residente não recebe cotas em carteira própria
+maioridade: 18
+menor:
+  destino: custodia
+  resgate: vedado
+  revisao: obrigatoria
+  exige: [representante_legal]
+contestacao_suspende: caso

@@ -1,0 +1,9 @@
+# Todas com licença permissiva (nada copyleft) — ver ../docs/licencas.md
+# Versões fixadas: as mesmas com que os testes passam (deploy reproduzível).
+fastapi==0.165.0        # MIT
+starlette==1.10.0       # BSD-3-Clause (vem com o FastAPI; fixada para não mudar sozinha)
+uvicorn==0.55.0         # BSD-3-Clause
+sqlalchemy==2.1.9       # MIT
+pydantic==2.14.4        # MIT
+pyyaml==6.0.4           # MIT
+cryptography==50.0.2    # Apache-2.0 OU BSD-3-Clause
