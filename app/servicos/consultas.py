@@ -209,7 +209,6 @@ def quinhao(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int) -> dict:
                                     .order_by(Auditoria.seq)).all()
     execucao = sessao.scalars(select(Execucao).where(Execucao.quinhao_id == q.id)).first()
     extra = {}
-    extra = {}
     if q.identidade_verificada:
         inst = sessao.get(Instrucao, caso_.instrucao_id)
         extra["comprovante"] = {
