@@ -26,6 +26,7 @@
     { id: 'myShares', label: 'Meus quinhões', icon: '◫', group: 'Para o cidadão' },
     { id: 'publicBeneficiary', label: 'Acho que sou beneficiário', icon: '○', group: 'Para o cidadão' },
     { id: 'reportDeath', label: 'Comunicar falecimento', icon: '＋', group: 'Para o cidadão' },
+    { id: 'protocol', label: 'Acompanhar protocolo', icon: '▤', group: 'Para o cidadão' },
     { id: 'owner', label: 'Minha sucessão', icon: '⌂', group: 'Para o titular' },
     { id: 'guardian', label: 'Confirmar ou discordar', icon: '✓', group: 'Guardiões e partes' },
     { id: 'contest', label: 'Contestar um caso', icon: '⚑', group: 'Guardiões e partes' },
@@ -44,6 +45,7 @@
       ['access', 'Acessar com código', 'Entre no seu caso e consulte mensagens recebidas.'],
       ['myShares', 'Meus quinhões', 'Acompanhe etapas, documentos e pareceres.'],
       ['reportDeath', 'Comunicar falecimento', 'Envie o comunicado e receba um protocolo.'],
+      ['protocol', 'Acompanhar protocolo', 'Consulte o estado do comunicado e complete documentos pendentes.'],
       ['publicBeneficiary', 'Acho que sou beneficiário', 'Deixe um contato; por segurança, a resposta é sempre igual.'],
     ]},
     { title: 'Para o titular', items: [
@@ -76,7 +78,7 @@
   };
 
   const iconFor = (page) => ({
-    access: '⌑', inbox: '✉', myShares: '◫', publicBeneficiary: '○', reportDeath: '＋', owner: '⌂',
+    protocol: '▤', access: '⌑', inbox: '✉', myShares: '◫', publicBeneficiary: '○', reportDeath: '＋', owner: '⌂',
     guardian: '✓', contest: '⚑', assessor: '⌕', analyst: '▤', executor: '⇢', market: '◉', audit: '⌘', rules: '§', demo: '◇', faq: '?',
   }[page] || '▦');
   const personName = (key) => state.personas.find(p => p.chave === key)?.nome || key || '—';
@@ -270,7 +272,7 @@
       <div class="field full"><span class="field-label">Documentos complementares</span><div class="checkbox-row">${extraEventDocs || '<span class="muted small">Não há documentos complementares disponíveis para esta combinação.</span>'}</div><small>Para Bruma, o cenário pede também certidão de registro apostilada.</small></div>
       <div class="field full"><span class="field-label">Informações de segurança</span><label class="checkbox-row"><input type="checkbox" name="confirmFiction" required> Confirmo que estou utilizando apenas dados e documentos fictícios.</label></div></div>
       <div class="form-actions"><button class="button button-dark" type="submit" ${eventDocs.length ? '' : 'disabled'}>Enviar comunicado</button><button class="button button-outline" type="button" data-page="services">Voltar aos serviços</button></div></form></div>
-      ${state.caseId ? `<div class="card"><div class="flex-between"><div><h2>Último protocolo desta sessão</h2><p class="muted small">Caso criado nesta sandbox.</p></div>${badge(`Caso #${state.caseId}`, 'success')}</div>${button('Acompanhar confirmações', 'guardian', 'outline')}</div>` : ''}`;
+      ${state.caseId ? `<div class="card"><div class="flex-between"><div><h2>Último protocolo desta sessão</h2><p class="muted small">Caso criado nesta sandbox.</p></div>${badge(`Caso #${state.caseId}`, 'success')}</div>${button('Acompanhar protocolo', 'protocol', 'outline')}</div>` : ''}`;
     return shell('Comunicar um falecimento', 'Envie um comunicado e receba um protocolo para acompanhar as próximas etapas.', content, 'reportDeath');
   }
 
@@ -370,12 +372,83 @@
     return candidates.map(key => { const p = state.personas.find(x => x.chave === key); return p ? `<option value="${p.chave}" ${p.chave===selected?'selected':''}>${esc(p.nome)}</option>` : ''; }).join('');
   }
 
+  const eventDocName = tipo => ({
+    atestado_obito: 'Atestado de óbito',
+    certidao_registro_apostilada: 'Certidão de registro apostilada',
+    declaracao_testemunhas: 'Declaração de testemunhas',
+  }[tipo] || titleCase(tipo));
+
+  const caseStateName = estado => ({
+    COMUNICADO: 'Documentação pendente',
+    AGUARDANDO_CONFIRMACOES: 'Aguardando confirmações',
+    EVENTO_CONFIRMADO: 'Evento confirmado',
+    EM_PARTILHA: 'Em partilha',
+    ANALISE_HUMANA: 'Em análise humana',
+    SUSPENSO: 'Suspenso',
+    ENCERRADO: 'Encerrado',
+    REVOGADO: 'Revogado',
+    ARQUIVADO: 'Arquivado',
+  }[estado] || titleCase(estado));
+
+  async function renderCasePage(page) {
+    const guardianView = page === 'guardian';
+    const title = guardianView ? 'Confirmação de falecimento' : 'Acompanhar protocolo';
+    const description = guardianView
+      ? 'Consulte o evento e manifeste-se somente quando estiver autorizado.'
+      : 'Consulte o andamento do comunicado, as pendências e as próximas etapas.';
+    const all = await api('/meus-casos');
+    const cases = guardianView ? all.filter(c => c.sou_guardiao || c.sou_comunicante) : all;
+    if (!cases.length) return shell(title, description,
+      '<div class="card">' + emptyState('Nenhum protocolo disponível neste perfil', 'Alterne para o comunicante, um guardião da instrução congelada ou o assessor para acompanhar um caso existente.', 'demo', 'Ver perfis de demonstração') + '</div>', page);
+    const c = cases.find(item => item.id === state.caseId) || cases[0];
+    state.caseId = c.id;
+    saveState();
+    const selector = cases.length > 1 ? '<div class="card"><div class="field"><label for="caseSelect">Protocolo</label><select id="caseSelect">' +
+      cases.map(item => '<option value="' + item.id + '"' + (item.id === c.id ? ' selected' : '') + '>' + esc(item.protocolo + ' · ' + item.titular) + '</option>').join('') + '</select></div></div>' : '';
+    const missing = c.documentos_evento_faltando || [];
+    const progress = Math.min(100, c.confirmacoes.feitas / Math.max(1, c.confirmacoes.necessarias) * 100);
+    const manifestation = c.sou_comunicante ? 'Comunicante — não pode confirmar' : !c.sou_guardiao ? 'Não é guardião' :
+      ({ pendente: 'Pendente', confirmou: 'Confirmou', discordou: 'Discordou' }[c.minha_manifestacao] || 'Não disponível');
+    const summary = '<div class="card"><div class="card-head"><div><h2>' + esc(c.protocolo + ' · ' + c.titular) + '</h2><p>Jurisdição do evento: ' + esc(c.jurisdicao_obito) + ' · instrução v' + esc(c.instrucao_congelada_versao) + '</p></div>' + badge(caseStateName(c.estado), c.estado === 'COMUNICADO' ? 'warning' : 'info') + '</div>' +
+      '<div class="data-row"><span>Perfil atual</span><strong>' + esc(personName(state.persona)) + '</strong></div>' +
+      '<div class="data-row"><span>Confirmações</span><strong>' + c.confirmacoes.feitas + ' de ' + c.confirmacoes.necessarias + ' necessárias</strong></div>' +
+      '<div class="data-row"><span>Discordâncias</span><strong>' + c.recusas.feitas + '</strong></div>' +
+      '<div class="data-row"><span>Sua manifestação</span><strong>' + esc(manifestation) + '</strong></div>' +
+      '<div class="progress-track mt-12" role="progressbar" aria-label="Confirmações recebidas" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round(progress) + '"><span style="width:' + progress + '%"></span></div></div>';
+    let documents = '<div class="card"><h2>Documentos do evento</h2>';
+    if (missing.length) {
+      documents += '<div class="notice warning mt-16"><div><strong>Documentação pendente</strong><br>Os guardiões só podem se manifestar após a aceitação de todos os documentos exigidos.</div></div><div class="data-list mt-12">' +
+        missing.map(tipo => '<div class="data-row"><span>' + esc(eventDocName(tipo)) + '</span>' + badge('Pendente', 'warning') + '</div>').join('') + '</div>';
+      if (c.pode_enviar_documentos_evento) {
+        const docs = await api('/demo/documentos');
+        state.docs = docs.filter(d => d.sobre === c.titular_chave && missing.includes(d.tipo) && d.assinatura_confere);
+        documents += state.docs.length ? '<div class="service-list mt-16">' + state.docs.map((d,i) =>
+          '<div class="service-list-item"><span class="service-list-icon">▤</span><span class="service-list-copy"><strong>' + esc(eventDocName(d.tipo)) + '</strong><small>' + esc(d.emissor) + ' · documento fictício com assinatura válida</small></span>' + button('Enviar documento', 'completeEvent:' + c.id + ':' + i, 'dark') + '</div>').join('') + '</div>' :
+          '<p class="help-text mt-16">Não há documentos válidos para estas pendências na gaveta deste perfil. Na demonstração, consulte Carlos Lima (assessor) para verificar se ele possui o documento. O caso permanece bloqueado se não houver documento válido.</p>';
+        if (state.persona !== 'carlos' && state.personas.some(p => p.chave === 'carlos')) documents += '<div class="form-actions">' + button('Acompanhar como Carlos (assessor)', 'caseAssessor', 'outline') + '</div>';
+      } else documents += '<p class="help-text mt-12">Somente o comunicante ou um assessor pode complementar os documentos.</p>';
+    } else documents += '<div class="notice success mt-16"><div><strong>Documentos exigidos aceitos.</strong><br>Nenhuma pendência documental do evento.</div></div>';
+    documents += '</div>';
+    let next = '';
+    if (guardianView && c.pode_manifestar) {
+      next = '<div class="card"><h2>O falecimento aconteceu?</h2><p class="muted small">Cada guardião se manifesta uma única vez. Sua ação ficará registrada na trilha de auditoria.</p><div class="form-actions">' +
+        button('Sim, confirmo', 'confirmEvent:' + c.id, 'dark') + button('Não, acredito que está vivo', 'refuseEvent:' + c.id, 'danger') + '</div></div>';
+    } else {
+      let message = c.sou_comunicante ? 'Você registrou este comunicado. Por segregação de funções, não pode confirmá-lo nem discordar dele como guardião.' :
+        c.minha_manifestacao === 'confirmou' || c.minha_manifestacao === 'discordou' ? 'Sua manifestação já foi registrada. Não é possível repetir a ação.' :
+        !c.sou_guardiao ? 'O perfil atual não é guardião desta instrução congelada.' :
+        c.estado === 'COMUNICADO' ? 'Aguarde a validação dos documentos para registrar sua manifestação.' :
+        c.estado === 'AGUARDANDO_CONFIRMACOES' ? 'Acesse a área dos guardiões para registrar sua manifestação.' : 'Este caso não está mais na etapa de confirmação.';
+      if (!guardianView && c.estado === 'AGUARDANDO_CONFIRMACOES' && !c.pode_manifestar) message += ' Aguarde as manifestações dos guardiões autorizados.';
+      next = '<div class="card"><h2>Próximas etapas</h2><div class="notice mt-16"><div>' + esc(message) + '</div></div><div class="form-actions">' +
+        (guardianView ? button('Acompanhar protocolo', 'protocol', 'outline') : c.pode_manifestar ? button('Registrar manifestação', 'guardian', 'dark') : '') +
+        button('Ver perfis de demonstração', 'demo', 'outline') + '</div></div>';
+    }
+    return shell(title, description, selector + summary + documents + next, page);
+  }
+
   async function renderGuardian() {
-    let c = null;
-    if (state.caseId) { try { c = await api(`/casos/${state.caseId}`); } catch (e) { if (e.status !== 404) throw e; } }
-    const content = !c ? `<div class="card">${emptyState('Nenhum caso disponível para manifestação', 'Crie um caso de demonstração como Pedro ou Carlos. O ID do caso será disponibilizado para os perfis de guardião.', 'reportDeath', 'Comunicar falecimento')}</div>` : `<div class="card"><div class="card-head"><div><h2>${esc(c.protocolo)} · ${esc(c.titular)}</h2><p>Jurisdição do evento: ${esc(c.jurisdicao_obito)} · instrução v${c.instrucao_congelada_versao}</p></div>${badge(titleCase(c.estado), 'info')}</div><div class="data-row"><span>Manifestações</span><strong>${c.confirmacoes.feitas} de ${c.confirmacoes.necessarias} necessárias</strong></div><div class="data-row"><span>Sua manifestação</span><strong>${esc(c.minha_manifestacao || 'Não é guardião')}</strong></div><div class="progress-track mt-12"><span style="width:${Math.min(100,c.confirmacoes.feitas/Math.max(1,c.confirmacoes.necessarias)*100)}%"></span></div></div>
-      <div class="card"><h2>O falecimento aconteceu?</h2><p class="muted small">Você se manifesta uma única vez. Quem comunicou o falecimento não pode confirmar nem discordar depois.</p><div class="form-actions">${button('Sim, confirmo', 'confirmEvent', 'dark', `data-case="${c.id}" ${c.minha_manifestacao?'disabled':''}`)}${button('Não, acredito que está vivo', 'refuseEvent', 'danger', `data-case="${c.id}" ${c.minha_manifestacao?'disabled':''}`)}</div><p class="help-text mt-12">A ação é registrada na trilha de auditoria e não pode ser repetida.</p></div>`;
-    return shell('Casos em que você é guardião', 'Analise o comunicado e registre sua manifestação sobre o evento.', content, 'guardian');
+    return renderCasePage('guardian');
   }
 
   async function renderContest() {
@@ -475,6 +548,7 @@
       case 'simulation': return renderSimulation(state.quinhaoId);
       case 'owner': return renderOwner();
       case 'guardian': return renderGuardian();
+      case 'protocol': return renderCasePage('protocol');
       case 'contest': return renderContest();
       case 'assessor': return renderAssessor();
       case 'analyst': return renderAnalyst();
@@ -497,6 +571,8 @@
       explainError(error);
     }
     root.focus({ preventScroll: true });
+    const caseSelect = $('#caseSelect');
+    if (caseSelect) caseSelect.addEventListener('change', () => { state.caseId = Number(caseSelect.value); saveState(); render(); });
     const score = $('#facialScore'); if (score) score.addEventListener('input', () => { $('#facialValue').textContent = Number(score.value).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}); });
     const percent1 = $('#percent1'); const percent2 = $('#percent2');
     if (percent1 && percent2) [percent1,percent2].forEach(el => el.addEventListener('input', () => { const sum = Number(percent1.value||0)+Number(percent2.value||0); $('#percentNotice').textContent = `Soma dos percentuais: ${sum}%. ${sum===100?'Tudo certo.':'A soma precisa ser 100%.'}`; $('#percentNotice').classList.toggle('warning', sum!==100); }));
@@ -540,10 +616,27 @@
         }
         case 'proofOfLife': await api('/titular/prova-de-vida', { method: 'POST', body: {} }); toast('Confirmação de vida registrada.', 'success'); state.page = 'owner'; break;
         case 'revokeInstruction': await api('/titular/instrucoes/revogar', { method: 'POST', body: {} }); toast('Instrução revogada.', 'success'); state.page = 'owner'; break;
-        case 'confirmEvent': await api(`/casos/${parts[0]}/confirmacoes`, { method: 'POST', body: {} }); toast('Manifestação registrada.', 'success'); state.page = 'guardian'; break;
+        case 'caseAssessor':
+          state.persona = 'carlos'; state.page = 'protocol'; break;
+        case 'completeEvent': {
+          const id = Number(parts[0]), index = Number(parts[1]);
+          if (!Number.isSafeInteger(id) || id <= 0 || id !== state.caseId) throw new Error('Protocolo inválido. Atualize a página.');
+          const c = await api('/casos/' + id);
+          const doc = state.docs[index];
+          if (!c.pode_enviar_documentos_evento || !doc?.assinatura_confere || doc.sobre !== c.titular_chave || !c.documentos_evento_faltando.includes(doc.tipo)) throw new Error('Este documento não está disponível para envio nesta etapa.');
+          await api('/casos/' + id + '/documentos', { method: 'POST', body: { documento: cleanDoc(doc) } });
+          toast('Documento enviado. O estado do protocolo foi atualizado.', 'success'); break;
+        }
+        case 'confirmEvent':
         case 'refuseEvent': {
-          const motivo = window.prompt('Informe o motivo da discordância (dado fictício):'); if (!motivo) return;
-          await api(`/casos/${parts[0]}/recusas`, { method: 'POST', body: { motivo } }); toast('Discordância registrada para análise.', 'success'); state.page = 'guardian'; break;
+          const id = Number(parts[0]);
+          if (!Number.isSafeInteger(id) || id <= 0 || id !== state.caseId) throw new Error('Protocolo inválido. Atualize a página.');
+          const c = await api('/casos/' + id);
+          if (!c.pode_manifestar) throw new Error('O perfil atual não pode se manifestar nesta etapa.');
+          const motivo = name === 'refuseEvent' ? window.prompt('Informe o motivo da discordância (dado fictício):') : null;
+          if (name === 'refuseEvent' && !motivo?.trim()) return;
+          await api('/casos/' + id + (name === 'confirmEvent' ? '/confirmacoes' : '/recusas'), { method: 'POST', body: name === 'confirmEvent' ? {} : { motivo: motivo.trim() } });
+          toast(name === 'confirmEvent' ? 'Manifestação registrada.' : 'Discordância registrada para análise.', 'success'); state.page = 'guardian'; break;
         }
         case 'execute': {
           const key = `ui-${crypto.randomUUID()}`;
@@ -593,7 +686,7 @@
     if (p.tipo === 'auditor') return 'audit';
     if (['antonio','giulia'].includes(key)) return 'owner';
     if (['helena','rui','beatriz','paolo','elena','bianchi'].includes(key)) return 'guardian';
-    if (['sofia','pedro','luca','chiara','marco'].includes(key)) return key === 'pedro' || key === 'marco' ? 'reportDeath' : 'access';
+    if (['sofia','pedro','luca','chiara','marco'].includes(key)) return key === 'pedro' || key === 'marco' ? (state.caseId ? 'protocol' : 'reportDeath') : 'access';
     return 'services';
   }
 
@@ -613,7 +706,7 @@
           if (!reportSourcesFor(get('titular')).includes(reporter)) throw new Error('Selecione um comunicante disponível.');
           const result = await api('/eventos', { method: 'POST', headers: { 'X-Persona': reporter }, body: { titular: get('titular'), jurisdicao_obito: get('jurisdicao_obito'), documentos: [doc, ...extraDocs] } });
           state.persona = reporter;
-          state.caseId = result.caso_id; saveState(); toast(`Comunicado registrado. Protocolo ${result.protocolo}.`, 'success'); state.page = 'guardian'; break;
+          state.caseId = result.caso_id; saveState(); toast(`Comunicado registrado. Protocolo ${result.protocolo}.`, 'success'); state.page = 'protocol'; break;
         }
         case 'publicBeneficiary': {
           const result = await api('/publico/sou-beneficiario', { method: 'POST', body: { nome: get('nome'), data_nascimento: get('data_nascimento') }, noSandbox: true, noPersona: true });
