@@ -13,3 +13,7 @@ Antes do merge: conferir CI, comparar com main oficial e obter revisão da equip
 ## Homologação e acessibilidade
 
 O commit `84a5974a8e7e96496914446de5b030f0c954a90f` passou nos quatro jobs ([CI](https://github.com/westery00/HackathonGlina-davi/actions/runs/46997041182)), incluindo 58 etapas Chromium. A revisão seguinte adiciona auditoria automatizada axe-core (WCAG 2/2.1 A/AA) em telas selecionadas e controle de transbordamento horizontal, com relatório JSON no artefato navegador-diagnostico. Essa auditoria não substitui teste humano por teclado, contraste em situações reais ou revisão de leitores de tela. Verifique o novo CI antes de aprovar.
+
+## Correções de acessibilidade após CI
+
+A execução [46997735115](https://github.com/westery00/HackathonGlina-davi/actions/runs/46997735115) confirmou 58 etapas funcionais e nenhuma rolagem horizontal da página nas 19 telas avaliadas, mas detectou duas violações sérias: região rolável de auditoria sem foco por teclado e contraste do texto em opções desabilitadas de guardião. Correção: regiões de tabela com nome acessível e tabindex, foco visível e estado desabilitado sem opacidade que reduza o contraste do texto. O teste original permanece exigindo zero violações sérias/críticas.

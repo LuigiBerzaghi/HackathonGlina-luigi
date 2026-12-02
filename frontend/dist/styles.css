@@ -637,7 +637,10 @@ body:has(.tour-panel:not([hidden])) .toast-region { bottom: auto; top: 18px; }
 .guard-option strong { display: block; font-size: .84rem; }
 .guard-option small { display: block; color: var(--muted); font-size: .72rem; }
 .guard-option:has(input:checked) { border-color: var(--teal); background: var(--teal-soft); }
-.guard-option.is-disabled { opacity: .55; cursor: not-allowed; }
+.guard-option.is-disabled { opacity: 1; cursor: not-allowed; border-style: dashed; background: #f3f5f5; color: #364b4d; }
+.guard-option.is-disabled small { color: #364b4d; }
+body.high-contrast .guard-option.is-disabled small { color: #fff; }
+.table-wrap:focus-visible { outline: 3px solid #946500; outline-offset: 2px; }
 
 /* analista: versões lado a lado */
 .quote { margin: 0 0 12px; padding: 10px 14px; border-left: 3px solid var(--line); background: #f8fbfa; font-style: italic; }
