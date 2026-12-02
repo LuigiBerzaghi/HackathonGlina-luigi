@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.dominio import estados
+from app.dominio import estados, rotulos
 from app.dominio.erros import JaExecutado, NaoEncontrado, PermissaoNegada, RegraViolada, TransicaoInvalida
 from app.models import (
     AlertaProvaDeVida,
@@ -40,7 +40,7 @@ from app.motor import penalidade
 from app.motor import regras as motor_regras
 from app.servicos import auditoria, documentos, mercado
 from app.servicos import relogio  # noqa: F401  (usado pelos testes de invariantes)
-from app.servicos.relogio import agora, hoje, idade, utc
+from app.servicos.relogio import BRASILIA, agora, hoje, idade, utc
 from app.servicos.transicoes import transicionar
 
 # ====================================================================== apoio
@@ -567,9 +567,17 @@ def regra_do_quinhao(sessao: Session, q: Quinhao) -> motor_regras.RegraQuinhao:
     )
 
 
+def normalizar_codigo(codigo: str) -> str:
+    """O código da mensagem tem o formato XX-XXXX (ex.: 6C-E8BE). Aceita minúsculas, espaços e sem hífen."""
+    limpo = "".join((codigo or "").split()).upper()
+    if len(limpo) == 6 and "-" not in limpo:
+        limpo = f"{limpo[:2]}-{limpo[2:]}"
+    return limpo
+
+
 def acessar_por_codigo(sessao: Session, sb: str, ator: Pessoa, codigo: str) -> Quinhao:
     q = sessao.scalars(select(Quinhao).where(Quinhao.sandbox_id == sb,
-                                             Quinhao.codigo_acesso == codigo.strip().upper())).first()
+                                             Quinhao.codigo_acesso == normalizar_codigo(codigo))).first()
     if q is None:
         raise NaoEncontrado("Código não encontrado. Confira a mensagem ou fale com o assessor.")
     _exigir_beneficiario(sessao, ator, q)
@@ -748,6 +756,11 @@ def parecer_atual(sessao: Session, q: Quinhao) -> Parecer | None:
 # ---------------------------------------------------------------- contestação
 
 
+def quinhao_contestavel(q: Quinhao, momento: datetime) -> bool:
+    """O quinhão aceita contestação agora: o estado permite e o prazo (se já começou) não terminou."""
+    return (q.estado, "contestar") in estados.QUINHAO and (q.prazo_fim is None or momento < utc(q.prazo_fim))
+
+
 def contestar(sessao: Session, sb: str, ator: Pessoa, caso_id: int, motivo: str,
               quinhao_id: int | None = None) -> Contestacao:
     caso = _obter(sessao, Caso, caso_id, sb)
@@ -766,8 +779,7 @@ def contestar(sessao: Session, sb: str, ator: Pessoa, caso_id: int, motivo: str,
     else:
         alvos = list(quinhoes)
     momento = agora(sessao, sb)
-    no_prazo = [q for q in alvos if (q.estado, "contestar") in estados.QUINHAO
-                and (q.prazo_fim is None or momento < utc(q.prazo_fim))]
+    no_prazo = [q for q in alvos if quinhao_contestavel(q, momento)]
     if not no_prazo:
         raise RegraViolada("O prazo de contestação já terminou (ou não há parte contestável).",
                            regra="prazo_contestacao")
@@ -784,8 +796,7 @@ def contestar(sessao: Session, sb: str, ator: Pessoa, caso_id: int, motivo: str,
     if alcance == "caso":
         transicionar(sessao, caso, "suspender", "SUSPENSO", papel="sistema", versoes_regras=regra_c.versoes,
                      detalhe={"contestacao_id": c.id})
-        afetados = [q for q in quinhoes if (q.estado, "contestar") in estados.QUINHAO
-                    and (q.prazo_fim is None or momento < utc(q.prazo_fim))]
+        afetados = [q for q in quinhoes if quinhao_contestavel(q, momento)]
     else:
         afetados = no_prazo
     for q in afetados:
@@ -999,7 +1010,8 @@ def condicoes_execucao(sessao: Session, q: Quinhao) -> list[dict]:
     revisao_item = next((i for i in (p.itens if p else []) if i["codigo"] == "revisao_humana"), None)
     benef = sessao.get(Pessoa, q.beneficiario_id)
     menor = _menor(sessao, benef)
-    return [
+    prazo = utc(q.prazo_fim) if q.prazo_fim else None
+    condicoes = [
         {"condicao": "caso_em_partilha", "ok": caso.estado == "EM_PARTILHA",
          "detalhe": f"Caso em {caso.estado} (não pode estar suspenso nem revogado)."},
         {"condicao": "evento_confirmado", "ok": conf >= caso.confirmacoes_necessarias,
@@ -1008,8 +1020,10 @@ def condicoes_execucao(sessao: Session, q: Quinhao) -> list[dict]:
          "detalhe": f"Último parecer: {p.resultado if p else 'nenhum'}."},
         {"condicao": "revisao_concluida", "ok": bool(revisao_item and revisao_item["status"] == "cumprido"),
          "detalhe": "Revisão humana concluída ou dispensada quando permitido."},
-        {"condicao": "prazo_vencido", "ok": bool(q.prazo_fim and momento >= utc(q.prazo_fim)),
-         "detalhe": f"Prazo de contestação até {utc(q.prazo_fim).isoformat() if q.prazo_fim else '—'}."},
+        {"condicao": "prazo_vencido", "ok": bool(prazo and momento >= prazo),
+         "detalhe": f"Prazo de contestação até {formatar_brasilia(prazo)}." if prazo else
+                    "O prazo de contestação ainda não começou.",
+         "prazo_fim": prazo.isoformat() if prazo else None},
         {"condicao": "sem_contestacao_aberta", "ok": not _contestacoes_abertas(sessao, q),
          "detalhe": "Nenhuma contestação aberta atinge este quinhão."},
         {"condicao": "saida_escolhida", "ok": bool(q.saida_escolhida and p and q.saida_escolhida in p.saidas_permitidas),
@@ -1018,6 +1032,14 @@ def condicoes_execucao(sessao: Session, q: Quinhao) -> list[dict]:
          "detalhe": "Beneficiário menor só recebe em custódia."},
         _condicao_mercado(sessao, q),
     ]
+    for c in condicoes:
+        c["nome"] = rotulos.CONDICOES.get(c["condicao"], c["condicao"])
+    return condicoes
+
+
+def formatar_brasilia(momento: datetime) -> str:
+    """Data e hora legíveis no horário de Brasília, ex.: 01/01/2027 14:26 (Brasília)."""
+    return utc(momento).astimezone(BRASILIA).strftime("%d/%m/%Y %H:%M") + " (Brasília)"
 
 
 def _condicao_mercado(sessao: Session, q: Quinhao) -> dict:

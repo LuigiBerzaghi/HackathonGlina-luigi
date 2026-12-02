@@ -4,13 +4,17 @@ Espelho dos contratos de `contracts/src/`: toda movimentação passa por `mover_
 MESMAS regras, na mesma ordem, da CotaLina (motor/mercado.py), grava o movimento no livro e registra
 na trilha de auditoria só endereços e valores.
 
-Ligações com o cartório:
-  - identidade verificada  -> a carteira do beneficiário adulto entra na lista de aprovados (sim/não);
-  - evento comunicado       -> a carteira do titular fica bloqueada: só o cartório a movimenta;
-  - prova de vida/arquivo   -> desbloqueia e cancela as ofertas de sucessão do caso;
-  - escolha "venda"         -> o cartório oferta o quinhão; quem compra propõe; o beneficiário aceita;
+Ligações com o cartório — a Interface de Sucessão (contracts/src/ISucessao.sol, docs/interface-sucessao.md):
+  - identidade verificada  -> a carteira do beneficiário adulto entra na lista de aprovados (sim/não)
+                              [aprovar_por_identidade]
+  - evento comunicado       -> a carteira do titular fica bloqueada: só o cartório a movimenta
+                              [bloquear_para_sucessao = abrirSucessao]
   - execução do quinhão     -> portabilidade, custódia, resgate ou liquidação da venda, com a referência
-                               do quinhão usada uma única vez.
+                               do quinhão usada uma única vez [executar_saida = transferir/resgatarPorSucessao]
+  - prova de vida/arquivo   -> desbloqueia e cancela as ofertas de sucessão do caso
+                              [encerrar_sucessao = encerrarSucessao]
+Uso a mais (não faz parte da interface): escolha "venda" -> o cartório oferta o quinhão; quem compra propõe;
+o beneficiário aceita; a execução liquida.
 """
 from __future__ import annotations
 
@@ -657,6 +661,7 @@ def _oferta_dict(sessao: Session, sb: str, o: OfertaMercado) -> dict:
         "id": o.id, "estado": o.estado, "disponivel": _oferta_disponivel(sessao, o), "sucessao": o.sucessao,
         "quinhao_id": o.quinhao_id, "vendedor": vendedor.endereco,
         "recebedor": sessao.get(Carteira, o.recebedor_id).endereco, "quantidade": o.quantidade,
+        "cotas": o.quantidade,  # mesmo valor de "quantidade" (nome que o front usa)
         "referencia": o.referencia, "faixa": faixa_de(sessao, sb, vendedor), "proposta_aceita_id": o.proposta_aceita_id,
         "historico": [{"proposta_id": p.id, "comprador": sessao.get(Carteira, p.comprador_id).endereco,
                        "preco_por_cota_usd": _usd(p.preco_centavos), "estado": p.estado,
@@ -679,6 +684,7 @@ def painel(sessao: Session, sb: str) -> dict:
                            "de resgate de hoje; teto = cotação de tela; referência = meio da faixa. Quem vende recebe "
                            "preço × cotas − spread da estrutura − tarifa. Quem compra herda a carência que falta."),
         "ofertas": [_oferta_dict(sessao, sb, o) for o in ofertas],
+        "ofertas_abertas": sum(1 for o in ofertas if o.estado == "ABERTA"),
         "total_cotas": total_cotas(sessao, sb),
     }
 

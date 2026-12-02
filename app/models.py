@@ -366,6 +366,26 @@ class Mensagem(Base):
     instante: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class TourProgresso(Base):
+    """Onde o visitante está em cada jornada do tour guiado (POST /demo/roteiro/{jornada}/passos/{n}).
+
+    `variaveis` guarda o que os passos anteriores produziram (id do caso, código da mensagem...), só deste
+    sandbox. `em_execucao` impede que dois cliques executem o mesmo passo (ou o seguinte) ao mesmo tempo.
+    """
+
+    __tablename__ = "tour_progresso"
+    __table_args__ = (UniqueConstraint("sandbox_id", "jornada"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sandbox_id: Mapped[str] = mapped_column(ForeignKey("sandbox.id"), index=True)
+    jornada: Mapped[str] = mapped_column(String(20))
+    proximo: Mapped[int] = mapped_column(Integer, default=1)
+    em_execucao: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    em_execucao_desde: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    variaveis: Mapped[dict] = mapped_column(JSON, default=dict)
+    historico: Mapped[list] = mapped_column(JSON, default=list)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Auditoria(Base):
     """Trilha somente-inserção, encadeada por hash. Sem dados pessoais: só ids e códigos."""
 

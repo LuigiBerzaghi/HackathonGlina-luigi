@@ -207,6 +207,36 @@ def roteiro_demo():
     return roteiro.roteiro()
 
 
+@r.post("/demo/roteiro/{jornada}/passos/{n}", tags=["demo"],
+        summary="Tour guiado: o servidor executa o passo n da jornada no seu sandbox",
+        description="Executa o passo `n` da jornada (`sofia`, `moretti` ou `extras`) chamando a própria rota do "
+                    "passo, com as mesmas permissões e regras de uma chamada normal, e confere o resultado com o "
+                    "`espera` do roteiro. **O passo 1 cria um sandbox novo** (o X-Sandbox é ignorado) e devolve "
+                    "o id em `sandbox`: use-o no X-Sandbox dos passos seguintes. Os passos andam em ordem: "
+                    "pular, repetir ou dois cliques ao mesmo tempo dão 409 com o `proximo` passo. A resposta "
+                    "traz a tela do front (`passo.tela`), o resultado, as variáveis guardadas (id do caso, "
+                    "código da mensagem...) e o `proximo_passo`. Dados FICTÍCIOS.",
+        responses={429: _resposta_429})
+async def executar_passo_roteiro(jornada: str, n: int, request: Request,
+                                 sb: str | None = Header(None, alias="X-Sandbox")):
+    from app.servicos import tour
+    return await tour.executar_passo(request, jornada, n, sb)
+
+
+@r.get("/demo/roteiro/{jornada}/progresso", tags=["demo"],
+       summary="Tour guiado: em que passo da jornada este sandbox está (para retomar depois de recarregar)")
+async def progresso_roteiro(jornada: str, request: Request, sb: str = SB):
+    from app.servicos import tour
+    return await tour.progresso(request, jornada, sb)
+
+
+@r.get("/demo/rotulos", tags=["demo"],
+       summary="Rótulos em português para estados, ações da trilha, documentos, saídas e condições")
+def rotulos_demo():
+    from app.dominio import rotulos
+    return rotulos.tudo()
+
+
 @r.post("/demo/relogio/avancar", tags=["demo"], summary="Avança o relógio do sandbox (pular prazos)")
 def avancar_relogio(corpo: RelogioIn, request: Request, sb: str = SB):
     def fn(s, _):
@@ -289,7 +319,8 @@ def revogar(request: Request, sb: str = SB, persona: str = PERSONA):
                  lambda s, a: consultas._instrucao_dict(s, cartorio.revogar_instrucao(s, sb, a)))
 
 
-@r.post("/titular/prova-de-vida", tags=["titular"], summary="Estou bem: fecha alertas e revoga caso aberto")
+@r.post("/titular/prova-de-vida", tags=["titular", "interface de sucessão"],
+        summary="Estou bem: fecha alertas e revoga caso aberto")
 def prova_de_vida(request: Request, sb: str = SB, persona: str = PERSONA):
     return _acao(request, sb, persona, "provar_vida", f"titular:{persona}",
                  lambda s, a: cartorio.provar_vida(s, sb, a))
@@ -333,7 +364,7 @@ def contato(quinhao_id: int, corpo: ContatoIn, request: Request, sb: str = SB, p
 
 
 # ------------------------------------------------------------------ evento / caso
-@r.post("/eventos", tags=["caso"], summary="Comunicar falecimento (gera protocolo)")
+@r.post("/eventos", tags=["caso", "interface de sucessão"], summary="Comunicar falecimento (gera protocolo)")
 def comunicar(corpo: EventoIn, request: Request, sb: str = SB, persona: str = PERSONA):
     def fn(s, a):
         c = cartorio.comunicar_evento(s, sb, a, corpo.titular, corpo.jurisdicao_obito, corpo.documentos)
@@ -378,7 +409,7 @@ def recusar(caso_id: int, corpo: RecusaIn, request: Request, sb: str = SB, perso
     return _acao(request, sb, persona, "recusar_evento", f"caso:{caso_id}", fn)
 
 
-@r.post("/casos/{caso_id}/arquivamento", tags=["analista"],
+@r.post("/casos/{caso_id}/arquivamento", tags=["analista", "interface de sucessão"],
         summary="Analista arquiva caso em impasse, citando documento externo (nada é executado)")
 def arquivar(caso_id: int, corpo: ArquivamentoIn, request: Request, sb: str = SB, persona: str = PERSONA):
     return _acao(request, sb, persona, "arquivar_caso", f"caso:{caso_id}",
@@ -425,7 +456,7 @@ def ver_quinhao(quinhao_id: int, request: Request, sb: str = SB, persona: str = 
     return _ler(request, sb, persona, lambda s, a: consultas.quinhao(s, sb, a, quinhao_id))
 
 
-@r.post("/quinhoes/{quinhao_id}/identidade", tags=["beneficiario"])
+@r.post("/quinhoes/{quinhao_id}/identidade", tags=["beneficiario", "interface de sucessão"])
 def identidade(quinhao_id: int, corpo: IdentidadeIn, request: Request, sb: str = SB, persona: str = PERSONA):
     return _acao(request, sb, persona, "enviar_identidade", f"quinhao:{quinhao_id}",
                  lambda s, a: {"estado": cartorio.enviar_identidade(
@@ -474,7 +505,7 @@ def fila_executor(request: Request, sb: str = SB, persona: str = PERSONA):
     return _ler(request, sb, persona, lambda s, a: consultas.fila_executor(s, sb, a))
 
 
-@r.post("/quinhoes/{quinhao_id}/executar", tags=["executor"])
+@r.post("/quinhoes/{quinhao_id}/executar", tags=["executor", "interface de sucessão"])
 def executar(quinhao_id: int, request: Request, sb: str = SB, persona: str = PERSONA,
              chave: str = Header(..., alias="Idempotency-Key")):
     def fn(s, a):

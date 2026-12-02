@@ -24,8 +24,22 @@ if not logging.getLogger().handlers:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
+# A ligação do cartório com o mercado (D-9) em poucas chamadas: é o que qualquer cota permissionada
+# precisa oferecer para ser ligada a este cartório. Detalhes em docs/interface-sucessao.md.
+TAGS = [
+    {"name": "interface de sucessão",
+     "description": "As rotas do cartório que acionam a cota tokenizada (Interface de Sucessão, "
+                    "`contracts/src/ISucessao.sol`): **identidade verificada** aprova a carteira do herdeiro na "
+                    "lista; **falecimento comunicado** bloqueia a carteira do titular (`abrirSucessao`); "
+                    "**execução do quinhão** move as cotas (`transferirPorSucessao` ou `resgatarPorSucessao`); "
+                    "**prova de vida ou arquivamento** desbloqueia (`encerrarSucessao`). Qualquer cota que "
+                    "implemente a interface pode ser ligada; a CotaLina é a implementação de referência e a venda "
+                    "no mercado secundário é um uso a mais. Dados FICTÍCIOS."},
+]
+
+
 def criar_app(url_banco: str | None = None) -> FastAPI:
-    app = FastAPI(title="Cartório Digital — API", version="0.1.0", description=DESCRICAO)
+    app = FastAPI(title="Cartório Digital — API", version="0.1.0", description=DESCRICAO, openapi_tags=TAGS)
     engine = criar_engine(url_banco or os.getenv("DATABASE_URL", "sqlite:///./cartorio.db"))
     criar_tabelas(engine)
     app.state.engine = engine
