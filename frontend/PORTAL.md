@@ -4,7 +4,7 @@ A página inicial segue a lógica de serviços do Alistamento Militar Online (ht
 
 - Cidadão / beneficiário: acesso por código, caixa de entrada, quinhões, comunicação e protocolo, contestação.
 - Titular: instruções, beneficiários, guardiões e prova de vida.
-- Guardião: confirmação/discordância, protocolo e contestação; Paolo também pode comunicar um evento no cenário Moretti.
+- Guardião: confirmação/discordância e protocolo. Paolo pode entrar como cidadão para comunicar o evento Moretti. A contestação é exclusiva de partes interessadas, conforme a API.
 - Sandbox: área de avaliação com todas as personas, rotinas, relógio, auditoria e regras. O acesso é explícito pelo cabeçalho.
 - O portal usa a mesma sandbox isolada como armazenamento de teste, mas não exibe controles de simulação. Sair encerra o perfil visual, não apaga os dados de teste. A identidade é selecionada entre perfis fictícios, não constitui autenticação real; a filtragem visual não substitui autorização na API. A classificação de papéis é baseada nos perfis semeados. Não inserir dados reais.
 

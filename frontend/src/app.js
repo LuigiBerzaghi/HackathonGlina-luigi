@@ -31,8 +31,8 @@
     { id: 'reportDeath', label: 'Comunicar falecimento', icon: '＋', group: 'Para o cidadão' },
     { id: 'protocol', label: 'Acompanhar protocolo', icon: '▤', group: 'Para o cidadão' },
     { id: 'owner', label: 'Minha sucessão', icon: '⌂', group: 'Para o titular' },
-    { id: 'guardian', label: 'Confirmar ou discordar', icon: '✓', group: 'Guardiões e partes' },
-    { id: 'contest', label: 'Contestar um caso', icon: '⚑', group: 'Guardiões e partes' },
+    { id: 'guardian', label: 'Confirmar ou discordar', icon: '✓', group: 'Para o guardião' },
+    { id: 'contest', label: 'Contestar um caso', icon: '⚑', group: 'Para o cidadão' },
     { id: 'assessor', label: 'Busca ativa', icon: '⌕', group: 'Equipe' },
     { id: 'analyst', label: 'Análise e parecer', icon: '▤', group: 'Equipe' },
     { id: 'executor', label: 'Execução', icon: '⇢', group: 'Equipe' },
@@ -50,13 +50,13 @@
       ['reportDeath', 'Comunicar falecimento', 'Envie o comunicado e receba um protocolo.'],
       ['protocol', 'Acompanhar protocolo', 'Consulte o estado do comunicado e complete documentos pendentes.'],
       ['publicBeneficiary', 'Acho que sou beneficiário', 'Deixe um contato; por segurança, a resposta é sempre igual.'],
+      ['contest', 'Contestar um caso', 'Registre uma contestação dentro do prazo, se você for parte interessada.'],
     ]},
     { title: 'Para o titular', items: [
       ['owner', 'Minha sucessão', 'Consulte instruções, guardiões e histórico de versões.'],
     ]},
-    { title: 'Para guardiões e partes', items: [
+    { title: 'Para o guardião', items: [
       ['guardian', 'Confirmar ou discordar', 'Manifeste-se sobre um evento comunicado.'],
-      ['contest', 'Contestar um caso', 'Registre uma contestação dentro do prazo.'],
     ]},
     { title: 'Para a equipe', items: [
       ['assessor', 'Busca ativa', 'Acompanhe pessoas que ainda não utilizaram o código.'],
@@ -77,7 +77,7 @@
   const roleInfo = {
     citizen: { label: 'Cidadão / beneficiário', description: 'Consulte comunicações, acesse seu processo de sucessão ou informe um falecimento.', keys: ['sofia','pedro','chiara','marco','luca','marta','paolo','ines','otto'], pages: ['access','inbox','myShares','quinhao','simulation','publicBeneficiary','reportDeath','protocol','contest'], home: 'services' },
     owner: { label: 'Titular', description: 'Organize suas instruções, beneficiários e pessoas de confiança.', keys: ['antonio','giulia'], pages: ['owner'], home: 'owner' },
-    guardian: { label: 'Guardião', description: 'Acompanhe solicitações de confirmação e registre sua manifestação.', keys: ['helena','rui','joana','beatriz','paolo','elena','bianchi'], pages: ['guardian','protocol','contest','reportDeath'], home: 'guardian' }
+    guardian: { label: 'Guardião', description: 'Acompanhe solicitações de confirmação e registre sua manifestação.', keys: ['helena','rui','joana','beatriz','paolo','elena','bianchi'], pages: ['guardian','protocol'], home: 'guardian' }
   };
   const activeRole = () => roleInfo[state.role] && state.sandbox ? roleInfo[state.role] : null;
   const allowedPage = page => page === 'demo' || (state.mode === 'sandbox' && state.sandbox) ||
@@ -257,7 +257,7 @@
   }
 
   function shell(title, description, content, selected = state.page, kicker = 'Portal de serviços') {
-    const groups = ['Geral', 'Para o cidadão', 'Para o titular', 'Guardiões e partes', 'Equipe', 'Transparência', 'Demonstração'];
+    const groups = ['Geral', 'Para o cidadão', 'Para o titular', 'Para o guardião', 'Equipe', 'Transparência', 'Demonstração'];
     const side = groups.map(group => {
       const items = pages.filter(p => p.group === group && (p.id !== 'demo' || state.mode === 'sandbox') && allowedPage(p.id));
       if (!items.length) return '';
@@ -286,6 +286,10 @@
   }
 
   function renderServices() {
+    if (!activeRole() && state.mode !== 'sandbox') {
+      const entries = Object.entries(roleInfo).map(([id,r]) => `<button class="service-list-item" data-action="login:${id}"><span class="service-list-icon">${glyph(id==='guardian'?'shield':id==='owner'?'owner':'user')}</span><span class="service-list-copy"><strong>${esc(r.label)}</strong><small>${esc(r.description)}</small></span><span class="service-list-arrow">›</span></button>`).join('');
+      return shell('Serviços disponíveis','Escolha seu perfil para acessar os serviços do portal.',`<div class="card"><div class="service-list">${entries}<button class="service-list-item" data-action="login:citizen:reportDeath"><span class="service-list-icon">${glyph('file')}</span><span class="service-list-copy"><strong>Comunicar falecimento</strong><small>Inicie um comunicado fictício.</small></span><span class="service-list-arrow">›</span></button></div></div>`,'services');
+    }
     const content = serviceGroups.map(group => ({...group, items: group.items.filter(([id]) => visibleService(id) || (id === 'demo' && state.mode === 'sandbox'))})).filter(group => group.items.length).map(group => `<div class="service-category"><h2>${esc(group.title)}</h2><div class="service-list">${group.items.map(([id,title,desc]) => `<button class="service-list-item" data-page="${id}"><span class="service-list-icon">${iconFor(id)}</span><span class="service-list-copy"><strong>${esc(title)}</strong><small>${esc(desc)}</small></span><span class="service-list-arrow">›</span></button>`).join('')}</div></div>`).join('');
     return shell(activeRole() ? 'Olá, ' + personName(state.persona) : 'Serviços disponíveis', activeRole() ? 'Seu perfil: ' + activeRole().label + '. Selecione um dos seus serviços.' : 'Encontre o serviço desejado e acompanhe cada etapa em um só lugar.', `<div class="card">${content}</div>`, 'services');
   }
@@ -501,10 +505,22 @@
   async function renderContest() {
     let c = null;
     const ownCases = await api('/meus-casos');
-    const selected = ownCases.find(item => item.id === state.caseId) || ownCases[0];
-    if (selected) { state.caseId = selected.id; saveState(); c = await api(`/casos/${selected.id}`); }
+    if (state.caseId) {
+      try { c = await api('/casos/' + state.caseId); }
+      catch (e) { if (![403,404].includes(e.status)) throw e; }
+    }
+    if (!c) {
+      const shares = await api('/meus-quinhoes');
+      for (const item of shares) {
+        const q = await api('/quinhoes/' + item.id);
+        if (q.identidade_verificada && q.caso_id) { c = await api('/casos/' + q.caso_id); break; }
+      }
+      if (!c && ownCases.length) c = ownCases[0];
+    }
+    if (c) { state.caseId = c.id; saveState(); }
+    const lookup = '<div class="card"><h2>Localizar outro caso</h2><p class="muted small">Informe o número do caso fictício. A API verifica sua relação com ele.</p><form data-form="findContest"><div class="field"><label for="contestCase">Número do caso</label><input id="contestCase" name="caseId" type="number" min="1" step="1" required></div><div class="form-actions"><button type="submit" class="button button-dark">Consultar caso</button></div></form></div>';
     const content = !c ? `<div class="card">${emptyState('Nenhum caso disponível', 'O caso aparecerá aqui depois que um evento for comunicado nesta sandbox.', 'reportDeath', 'Comunicar falecimento')}</div>` : `<div class="card"><div class="card-head"><div><h2>${esc(c.protocolo)} · ${esc(c.titular)}</h2><p>Versão aplicada: v${c.instrucao_congelada_versao}</p></div>${badge(titleCase(c.estado), 'info')}</div><div class="data-row"><span>Prazo de contestação</span><strong>Conforme a jurisdição aplicável</strong></div><div class="notice mt-16">A contestação pode suspender um quinhão ou o caso inteiro, conforme a regra mais exigente entre as jurisdições envolvidas.</div></div><div class="card"><h2>O que você contesta e por quê</h2><form data-form="contest"><div class="field mt-12"><label for="contestReason">Motivo da contestação</label><textarea id="contestReason" name="motivo" required maxlength="1500" placeholder="Descreva, de forma objetiva, o motivo da contestação."></textarea></div><div class="form-actions"><button type="submit" class="button button-dark">Enviar contestação</button></div></form><p class="help-text mt-12">A decisão continua com quem tem autoridade para decidir. O sistema registra e aplica a regra.</p></div>`;
-    return shell('Contestar um caso', 'Registre uma contestação e acompanhe o tratamento pela equipe responsável.', content, 'contest');
+    return shell('Contestar um caso', 'Registre uma contestação e acompanhe o tratamento pela equipe responsável.', content + lookup, 'contest');
   }
 
   async function renderAssessor() {
@@ -858,6 +874,12 @@
           if (guards.length !== 3) throw new Error('Selecione três guardiões.');
           await api('/titular/instrucoes', { method: 'POST', body: { indicacoes: [{ beneficiario: p1, percentual: n1, canais: ['email','sms'] }, { beneficiario: p2, percentual: n2, canais: ['email','sms'] }], guardioes: guards, observacao: get('observacao') || null } });
           toast('Nova versão publicada e registrada.', 'success'); state.page = 'owner'; break;
+        }
+        case 'findContest': {
+          const id = Number(get('caseId'));
+          if (!Number.isSafeInteger(id) || id < 1) throw new Error('Informe um número de caso válido.');
+          await api('/casos/' + id);
+          state.caseId = id; state.page = 'contest'; break;
         }
         case 'contest': {
           if (!state.caseId) throw new Error('Nenhum caso selecionado.');
