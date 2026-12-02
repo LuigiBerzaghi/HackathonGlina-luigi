@@ -5,6 +5,7 @@
 # APROVADAS e BLOQUEADAS (as bloqueadas são enviadas com gás fixo para ficarem registradas como "Fail",
 # com o motivo em português no revert).
 #
+# Funciona no Linux, no Mac e no Windows pelo Git Bash (vem com o Git for Windows).
 # Uso:
 #   export RPC_URL="https://..."            # nó da Sepolia (ou http://127.0.0.1:8545 para o anvil)
 #   export CHAVE_GESTOR="0x..."             # carteira SÓ DE TESTE com ETH de faucet (nunca no repositório)
@@ -28,6 +29,8 @@ case "$CHAIN_ID" in
   *) echo "Rede $CHAIN_ID não é de teste conhecida (Sepolia 11155111 ou anvil 31337). Parando."; exit 1 ;;
 esac
 
+# extrai o hash da transação do JSON do cast, sem depender do jq (que não vem no Windows/Git Bash)
+hash_da_tx() { grep -o '"transactionHash": *"0x[0-9a-fA-F]*"' | grep -o '0x[0-9a-fA-F]*' | head -1; }
 chave() { cast keccak "lina-demo:$1:$CHAVE_GESTOR"; }
 endereco() { cast wallet address --private-key "$1"; }
 
@@ -64,7 +67,7 @@ implantar() { # $1 contrato, demais = argumentos do construtor
 ok() { # $1 descrição, $2 chave, $3 contrato, $4 assinatura, demais = argumentos
   local desc=$1 k=$2 alvo=$3 sig=$4; shift 4
   local tx
-  tx=$(cast send --rpc-url "$RPC_URL" --private-key "$k" --json "$alvo" "$sig" "$@" | jq -r .transactionHash)
+  tx=$(cast send --rpc-url "$RPC_URL" --private-key "$k" --json "$alvo" "$sig" "$@" | hash_da_tx)
   registrar "$desc" "✅ aprovada" "$tx"
 }
 
@@ -77,7 +80,7 @@ bloqueada() { # igual a ok(), mas espera o bloqueio: envia com gás fixo e mostr
   motivo=$(cast decode-error --sig "Bloqueado(uint8,string)" "$dados" 2>/dev/null | paste -sd ' ' | sed 's/"//g' || true)
   [ -n "$motivo" ] && motivo="código $motivo"
   tx=$(cast send --rpc-url "$RPC_URL" --private-key "$k" --gas-limit "$GAS_BLOQUEADA" --json "$alvo" "$sig" "$@" 2>/dev/null \
-    | jq -r .transactionHash || true)
+    | hash_da_tx || true)
   status=$(cast receipt --rpc-url "$RPC_URL" "$tx" status 2>/dev/null || echo "?")
   if [ "$status" = "1" ] || [ "$status" = "1 (success)" ]; then
     echo "ERRO: '$desc' deveria ter sido bloqueada"; exit 1

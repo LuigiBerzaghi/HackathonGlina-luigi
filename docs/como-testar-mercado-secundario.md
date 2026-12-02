@@ -10,34 +10,64 @@ Este passo a passo vale para qualquer pessoa do time. Os passos 1 a 3 levam uns 
 
 ## 0. Preparar (uma vez)
 
-```bash
+Os comandos abaixo estão primeiro para o **Windows (PowerShell)**, que é o que a maior parte do time usa. Em Linux ou Mac, use o bloco "Linux/Mac".
+
+> **Atenção no Windows:** não copie comandos de Linux como `source`, `export`, `VAR=valor comando` ou `curl … | bash`. O PowerShell não os reconhece.
+
+### 0.1 Baixar o código
+
+```powershell
 git clone https://github.com/LuigiBerzaghi/HackathonGlina-luigi.git
 cd HackathonGlina-luigi
-git checkout backend-cartorio && git pull
+git checkout backend-cartorio
+git pull
 ```
 
-- **Python 3.13** (o 3.11 ou mais novo também serve):
-  ```bash
-  python -m venv .venv
-  source .venv/bin/activate        # Windows: .venv\Scripts\activate
-  pip install -r requirements-dev.txt
-  ```
-- **Foundry**, só para os passos 1 e 5:
-  ```bash
-  curl -L https://foundry.paradigm.xyz | bash && foundryup
-  ```
-  No Windows, rode isso no **WSL** ou no **Git Bash**.
+Se você já tinha clonado, basta `git checkout backend-cartorio` e `git pull`. A API agora fica na **raiz** do repositório: não existe mais `cd backend`.
+
+### 0.2 Python e dependências (Windows, PowerShell)
+
+```powershell
+python --version                        # precisa ser 3.11 ou mais novo; se não achar, use "py" no lugar de "python"
+python -m venv .venv
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass   # só se o próximo comando der erro de "scripts desabilitados"
+.\.venv\Scripts\Activate.ps1              # o terminal passa a mostrar (.venv) no começo da linha
+python -m pip install -r requirements-dev.txt
+```
+
+Linux/Mac:
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements-dev.txt
+```
+
+### 0.3 Foundry: só para os passos 1 e 5 (Windows, PowerShell)
+
+```powershell
+Invoke-WebRequest https://github.com/foundry-rs/foundry/releases/download/stable/foundry_stable_win32_amd64.zip -OutFile $env:TEMP\foundry.zip
+Expand-Archive $env:TEMP\foundry.zip -DestinationPath $HOME\.foundry\bin -Force
+$env:Path += ";$HOME\.foundry\bin"                     # vale para este terminal
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$HOME\.foundry\bin", "User")   # deixa fixo para os próximos
+forge --version                                         # tem que mostrar a versão
+```
+
+Linux/Mac:
+
+```bash
+curl -L https://foundry.paradigm.xyz | bash && foundryup
+```
 
 ## 1. Testes dos contratos (Foundry), cerca de 1 minuto
 
-```bash
+```powershell
 cd contracts
 forge test
+cd ..
 ```
 
-**Esperado:** `86 tests passed, 0 failed`. As dependências (OpenZeppelin e forge-std) já estão em `contracts/lib`, então não precisa de `forge install`.
+**Esperado:** `86 tests passed, 0 failed`. As dependências (OpenZeppelin e forge-std) já estão em `contracts/lib`, então não precisa de `forge install`. Na primeira vez, o forge baixa o compilador Solidity 0.8.24 sozinho.
 
-Para ver uma parte de cada vez:
+Para ver uma parte de cada vez (dentro da pasta `contracts`):
 
 | Comando | O que mostra |
 |---|---|
@@ -49,8 +79,10 @@ Para ver uma parte de cada vez:
 
 ## 2. Testes do backend (pytest), cerca de 2 minutos
 
-```bash
-pytest tests/test_mercado_regras.py tests/test_mercado_secundario.py tests/test_mercado_api.py tests/test_mercado_paridade.py -v
+Na raiz do repositório, com o `(.venv)` ativo:
+
+```powershell
+python -m pytest tests/test_mercado_regras.py tests/test_mercado_secundario.py tests/test_mercado_api.py tests/test_mercado_paridade.py -v
 ```
 
 **Esperado:** tudo `PASSED`.
@@ -62,19 +94,28 @@ pytest tests/test_mercado_regras.py tests/test_mercado_secundario.py tests/test_
 | `test_mercado_api.py` | O mesmo, pela API |
 | `test_mercado_paridade.py` | Lê os arquivos `.sol` e confere que o backend usa os mesmos códigos, motivos, ordem de regras e números dos contratos |
 
-Para rodar a suíte inteira, com as invariantes do mercado nas sequências aleatórias: `pytest` (219 testes).
+Para rodar a suíte inteira, com as invariantes do mercado nas sequências aleatórias: `python -m pytest` (219 testes).
 
 ## 3. Testar na mão pela API (Swagger)
 
-Suba a API:
+Suba a API, na raiz do repositório, com o `(.venv)` ativo.
 
-```bash
-SANDBOX_LIMITE_POR_HORA=1000 uvicorn app.main:app --reload
+Windows (PowerShell):
+
+```powershell
+$env:SANDBOX_LIMITE_POR_HORA = "1000"
+python -m uvicorn app.main:app --reload
 ```
 
-No Windows (PowerShell): `$env:SANDBOX_LIMITE_POR_HORA=1000; uvicorn app.main:app --reload`.
+Linux/Mac:
 
-Abra http://localhost:8000/docs. Em cada chamada, preencha os cabeçalhos `X-Sandbox` (o id do passo a) e `X-Persona` (quem está agindo).
+```bash
+SANDBOX_LIMITE_POR_HORA=1000 python -m uvicorn app.main:app --reload
+```
+
+Deixe esse terminal aberto.
+
+Abra http://localhost:8000/docs no navegador. Em cada chamada, clique em **Try it out**, preencha os cabeçalhos `X-Sandbox` (o id do passo a) e `X-Persona` (quem está agindo) e clique em **Execute**.
 
 | # | Chamada | Persona | Corpo | Esperado |
 |---|---|---|---|---|
@@ -96,11 +137,11 @@ Abra http://localhost:8000/docs. Em cada chamada, preencha os cabeçalhos `X-San
 
 ## 4. Testador automático do Edu contra a API no ar (opcional)
 
-Com a API do passo 3 rodando, em outro terminal:
+Com a API do passo 3 rodando, abra **outro** terminal na raiz do repositório e ative o ambiente (`.\.venv\Scripts\Activate.ps1`):
 
-```bash
-python api_tester.py --only mercado        # só o mercado (~80 checagens)
-python api_tester.py --include-destructive # tudo (561 checagens)
+```powershell
+python api_tester.py --only mercado          # só o mercado (~80 checagens)
+python api_tester.py --include-destructive   # tudo (561 checagens)
 ```
 
 **Esperado:** `0 FALHAS`. O relatório sai em `report.md`.
@@ -115,15 +156,25 @@ Depois da demo no Render, troque a URL: `--base-url https://<demo>.onrender.com`
 
 ## 5. Ver na blockchain (opcional; o Loui faz na Sepolia)
 
-**Local, sem gastar nada**, com dois terminais:
+**Local, sem gastar nada.** O roteiro é um script `bash`. No Windows, ele roda no **Git Bash**, que vem junto com o Git for Windows: procure "Git Bash" no menu Iniciar.
+
+Terminal 1 (PowerShell): suba o nó de teste local e deixe aberto.
+
+```powershell
+anvil
+```
+
+Terminal 2 (**Git Bash**, não o PowerShell), na pasta do repositório. Por exemplo, se ela estiver em `C:\Users\luigi\Documents\HackathonGlina-luigi`, no Git Bash isso é `/c/Users/luigi/Documents/HackathonGlina-luigi`:
 
 ```bash
-anvil                                   # terminal 1: nó de teste local
-cd contracts                            # terminal 2:
+cd /c/Users/SEU_USUARIO/caminho/HackathonGlina-luigi/contracts
+export PATH="$PATH:$HOME/.foundry/bin"
 RPC_URL=http://127.0.0.1:8545 \
 CHAVE_GESTOR=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 \
 bash demo/demo-rede-de-teste.sh
 ```
+
+No Linux/Mac é o mesmo bloco, num terminal comum.
 
 A chave acima é a primeira conta padrão do anvil, só para teste local.
 
@@ -133,9 +184,16 @@ A chave acima é a primeira conta padrão do anvil, só para teste local.
 
 ## Se algo falhar
 
-- **`forge: command not found`:** rode `foundryup` de novo e abra outro terminal.
-- **`429 limite_excedido` no testador:** suba a API com `SANDBOX_LIMITE_POR_HORA=1000`.
-- **Erro de banco depois de atualizar o código:** apague o `cartorio.db` antigo, porque o esquema mudou.
-- **Um teste vermelho:** mande no grupo o nome do teste e as últimas 20 linhas da saída.
+| Mensagem | O que fazer |
+|---|---|
+| `O termo 'source' / 'export' / 'curl' não é reconhecido` | É comando de Linux. Use a versão PowerShell do passo |
+| `a execução de scripts foi desabilitada neste sistema` (ao ativar o `.venv`) | `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`, depois ative de novo |
+| `python` não é reconhecido / abre a Microsoft Store | Use `py` no lugar de `python`, ou instale o Python em python.org marcando "Add python.exe to PATH" |
+| `uvicorn` ou `pytest` não é reconhecido | Use `python -m uvicorn …` e `python -m pytest …`, com o `(.venv)` ativo |
+| `forge` / `anvil` não é reconhecido | Feche e abra o terminal (ou rode de novo a linha `$env:Path += …` do passo 0.3) |
+| `No such file or directory` com `backend/` | A API foi para a raiz: rode os comandos na pasta principal do repositório, sem `cd backend` |
+| `429 limite_excedido` no testador | Suba a API com `SANDBOX_LIMITE_POR_HORA` = 1000 (passo 3) |
+| Erro de banco depois de atualizar o código | Apague o `cartorio.db` antigo (o esquema mudou) |
+| Um teste vermelho | Mande no grupo o nome do teste e as últimas 20 linhas da saída |
 
 A explicação completa (regras, regra econômica, privacidade e gás) está em [`docs/mercado-secundario.md`](mercado-secundario.md).
