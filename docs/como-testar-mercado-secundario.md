@@ -65,7 +65,7 @@ forge test
 cd ..
 ```
 
-**Esperado:** `86 tests passed, 0 failed`. As dependências (OpenZeppelin e forge-std) já estão em `contracts/lib`, então não precisa de `forge install`. Na primeira vez, o forge baixa o compilador Solidity 0.8.24 sozinho.
+**Esperado:** `90 tests passed, 0 failed`. As dependências (OpenZeppelin e forge-std) já estão em `contracts/lib`, então não precisa de `forge install`. Na primeira vez, o forge baixa o compilador Solidity 0.8.24 sozinho.
 
 Para ver uma parte de cada vez (dentro da pasta `contracts`):
 
@@ -94,7 +94,7 @@ python -m pytest tests/test_mercado_regras.py tests/test_mercado_secundario.py t
 | `test_mercado_api.py` | O mesmo, pela API |
 | `test_mercado_paridade.py` | Lê os arquivos `.sol` e confere que o backend usa os mesmos códigos, motivos, ordem de regras e números dos contratos |
 
-Para rodar a suíte inteira, com as invariantes do mercado nas sequências aleatórias: `python -m pytest` (219 testes).
+Para rodar a suíte inteira, com as invariantes do mercado nas sequências aleatórias: `python -m pytest` (252 testes).
 
 ## 3. Testar na mão pela API (Swagger)
 
@@ -141,7 +141,7 @@ Com a API do passo 3 rodando, abra **outro** terminal na raiz do repositório e 
 
 ```powershell
 python api_tester.py --only mercado          # só o mercado (~80 checagens)
-python api_tester.py --include-destructive   # tudo (561 checagens)
+python api_tester.py --include-destructive   # tudo (625 checagens)
 ```
 
 **Esperado:** `0 FALHAS`. O relatório sai em `report.md`.
