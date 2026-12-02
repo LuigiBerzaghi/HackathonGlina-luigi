@@ -9,3 +9,7 @@ A branch de trabalho é `auditoria-final`; o fluxo agendado vive também na bran
 - Resumo e logs: Actions → Auditoria de compatibilidade → execução → Summary. O status vermelho aponta falhas ou conflitos. Ative notificações de falha de Actions nas configurações pessoais do GitHub.
 - Os testes executam backend, frontend, contratos e as três jornadas Chromium. Um resultado verde não comprova ausência de vulnerabilidades ou adequação jurídica. A revisão de qualidade e das propostas do upstream continua humana.
 - Para desativar temporariamente: Actions → Auditoria de compatibilidade → menu → Disable workflow. A alta frequência gera muitas execuções; use apenas enquanto for útil para o hackathon.
+
+## Fork Luigi
+
+Cada execução, inclusive quando o cache da candidata é usado, consulta as branches e os PRs abertos de `LuigiBerzaghi/HackathonGlina-luigi`. Registra SHA, commits exclusivos do oficial e resultado de `git merge-tree` contra a candidata. A verificação é textual e não executa código da fork do colega, nem publica merges. Compatibilidade funcional exige integração revisada e testes posteriores. Conflitos na fork do colega são informativos e não tornam inválida uma candidata que passou nos testes com o oficial.

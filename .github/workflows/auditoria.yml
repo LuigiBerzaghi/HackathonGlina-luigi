@@ -67,6 +67,38 @@ jobs:
             echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Inventariar contribuições do Luigi e verificar conflitos textuais
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --no-recurse-submodules https://github.com/LuigiBerzaghi/HackathonGlina-luigi.git '+refs/heads/*:refs/remotes/luigi/*'
+          {
+            echo '### Fork Luigi — inventário e compatibilidade textual'
+            echo '| Branch | SHA | Commits exclusivos do oficial | Integração textual com candidata |'
+            echo '|---|---|---|---|'
+            while IFS= read -r ref; do
+              sha=$(git rev-parse "$ref")
+              exclusivos=$(git rev-list --count "refs/remotes/upstream/main..$ref")
+              if git merge-base --is-ancestor "$ref" HEAD; then
+                resultado='Já contida'
+              elif git merge-tree --write-tree HEAD "$ref" > /tmp/cartorio-luigi-merge.txt 2>&1; then
+                resultado='Sem conflitos textuais'
+              else
+                resultado='Conflito ou falha de simulação; revisar'
+              fi
+              # Nomes de branches são dados externos; remover caracteres de formatação da tabela.
+              nome=$(printf '%s' "${ref#refs/remotes/luigi/}" | tr -cd 'a-zA-Z0-9._/-')
+              printf '| %s | %s | %s | %s |\n' "$nome" "$sha" "$exclusivos" "$resultado"
+            done < <(git for-each-ref --format='%(refname)' refs/remotes/luigi/)
+            echo 'PRs abertos no Luigi:'
+            echo '~~~'
+            gh api --paginate 'repos/LuigiBerzaghi/HackathonGlina-luigi/pulls?state=open&per_page=100' --jq '.[] | [.number, .head.sha, .base.ref] | @tsv' || echo 'Não foi possível consultar os PRs.'
+            echo '~~~'
+            echo 'Este inventário não executa código do Luigi nem certifica compatibilidade funcional. O CI abaixo valida a candidata com o main oficial.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Reutilizar apenas validação bem-sucedida do mesmo par
         if: github.event_name == 'schedule'
         id: cache
