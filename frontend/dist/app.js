@@ -15,6 +15,7 @@
     contraste: false,
     font: 0,
     menuOpen: false,
+    reportDeathDraft: { titular: 'antonio', reporter: '' },
   };
 
   const pages = [
@@ -67,6 +68,13 @@
     ]},
   ];
 
+  const PUBLIC_PAGES = new Set(['home', 'services', 'faq', 'publicBeneficiary']);
+  const SANDBOX_BOOTSTRAP_PAGES = new Set(['access', 'reportDeath']);
+  const REPORT_DEATH_SOURCES = {
+    antonio: ['pedro', 'carlos'],
+    giulia: ['paolo', 'carlos'],
+  };
+
   const iconFor = (page) => ({
     access: '⌑', inbox: '✉', myShares: '◫', publicBeneficiary: '○', reportDeath: '＋', owner: '⌂',
     guardian: '✓', contest: '⚑', assessor: '⌕', analyst: '▤', executor: '⇢', market: '◉', audit: '⌘', rules: '§', demo: '◇', faq: '?',
@@ -83,11 +91,14 @@
   const badge = (text, kind = '') => `<span class="pill ${kind}">${esc(text)}</span>`;
   const button = (text, action, kind = 'dark', extra = '') => `<button type="button" class="button button-${kind}" data-action="${esc(action)}" ${extra}>${text}</button>`;
   const emptyState = (title, text, action = '', label = '') => `<div class="empty-state"><div class="empty-icon">⌑</div><h3>${esc(title)}</h3><p>${esc(text)}</p>${action ? button(esc(label), action, 'dark') : ''}</div>`;
+  const isPublicPage = page => PUBLIC_PAGES.has(page);
+  const canBootstrapPage = page => SANDBOX_BOOTSTRAP_PAGES.has(page);
+  const reportSourcesFor = titular => REPORT_DEATH_SOURCES[titular] || [];
 
   async function api(path, options = {}) {
     const headers = { ...(options.headers || {}) };
-    if (state.sandbox && options.noSandbox !== true) headers['X-Sandbox'] = state.sandbox;
-    if (state.persona && options.noPersona !== true) headers['X-Persona'] = state.persona;
+    if (state.sandbox && options.noSandbox !== true && !headers['X-Sandbox']) headers['X-Sandbox'] = state.sandbox;
+    if (state.persona && options.noPersona !== true && !headers['X-Persona']) headers['X-Persona'] = state.persona;
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
     const response = await fetch(`/api${path}`, {
       method: options.method || 'GET', headers,
@@ -124,7 +135,7 @@
     storage.setItem('cd.quinhaoId', state.quinhaoId || '');
   }
 
-  async function createSandbox(quiet = false) {
+  async function createSandbox(quiet = false, targetPage = 'home') {
     try {
       const data = await api('/demo/sandbox', { method: 'POST', noSandbox: true, noPersona: true });
       state.sandbox = data.sandbox;
@@ -132,12 +143,38 @@
       state.persona = 'pedro';
       state.caseId = null;
       state.quinhaoId = null;
-      state.page = 'home';
+      state.page = targetPage;
+      state.docs = [];
+      state.reportDeathDraft = { titular: 'antonio', reporter: '' };
       saveState();
       updateHeader();
       if (!quiet) toast('Sua sandbox foi criada. Os dados desta sessão são fictícios.', 'success');
       await render();
-    } catch (error) { explainError(error); }
+      return true;
+    } catch (error) { explainError(error); return false; }
+  }
+
+  async function openPage(page) {
+    if (!page) return;
+    if (!state.sandbox && !isPublicPage(page)) {
+      if (canBootstrapPage(page)) {
+        if (await createSandbox(true, page)) toast('Criamos uma sandbox de demonstração para liberar este serviço.', 'success');
+        return;
+      }
+      state.page = 'home';
+      saveState();
+      await render();
+      toast('Crie uma sandbox de demonstração para acessar este serviço.', 'error');
+      return;
+    }
+    state.page = page;
+    state.menuOpen = false;
+    const mobileMenu = $('#mobileMenu');
+    const menuToggle = $('#menuToggle');
+    if (mobileMenu) mobileMenu.classList.add('hidden');
+    if (menuToggle) menuToggle.setAttribute('aria-expanded', 'false');
+    saveState();
+    await render();
   }
 
   async function loadSession() {
@@ -195,8 +232,8 @@
     return `<section class="hero"><div class="hero-inner"><div><div class="eyebrow">Cartório Digital · Ambiente fictício</div><h1>Serviços digitais com clareza, segurança e transparência.</h1><p>Um portal demonstrativo para acompanhar processos de sucessão de cotas, consultar etapas e entender como as regras são aplicadas em cada situação.</p><div class="hero-actions">${logged ? button('Continuar no ambiente', 'services', 'primary') : button('Acessar ambiente de demonstração', 'createSandbox', 'primary')}${button('Conhecer os serviços', 'services', 'outline')}</div></div>
       <div class="hero-panel"><h2>Um processo, etapas claras</h2><div class="hero-metric"><span class="metric-icon">✓</span><div><strong>Validação por etapas</strong><small>Evento, identidade, documentos e análise.</small></div></div><div class="hero-metric"><span class="metric-icon">⌘</span><div><strong>Registro de cada ação</strong><small>Trilha de auditoria encadeada por hash.</small></div></div><div class="hero-metric"><span class="metric-icon">§</span><div><strong>Regras explicadas</strong><small>Exigências com origem e justificativa.</small></div></div></div></div></section>
       <section class="section"><div class="container"><div class="section-head"><div><div class="section-kicker">Acesso rápido</div><h2>Como podemos ajudar?</h2><p>Escolha o serviço que corresponde à sua necessidade.</p></div><button class="button button-outline" data-action="services">Ver todos os serviços <span aria-hidden="true">→</span></button></div>
-      <div class="service-grid">${quick.map(([id, title, desc]) => `<button class="service-card" data-page="${id}"><span class="service-icon">${iconFor(id)}</span><span><h3>${title}</h3><p>${desc}</p><span class="card-arrow">Acessar serviço →</span></span></button>`).join('')}</div></div></section>
-      <section class="section-tight"><div class="container"><div class="section-head"><div><div class="section-kicker">Públicos atendidos</div><h2>Um portal para cada etapa do processo</h2></div></div><div class="audience-strip"><div class="audience-item"><strong>Cidadãos e beneficiários</strong><span>Consulte mensagens, documentos e quinhões.</span></div><div class="audience-item"><strong>Titulares</strong><span>Organize instruções e acompanhe sua sucessão.</span></div><div class="audience-item"><strong>Guardiões e partes</strong><span>Confirme eventos ou registre uma contestação.</span></div><div class="audience-item"><strong>Equipe técnica</strong><span>Analise, acompanhe e registre as ações.</span></div></div></div></section>
+      <div class="service-grid service-grid-quick">${quick.map(([id, title, desc]) => `<button class="service-card" data-page="${id}"><span class="service-icon">${iconFor(id)}</span><span><h3>${title}</h3><p>${desc}</p><span class="card-arrow">Acessar serviço →</span></span></button>`).join('')}</div></div></section>
+      <section class="section-tight"><div class="container"><div class="section-head"><div><div class="section-kicker">Públicos atendidos</div><h2>Um portal para cada etapa do processo</h2><p>Organizamos a jornada em blocos simples, com linguagem pública e acompanhamento por etapas.</p></div></div><div class="audience-strip audience-showcase"><div class="audience-item"><span class="audience-kicker">Atendimento ao cidadão</span><strong>Cidadãos e beneficiários</strong><span>Consulte mensagens, documentos, códigos de acesso e o andamento do quinhão.</span></div><div class="audience-item"><span class="audience-kicker">Planejamento</span><strong>Titulares</strong><span>Organize instruções, escolha guardiões e acompanhe o histórico das versões.</span></div><div class="audience-item"><span class="audience-kicker">Proteção e conferência</span><strong>Guardiões e partes</strong><span>Confirme um evento, registre discordâncias e acompanhe contestações.</span></div><div class="audience-item"><span class="audience-kicker">Operação e controle</span><strong>Equipe técnica</strong><span>Analise casos, monitore pendências, execute quinhões e confira a trilha.</span></div></div><div class="journey-board"><div class="journey-step"><span>1</span><div><strong>Comunicar</strong><small>O cidadão abre o protocolo com dados fictícios.</small></div></div><div class="journey-step"><span>2</span><div><strong>Confirmar</strong><small>Guardiões analisam e registram sua manifestação.</small></div></div><div class="journey-step"><span>3</span><div><strong>Revisar</strong><small>A equipe verifica documentos e pendências.</small></div></div><div class="journey-step"><span>4</span><div><strong>Executar</strong><small>O quinhão é liberado somente quando as regras são atendidas.</small></div></div></div></div></section>
       <section class="section"><div class="container"><div class="notice warning"><span class="notice-icon">ⓘ</span><div><strong>Atenção: ambiente exclusivamente demonstrativo.</strong><br>As pessoas, famílias, documentos, valores e jurisdições apresentados neste portal são fictícios e não representam regras ou procedimentos legais de países reais. Não insira dados pessoais ou documentos verdadeiros.</div></div></div></section>`;
   }
 
@@ -211,18 +248,28 @@
   }
 
   async function renderReportDeath() {
-    const docs = await api('/demo/documentos', { });
-    state.docs = docs;
     const titulares = state.personas.filter(p => ['antonio','giulia'].includes(p.chave));
-    const docOptions = docs.map((d, i) => `<option value="${i}" ${i === 0 ? 'selected' : ''}>${esc(titleCase(d.tipo))} · ${esc(d.emissor)}${d.assinatura_confere ? '' : ' · assinatura inválida'}</option>`).join('');
-    const extraEventDocs = docs.map((d, i) => ({d, i})).filter(x => x.d.tipo !== 'identidade' && x.i !== 0).map(x => `<label><input type="checkbox" name="eventExtraDocs" value="${x.i}" ${x.d.tipo === 'certidao_registro_apostilada' ? 'checked' : ''}> ${esc(titleCase(x.d.tipo))} · ${esc(x.d.emissor)}${x.d.assinatura_confere ? '' : ' (assinatura inválida)'}</label>`).join('');
+    const selectedTitular = titulares.some(p => p.chave === state.reportDeathDraft?.titular) ? state.reportDeathDraft.titular : (titulares[0]?.chave || 'antonio');
+    const reporterChoices = reportSourcesFor(selectedTitular);
+    const selectedReporter = reporterChoices.includes(state.reportDeathDraft?.reporter)
+      ? state.reportDeathDraft.reporter
+      : (reporterChoices.includes(state.persona) ? state.persona : reporterChoices[0]);
+    const docs = selectedReporter ? await api('/demo/documentos', { headers: { 'X-Persona': selectedReporter } }) : [];
+    const eventDocs = docs.filter(doc => doc.sobre === selectedTitular && ['atestado_obito','certidao_registro_apostilada','declaracao_testemunhas'].includes(doc.tipo));
+    state.docs = eventDocs;
+    state.reportDeathDraft = { titular: selectedTitular, reporter: selectedReporter || '' };
+    const docOptions = eventDocs.length
+      ? eventDocs.map((d, i) => ({d,i})).filter(x => x.d.tipo === 'atestado_obito').map(({d,i}) => `<option value="${i}" ${i === 0 ? 'selected' : ''}>${esc(titleCase(d.tipo))} · ${esc(d.emissor)}${d.assinatura_confere ? '' : ' · assinatura inválida'}</option>`).join('')
+      : '<option value="">Nenhum documento disponível para este titular</option>';
+    const extraEventDocs = eventDocs.map((d, i) => ({ d, i })).filter(x => x.d.tipo !== 'atestado_obito').map(x => `<label><input type="checkbox" name="eventExtraDocs" value="${x.i}" ${x.d.tipo === 'certidao_registro_apostilada' ? 'checked' : ''}> ${esc(titleCase(x.d.tipo))} · ${esc(x.d.emissor)}${x.d.assinatura_confere ? '' : ' (assinatura inválida)'}</label>`).join('');
     const content = `<div class="notice warning"><span class="notice-icon">!</span><div>O comunicado abre um caso, mas não realiza nenhuma transferência. As confirmações de guardiões e as demais verificações precisam ser concluídas antes de qualquer execução.</div></div>
       <div class="card mt-16"><div class="card-head"><div><h2>Dados do evento</h2><p>Preencha os dados fictícios para criar um protocolo.</p></div>${badge('Etapa 1 de 4', 'info')}</div>
-      <form data-form="reportDeath"><div class="form-grid"><div class="field"><label for="deceased">Titular relacionado ao evento</label><select id="deceased" name="titular">${titulares.map(p => `<option value="${p.chave}" ${p.chave === 'antonio' ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></div><div class="field"><label for="deathJur">Jurisdição do registro do óbito</label><select id="deathJur" name="jurisdicao_obito"><option value="A">Aurora (A)</option><option value="B">Bruma (B)</option><option value="C">Cora (C)</option></select><small>As jurisdições são cenários fictícios.</small></div>
-      <div class="field full"><label for="eventDoc">Documento principal do evento</label><select id="eventDoc" name="documentIndex">${docOptions}</select><small>Documento fornecido pela gaveta da persona atual (${esc(personName(state.persona))}). A validade será conferida pela API.</small></div>
-      <div class="field full"><span class="field-label">Documentos complementares</span><div class="checkbox-row">${extraEventDocs || '<span class="muted small">Esta persona não possui documentos complementares na gaveta.</span>'}</div><small>Para Bruma, o cenário pede também certidão de registro apostilada.</small></div>
+      <form data-form="reportDeath"><div class="form-grid"><div class="field"><label for="deceased">Titular relacionado ao evento</label><select id="deceased" name="titular">${titulares.map(p => `<option value="${p.chave}" ${p.chave === selectedTitular ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select><small>Selecione a pessoa titular à qual o comunicado fictício se refere.</small></div><div class="field"><label for="deathJur">Jurisdição do registro do óbito</label><select id="deathJur" name="jurisdicao_obito"><option value="A">Aurora (A)</option><option value="B" ${selectedTitular === 'giulia' ? 'selected' : ''}>Bruma (B)</option><option value="C">Cora (C)</option></select><small>As jurisdições são cenários fictícios.</small></div>
+      <div class="field full"><label for="eventReporter">Quem está enviando os documentos</label><select id="eventReporter" name="eventReporter">${reporterChoices.map(chave => `<option value="${chave}" ${chave === selectedReporter ? 'selected' : ''}>${esc(personName(chave))}</option>`).join('')}</select><small>Usamos a gaveta documental desta pessoa para preencher os exemplos do comunicado.</small></div>
+      <div class="field full"><label for="eventDoc">Documento principal do evento</label><select id="eventDoc" name="documentIndex" ${eventDocs.length ? '' : 'disabled'}>${docOptions}</select><small>Documento fornecido por ${esc(personName(selectedReporter))}. A validade será conferida pela API.</small></div>
+      <div class="field full"><span class="field-label">Documentos complementares</span><div class="checkbox-row">${extraEventDocs || '<span class="muted small">Não há documentos complementares disponíveis para esta combinação.</span>'}</div><small>Para Bruma, o cenário pede também certidão de registro apostilada.</small></div>
       <div class="field full"><span class="field-label">Informações de segurança</span><label class="checkbox-row"><input type="checkbox" name="confirmFiction" required> Confirmo que estou utilizando apenas dados e documentos fictícios.</label></div></div>
-      <div class="form-actions"><button class="button button-dark" type="submit">Enviar comunicado</button><button class="button button-outline" type="button" data-page="services">Voltar aos serviços</button></div></form></div>
+      <div class="form-actions"><button class="button button-dark" type="submit" ${eventDocs.length ? '' : 'disabled'}>Enviar comunicado</button><button class="button button-outline" type="button" data-page="services">Voltar aos serviços</button></div></form></div>
       ${state.caseId ? `<div class="card"><div class="flex-between"><div><h2>Último protocolo desta sessão</h2><p class="muted small">Caso criado nesta sandbox.</p></div>${badge(`Caso #${state.caseId}`, 'success')}</div>${button('Acompanhar confirmações', 'guardian', 'outline')}</div>` : ''}`;
     return shell('Comunicar um falecimento', 'Envie um comunicado e receba um protocolo para acompanhar as próximas etapas.', content, 'reportDeath');
   }
@@ -414,7 +461,7 @@
   }
 
   async function buildPage() {
-    if (!state.sandbox && !['home','services','faq','publicBeneficiary'].includes(state.page)) state.page = 'home';
+    if (!state.sandbox && !isPublicPage(state.page)) state.page = 'home';
     switch (state.page) {
       case 'home': return renderLanding();
       case 'services': return renderServices();
@@ -453,13 +500,24 @@
     const score = $('#facialScore'); if (score) score.addEventListener('input', () => { $('#facialValue').textContent = Number(score.value).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}); });
     const percent1 = $('#percent1'); const percent2 = $('#percent2');
     if (percent1 && percent2) [percent1,percent2].forEach(el => el.addEventListener('input', () => { const sum = Number(percent1.value||0)+Number(percent2.value||0); $('#percentNotice').textContent = `Soma dos percentuais: ${sum}%. ${sum===100?'Tudo certo.':'A soma precisa ser 100%.'}`; $('#percentNotice').classList.toggle('warning', sum!==100); }));
-    const deceased = $('#deceased'); const eventDoc = $('#eventDoc');
+    const deceased = $('#deceased'); const reporterSelect = $('#eventReporter'); const eventDoc = $('#eventDoc');
+    if (deceased) {
+      deceased.addEventListener('change', () => {
+        state.reportDeathDraft = { titular: deceased.value, reporter: '' };
+        render();
+      });
+    }
+    if (reporterSelect) {
+      reporterSelect.addEventListener('change', () => {
+        state.reportDeathDraft = { ...(state.reportDeathDraft || {}), reporter: reporterSelect.value };
+        render();
+      });
+    }
     if (deceased && eventDoc) {
       const selectMatchingEventDocument = () => {
         const index = state.docs.findIndex(doc => doc.sobre === deceased.value && doc.tipo === 'atestado_obito');
         if (index >= 0) eventDoc.value = String(index);
       };
-      deceased.addEventListener('change', selectMatchingEventDocument);
       selectMatchingEventDocument();
     }
   }
@@ -547,10 +605,14 @@
     try {
       switch (form.dataset.form) {
         case 'reportDeath': {
-          const doc = cleanDoc(state.docs[Number(get('documentIndex'))]);
+          state.reportDeathDraft = { titular: get('titular'), reporter: get('eventReporter') || '' };
+          const doc = get('documentIndex') === null || get('documentIndex') === '' ? null : cleanDoc(state.docs[Number(get('documentIndex'))]);
           const extraDocs = fd.getAll('eventExtraDocs').map(i => cleanDoc(state.docs[Number(i)])).filter(Boolean);
-          if (!doc) throw new Error('Selecione um documento válido.');
-          const result = await api('/eventos', { method: 'POST', body: { titular: get('titular'), jurisdicao_obito: get('jurisdicao_obito'), documentos: [doc, ...extraDocs] } });
+          if (!doc || doc.tipo !== 'atestado_obito' || doc.sobre !== get('titular')) throw new Error('Selecione um atestado do titular.');
+          const reporter = get('eventReporter');
+          if (!reportSourcesFor(get('titular')).includes(reporter)) throw new Error('Selecione um comunicante disponível.');
+          const result = await api('/eventos', { method: 'POST', headers: { 'X-Persona': reporter }, body: { titular: get('titular'), jurisdicao_obito: get('jurisdicao_obito'), documentos: [doc, ...extraDocs] } });
+          state.persona = reporter;
           state.caseId = result.caso_id; saveState(); toast(`Comunicado registrado. Protocolo ${result.protocolo}.`, 'success'); state.page = 'guardian'; break;
         }
         case 'publicBeneficiary': {
@@ -618,8 +680,9 @@
     const pageButton = event.target.closest('[data-page]');
     const actionButton = event.target.closest('[data-action]');
     if (pageButton) {
-      event.preventDefault(); state.page = pageButton.dataset.page; state.menuOpen = false; $('#mobileMenu').classList.add('hidden'); $('#menuToggle').setAttribute('aria-expanded','false');
-      saveState(); render(); return;
+      event.preventDefault();
+      openPage(pageButton.dataset.page);
+      return;
     }
     if (actionButton) { event.preventDefault(); doAction(actionButton.dataset.action, actionButton); }
   });
@@ -630,7 +693,9 @@
     handleForm(form);
   });
   $('#personaSelect').addEventListener('change', event => {
-    state.persona = event.target.value; saveState(); updateHeader(); state.page = pageForPersona(state.persona); render();
+    state.persona = event.target.value;
+    if (state.page === 'reportDeath') state.reportDeathDraft = { ...(state.reportDeathDraft || { titular: 'antonio' }), reporter: event.target.value };
+    saveState(); updateHeader(); state.page = pageForPersona(state.persona); render();
   });
   $('#newSandbox').addEventListener('click', () => {
     if (window.confirm('Criar uma nova sandbox? O ambiente atual será substituído nesta sessão.')) createSandbox();
