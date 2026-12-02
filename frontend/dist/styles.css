@@ -737,3 +737,7 @@ body.high-contrast .owner-switch button.selected { color: #000; background: #ffd
   .tour-actions .button { min-height: 40px; padding: 8px 12px; }
   body:has(.tour-panel:not([hidden]):not(.is-mini)) main { padding-bottom: 46vh; }
 }
+
+/* Comprovante demonstrativo, também imprimível. */
+.dossier .hash{font-size:.85rem;overflow-wrap:anywhere;max-width:100%}.dossier .data-row{align-items:flex-start}
+@media print{header,footer,nav,aside,.demo-ribbon,.form-actions,button,form,.toast,.tour-panel,.mobile-menu{display:none!important}body,#mainContent,.page-layout,.content-column,.card{background:white!important;color:#111!important;display:block!important;max-width:none!important;box-shadow:none!important;overflow:visible!important}.card{border:1px solid #aaa;break-inside:avoid;padding:12pt;margin:0 0 12pt}.hash{overflow-wrap:anywhere}.data-row{border-color:#ccc!important}.notice,.receipt-summary{background:white!important;color:#111!important}}
