@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -39,7 +39,15 @@ def _ler(request: Request, sb: str, persona: str | None, fn):
         return fn(s, ator)
 
 
-SB = Header(..., alias="X-Sandbox")
+def _sandbox_ativo(request: Request, sb: str = Header(..., alias="X-Sandbox")) -> str:
+    """Todo X-Sandbox é conferido ANTES da rota: inexistente ou vencido -> 410 `sandbox_expirado`.
+    Assim nenhuma rota responde com dados vazios, grava na trilha ou quebra para um sandbox que não vale."""
+    with transacao(_f(request)) as s:
+        sandboxes.conferir_ativo(s, sb)
+    return sb
+
+
+SB = Depends(_sandbox_ativo)
 PERSONA = Header(..., alias="X-Persona")
 
 
@@ -172,6 +180,15 @@ _resposta_429 = {"model": ErroOut, "description": "Limite de demos por IP por ho
                      "erro": "limite_excedido", "mensagem": "Você já criou 20 demos na última hora (limite 20).",
                      "limite_por_hora": 20}}}}
 
+RESPOSTA_410 = {"model": ErroOut,
+                "description": "O sandbox do X-Sandbox não vale mais: passou de SANDBOX_TTL_HORAS ou o servidor não o "
+                               "conhece (limpo, ou a demo reiniciou). Nada foi executado: crie outro em "
+                               "POST /api/demo/sandbox.",
+                "content": {"application/json": {"example": {
+                    "erro": "sandbox_expirado", "motivo": "expirado", "expirou_em": "2026-12-03T17:26:05+00:00",
+                    "mensagem": "Este sandbox de demonstração expirou (cada um vale 24 h). Crie outro em "
+                                "POST /api/demo/sandbox; nada foi executado."}}}}
+
 
 @r.post("/demo/sandbox", tags=["demo"], summary="Cria uma cópia só sua das duas famílias",
         responses={429: _resposta_429})
@@ -181,7 +198,7 @@ def criar_sandbox(request: Request):
     with transacao(_f(request)) as s:
         sandboxes.conferir_limite(s, origem)
         sb = seeds.criar_sandbox(s, origem_hash=origem)
-        return {"sandbox": sb, "personas": consultas.personas(s, sb)}
+        return {"sandbox": sb, **consultas.expiracao(s, sb), "personas": consultas.personas(s, sb)}
 
 
 @r.get("/demo/personas", tags=["demo"])
@@ -207,6 +224,36 @@ def roteiro_demo():
     return roteiro.roteiro()
 
 
+@r.post("/demo/roteiro/{jornada}/passos/{n}", tags=["demo"],
+        summary="Tour guiado: o servidor executa o passo n da jornada no seu sandbox",
+        description="Executa o passo `n` da jornada (`sofia`, `moretti` ou `extras`) chamando a própria rota do "
+                    "passo, com as mesmas permissões e regras de uma chamada normal, e confere o resultado com o "
+                    "`espera` do roteiro. **O passo 1 cria um sandbox novo** (o X-Sandbox é ignorado) e devolve "
+                    "o id em `sandbox`: use-o no X-Sandbox dos passos seguintes. Os passos andam em ordem: "
+                    "pular, repetir ou dois cliques ao mesmo tempo dão 409 com o `proximo` passo. A resposta "
+                    "traz a tela do front (`passo.tela`), o resultado, as variáveis guardadas (id do caso, "
+                    "código da mensagem...) e o `proximo_passo`. Dados FICTÍCIOS.",
+        responses={429: _resposta_429, 410: RESPOSTA_410})
+async def executar_passo_roteiro(jornada: str, n: int, request: Request,
+                                 sb: str | None = Header(None, alias="X-Sandbox")):
+    from app.servicos import tour
+    return await tour.executar_passo(request, jornada, n, sb)
+
+
+@r.get("/demo/roteiro/{jornada}/progresso", tags=["demo"],
+       summary="Tour guiado: em que passo da jornada este sandbox está (para retomar depois de recarregar)")
+async def progresso_roteiro(jornada: str, request: Request, sb: str = SB):
+    from app.servicos import tour
+    return await tour.progresso(request, jornada, sb)
+
+
+@r.get("/demo/rotulos", tags=["demo"],
+       summary="Rótulos em português para estados, ações da trilha, documentos, saídas e condições")
+def rotulos_demo():
+    from app.dominio import rotulos
+    return rotulos.tudo()
+
+
 @r.post("/demo/relogio/avancar", tags=["demo"], summary="Avança o relógio do sandbox (pular prazos)")
 def avancar_relogio(corpo: RelogioIn, request: Request, sb: str = SB):
     def fn(s, _):
@@ -214,7 +261,7 @@ def avancar_relogio(corpo: RelogioIn, request: Request, sb: str = SB):
         auditoria.registrar(s, sb, objeto=f"sandbox:{sb[:8]}", acao="avancar_relogio_demo", papel="sistema",
                             detalhe={"dias": corpo.dias})
         prontos = cartorio.sincronizar(s, sb)
-        return relogio.estado(s, sb) | {"quinhoes_prontos": prontos}
+        return relogio.estado(s, sb) | consultas.expiracao(s, sb) | {"quinhoes_prontos": prontos}
     return _acao(request, sb, None, "avancar_relogio", "sandbox", fn)
 
 
@@ -230,7 +277,7 @@ def voltar_relogio(request: Request, sb: str = SB):
                f"Já há registros feitos com o relógio adiantado; ele voltou só até o último deles "
                f"(ainda {est['adiantado_em_dias']:g} dia(s) à frente) para a trilha nunca andar para trás. "
                "Para recomeçar do zero, crie um sandbox novo.")
-        return est | res | {"mensagem": msg}
+        return est | consultas.expiracao(s, sb) | res | {"mensagem": msg}
     return _acao(request, sb, None, "voltar_relogio", "sandbox", fn)
 
 
@@ -289,7 +336,8 @@ def revogar(request: Request, sb: str = SB, persona: str = PERSONA):
                  lambda s, a: consultas._instrucao_dict(s, cartorio.revogar_instrucao(s, sb, a)))
 
 
-@r.post("/titular/prova-de-vida", tags=["titular"], summary="Estou bem: fecha alertas e revoga caso aberto")
+@r.post("/titular/prova-de-vida", tags=["titular", "interface de sucessão"],
+        summary="Estou bem: fecha alertas e revoga caso aberto")
 def prova_de_vida(request: Request, sb: str = SB, persona: str = PERSONA):
     return _acao(request, sb, persona, "provar_vida", f"titular:{persona}",
                  lambda s, a: cartorio.provar_vida(s, sb, a))
@@ -333,7 +381,7 @@ def contato(quinhao_id: int, corpo: ContatoIn, request: Request, sb: str = SB, p
 
 
 # ------------------------------------------------------------------ evento / caso
-@r.post("/eventos", tags=["caso"], summary="Comunicar falecimento (gera protocolo)")
+@r.post("/eventos", tags=["caso", "interface de sucessão"], summary="Comunicar falecimento (gera protocolo)")
 def comunicar(corpo: EventoIn, request: Request, sb: str = SB, persona: str = PERSONA):
     def fn(s, a):
         c = cartorio.comunicar_evento(s, sb, a, corpo.titular, corpo.jurisdicao_obito, corpo.documentos)
@@ -378,7 +426,7 @@ def recusar(caso_id: int, corpo: RecusaIn, request: Request, sb: str = SB, perso
     return _acao(request, sb, persona, "recusar_evento", f"caso:{caso_id}", fn)
 
 
-@r.post("/casos/{caso_id}/arquivamento", tags=["analista"],
+@r.post("/casos/{caso_id}/arquivamento", tags=["analista", "interface de sucessão"],
         summary="Analista arquiva caso em impasse, citando documento externo (nada é executado)")
 def arquivar(caso_id: int, corpo: ArquivamentoIn, request: Request, sb: str = SB, persona: str = PERSONA):
     return _acao(request, sb, persona, "arquivar_caso", f"caso:{caso_id}",
@@ -425,7 +473,7 @@ def ver_quinhao(quinhao_id: int, request: Request, sb: str = SB, persona: str = 
     return _ler(request, sb, persona, lambda s, a: consultas.quinhao(s, sb, a, quinhao_id))
 
 
-@r.post("/quinhoes/{quinhao_id}/identidade", tags=["beneficiario"])
+@r.post("/quinhoes/{quinhao_id}/identidade", tags=["beneficiario", "interface de sucessão"])
 def identidade(quinhao_id: int, corpo: IdentidadeIn, request: Request, sb: str = SB, persona: str = PERSONA):
     return _acao(request, sb, persona, "enviar_identidade", f"quinhao:{quinhao_id}",
                  lambda s, a: {"estado": cartorio.enviar_identidade(
@@ -474,7 +522,7 @@ def fila_executor(request: Request, sb: str = SB, persona: str = PERSONA):
     return _ler(request, sb, persona, lambda s, a: consultas.fila_executor(s, sb, a))
 
 
-@r.post("/quinhoes/{quinhao_id}/executar", tags=["executor"])
+@r.post("/quinhoes/{quinhao_id}/executar", tags=["executor", "interface de sucessão"])
 def executar(quinhao_id: int, request: Request, sb: str = SB, persona: str = PERSONA,
              chave: str = Header(..., alias="Idempotency-Key")):
     def fn(s, a):
@@ -703,3 +751,9 @@ def simular(corpo: SimularIn, request: Request, sb: str = SB):
 @r.get("/maquinas", tags=["regras"], summary="As máquinas de estados, como dados")
 def maquinas():
     return {nome: estados.descrever(nome) for nome in estados.MAQUINAS}
+
+
+# Toda rota que depende do X-Sandbox documenta o 410 no /docs (o sandbox pode ter expirado).
+for _rota in r.routes:
+    if any(d.call is _sandbox_ativo for d in getattr(getattr(_rota, "dependant", None), "dependencies", [])):
+        _rota.responses.setdefault(410, RESPOSTA_410)

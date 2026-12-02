@@ -4,6 +4,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.dominio import rotulos
 from app.dominio.erros import PermissaoNegada
 from app.models import (
     AlertaProvaDeVida,
@@ -21,9 +22,10 @@ from app.models import (
     Posicao,
     Quinhao,
     Recusa,
+    Sandbox,
 )
 from app.motor import regras as motor_regras
-from app.servicos import cartorio
+from app.servicos import cartorio, sandboxes
 from app.servicos.relogio import agora, hoje, idade, utc
 
 EQUIPE = {"analista", "executor", "auditor", "assessor"}
@@ -40,8 +42,10 @@ def personas(sessao: Session, sb: str) -> list[dict]:
     saida = []
     for p in pessoas:
         c = mercado.carteira_da_pessoa(sessao, p.id)
+        papel, tela = rotulos.PERSONAS.get(p.chave, (rotulos.PAPEIS_TRILHA.get(p.tipo, p.tipo), "services"))
         saida.append({"chave": p.chave, "nome": p.nome, "tipo": p.tipo, "jurisdicao": p.jurisdicao,
                       "idade": idade(p.data_nascimento, hoje(sessao, sb)),
+                      "papel": papel, "tela_inicial": tela,
                       "carteira": None if c is None else {"endereco": c.endereco, "aprovada": c.aprovada}})
     return saida
 
@@ -69,14 +73,23 @@ def minha_sucessao(sessao: Session, sb: str, ator: Pessoa) -> dict:
     alertas = sessao.scalars(select(AlertaProvaDeVida).where(AlertaProvaDeVida.titular_id == ator.id,
                                                              AlertaProvaDeVida.estado == "ABERTO")).all()
     caso = cartorio.caso_ativo(sessao, ator.id)
+    executado = caso is not None and any(
+        q.estado == "EXECUTADO" for q in sessao.scalars(select(Quinhao).where(Quinhao.caso_id == caso.id)))
     return {
         "titular": ator.chave,
         "posicao": {"cotas": pos.cotas, "valor_usd": pos.cotas * est.preco_cota_usd,
                     "data_aplicacao": pos.data_aplicacao.isoformat(), "ultimo_acesso": _iso(pos.ultimo_acesso)},
         "historico": [_instrucao_dict(sessao, v) for v in versoes],
         "alerta_prova_de_vida": bool(alertas),
-        "caso_ativo": {"id": caso.id, "estado": caso.estado} if caso else None,
+        "caso_ativo": {"id": caso.id, "protocolo": caso.protocolo, "estado": caso.estado,
+                       "comunicado_em": _iso(caso.comunicado_em)} if caso else None,
         "instrucao_congelada": caso is not None,
+        # Mostrar o "Estou bem": há alerta de inatividade OU alguém comunicou o falecimento (alarme falso).
+        # Depois que algum quinhão do caso aberto foi executado, desfazer exige processo humano: a API recusa
+        # POST /titular/prova-de-vida, então o botão não aparece (mesmo que um alerta antigo siga aberto).
+        "pode_provar_vida": (bool(alertas) or caso is not None) and not executado,
+        "prova_de_vida_motivo": (None if executado else "caso_aberto" if caso is not None else
+                                 "alerta_inatividade" if alertas else None),
     }
 
 
@@ -93,7 +106,13 @@ def caso(sessao: Session, sb: str, ator: Pessoa, caso_id: int) -> dict:
     ver_detalhes = ator.tipo in EQUIPE
     sou_guardiao = ator.id in guardioes
     sou_comunicante = ator.id == c.comunicante_id
+    sou_parte = ator.id in cartorio._partes_do_caso(sessao, c)
     ja_manifestou = any(x.guardiao_id == ator.id for x in [*confirmacoes, *recusas])
+    momento = agora(sessao, sb)
+    quinhoes_caso = sessao.scalars(select(Quinhao).where(Quinhao.caso_id == c.id)).all()
+    contestaveis = [q for q in quinhoes_caso if cartorio.quinhao_contestavel(q, momento)]
+    prazos = [utc(q.prazo_fim) for q in contestaveis if q.prazo_fim]
+    prazo_ate = max(prazos) if prazos else None
     return {
         "id": c.id, "protocolo": c.protocolo, "estado": c.estado,
         "titular": sessao.get(Pessoa, c.titular_id).nome,
@@ -104,6 +123,20 @@ def caso(sessao: Session, sb: str, ator: Pessoa, caso_id: int) -> dict:
                              and c.estado == "AGUARDANDO_CONFIRMACOES"),
         "pode_enviar_documentos_evento": (c.estado == "COMUNICADO"
                                          and (sou_comunicante or ator.tipo == "assessor")),
+        "sou_parte": sou_parte,
+        "minha_relacao": [nome for nome, sim in (("comunicante", sou_comunicante), ("guardiao", sou_guardiao),
+                                                 ("parte", sou_parte), ("assessor", ator.tipo == "assessor"))
+                          if sim],
+        # Mesmas condições de POST /casos/{id}/contestacoes: parte interessada, caso em partilha e algum
+        # quinhão ainda contestável (estado permite e prazo não terminou).
+        "pode_contestar": sou_parte and c.estado == "EM_PARTILHA" and bool(contestaveis),
+        "prazo_contestacao": {
+            "aberto": c.estado == "EM_PARTILHA" and bool(contestaveis),
+            "ate": prazo_ate.isoformat() if prazo_ate else None,
+            "ate_brasilia": cartorio.formatar_brasilia(prazo_ate) if prazo_ate else None,
+            "observacao": ("O prazo de cada quinhão começa quando o parecer aprova; pode haver quinhões "
+                           "ainda sem prazo." if contestaveis and len(prazos) < len(contestaveis) else None),
+        },
         "jurisdicao_obito": c.jurisdicao_obito,
         "instrucao_congelada_versao": inst.versao,
         "confirmacoes": {"feitas": len(confirmacoes), "necessarias": c.confirmacoes_necessarias,
@@ -129,14 +162,15 @@ def caso(sessao: Session, sb: str, ator: Pessoa, caso_id: int) -> dict:
 
 
 def meus_casos(sessao: Session, sb: str, ator: Pessoa) -> list[dict]:
-    """Lista protocolos próprios e aqueles da instrução congelada em que é guardião.
-    O assessor pode acompanhar os casos da sandbox para completar documentos.
+    """Protocolos que a persona pode acompanhar: os que ela comunicou, os da instrução congelada em que é
+    guardiã e aqueles em que é parte interessada (beneficiária ou representante de QUALQUER versão, como a
+    Chiara, que só estava na versão 1 e pode contestar). O assessor acompanha todos os casos do sandbox.
     """
     resultado = []
     for c in sessao.scalars(select(Caso).where(Caso.sandbox_id == sb).order_by(Caso.id.desc())):
         inst = sessao.get(Instrucao, c.instrucao_id)
         if (ator.id == c.comunicante_id or any(g.pessoa_id == ator.id for g in inst.guardioes)
-                or ator.tipo == "assessor"):
+                or ator.tipo == "assessor" or ator.id in cartorio._partes_do_caso(sessao, c)):
             resultado.append(caso(sessao, sb, ator, c.id))
     return resultado
 
@@ -226,6 +260,8 @@ def fila_analista(sessao: Session, sb: str, ator: Pessoa) -> dict:
                    for x in sessao.scalars(select(Recusa).where(Recusa.caso_id.in_(list(casos_sb))).order_by(Recusa.id))
                    if casos_sb[x.caso_id].estado not in {"ENCERRADO", "REVOGADO", "ARQUIVADO"}]
     impasses = [{"caso_id": x.id, "protocolo": x.protocolo, "recusas": cartorio.total_recusas(sessao, x.id),
+                 "confirmacoes_feitas": len(sessao.scalars(select(Confirmacao.id)
+                                                           .where(Confirmacao.caso_id == x.id)).all()),
                  "necessarias": x.confirmacoes_necessarias}
                 for x in casos_sb.values() if x.estado == "ANALISE_HUMANA"]
     return {"revisoes": out_rev, "impasses": impasses, "recusas": recusas_out,
@@ -289,6 +325,12 @@ def trilha(sessao: Session, sb: str, ator: Pessoa, caso_id: int | None = None, l
              "hash": a.hash[:16]} for a in sessao.scalars(q.order_by(Auditoria.seq.desc()).limit(limite))]
 
 
+def expiracao(sessao: Session, sb: str) -> dict:
+    """Até quando o sandbox vale (relógio real). Depois disso, toda rota responde 410 sandbox_expirado."""
+    s = sessao.get(Sandbox, sb)
+    return {"expira_em": sandboxes.expira_em(s.criado_em).isoformat(), "ttl_horas": sandboxes.ttl_horas()}
+
+
 def relogio(sessao: Session, sb: str) -> dict:
     from app.servicos import relogio as rel
-    return rel.estado(sessao, sb)
+    return rel.estado(sessao, sb) | expiracao(sessao, sb)

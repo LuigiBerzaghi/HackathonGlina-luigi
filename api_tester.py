@@ -26,6 +26,9 @@ Blocos de teste (use --only para escolher):
   roteiro       EXECUTA os passos do GET /demo/roteiro (rota, corpo, status e campos esperados)
   mercado       mercado secundário (ponte com o D-9): lista de aprovados, bloqueios com código e motivo,
                 venda do quinhão da Sofia, mercado comum, cancelamentos e gestão da lista
+  front         o que a API entrega para o front: tour executado pelo servidor (passos e progresso), rótulos,
+                personas com papel, meus casos das partes (Chiara), "Estou bem" com caso aberto, condições
+                legíveis do executor, ofertas_abertas e código de acesso sem hífen
 
 Uso:
     python api_tester.py                                   # http://localhost:8000
@@ -147,6 +150,7 @@ class World:
         if r.status == 429:
             raise SemSandbox(r.text[:200])
         R.expect("POST /demo/sandbox cria sandbox", r, 200)
+        R.check("POST /demo/sandbox traz expira_em", bool((r.json or {}).get("expira_em")), r, "AVISO")
         self.sb = (r.json or {}).get("sandbox")
         self.personas = {p["chave"]: p for p in (r.json or {}).get("personas", [])}
 
@@ -515,7 +519,12 @@ def bloco_seguranca(api, R):
     r = w2.post(f"/api/casos/{cid}/confirmacoes", "helena")
     R.check("não dá para confirmar caso de outro sandbox", r.status in (403, 404), r)
     r = api.call("GET", "/api/casos", {"X-Sandbox": "00000000-inexistente", "X-Persona": "ana"})
-    R.check("sandbox inexistente -> 404/403 (nunca 2xx/5xx)", r.status in (403, 404), r)
+    R.check("sandbox inexistente -> 410 sandbox_expirado (nunca 2xx/5xx)",
+            r.status == 410 and (r.json or {}).get("erro") == "sandbox_expirado", r)
+    for metodo, rota, corpo in (("POST", "/api/demo/relogio/avancar", {"dias": 1}),
+                                ("POST", "/api/demo/simular-adulteracao", None), ("GET", "/api/mercado", None)):
+        r = api.call(metodo, rota, {"X-Sandbox": "00000000-inexistente"}, corpo)
+        R.check(f"sandbox inexistente em {metodo} {rota} -> 410 (nada executado)", r.status == 410, r)
 
     # --- cabeçalhos
     r = api.call("GET", "/api/titular/sucessao")
@@ -773,6 +782,9 @@ def bloco_demo_ancora(api, R, destrutivo):
     """Relógio da demo (voltar), âncora na Sepolia e limpeza de sandboxes."""
     w = World(api, R)
     R.expect("relógio: voltar sem ter avançado", w.post("/api/demo/relogio/voltar"), 200)
+    rel = w.get("/api/demo/relogio")
+    R.check("relógio traz expira_em do sandbox (criação + SANDBOX_TTL_HORAS)",
+            bool((rel.json or {}).get("expira_em")) and (rel.json or {}).get("ttl_horas") is not None, rel)
     av = w.post("/api/demo/relogio/avancar", None, {"dias": 5})
     R.expect("relógio: avançar 5 dias", av, 200)
     R.expect("relógio: avançar 0 dias -> 422", w.post("/api/demo/relogio/avancar", None, {"dias": 0}), 422)
@@ -893,6 +905,85 @@ def bloco_roteiro(api, R, destrutivo):
                 if val is None:
                     R.check(f"{nome}: guardar '{var}'", False, f"caminho {cfg['caminho']} não achou valor em {r.text[:200]}")
                 vars_[var] = val
+
+
+def bloco_front(api, R):
+    """O que a API entrega para o front: tour executado pelo servidor, rótulos, personas com papel, meus casos
+    das partes interessadas (Chiara contesta), "Estou bem" com caso aberto, condições legíveis e compatibilidade."""
+    def tour(jornada, ate):
+        r = api.call("POST", f"/api/demo/roteiro/{jornada}/passos/1")
+        if r.status == 429:
+            raise SemSandbox(r.text[:200])
+        R.expect(f"tour '{jornada}' passo 1 cria um sandbox novo", r, 200)
+        sb = (r.json or {}).get("sandbox")
+        js = r.json or {}
+        for n in range(2, ate + 1):
+            r = api.call("POST", f"/api/demo/roteiro/{jornada}/passos/{n}", {"X-Sandbox": sb})
+            js = r.json or {}
+            if not R.check(f"tour '{jornada}' passo {n} executa e confere com o roteiro",
+                           r.status == 200 and js.get("confere"), r):
+                break
+        return sb, js
+
+    rot = api.call("GET", "/api/demo/rotulos")
+    R.expect("GET /demo/rotulos", rot, 200)
+    rj = rot.json or {}
+    R.check("rótulos: estados do caso e do quinhão com acento", rj.get("estados", {}).get("quinhao", {}).get(
+        "PRAZO_CONTESTACAO") == "Prazo de contestação", rot)
+    R.check("rótulos: prefixo das ações recusadas", "recusado:" in (rj.get("prefixos_acao") or {}), rot)
+
+    # tour inteiro de uma jornada, ordem garantida e progresso
+    sb, js = tour("extras", 11)
+    R.check("tour 'extras' termina (concluida=true, sem próximo passo)", js.get("concluida") is True, js)
+    prog = api.call("GET", "/api/demo/roteiro/extras/progresso", {"X-Sandbox": sb})
+    R.expect("GET /demo/roteiro/{jornada}/progresso", prog, 200)
+    R.check("progresso: jornada concluída com histórico de 11 passos",
+            (prog.json or {}).get("concluida") and len((prog.json or {}).get("historico", [])) == 11, prog)
+    rep = api.call("POST", "/api/demo/roteiro/extras/passos/11", {"X-Sandbox": sb})
+    R.expect("tour: repetir um passo -> 409 com o próximo passo", rep, 409)
+    sem = api.call("POST", "/api/demo/roteiro/extras/passos/2")
+    R.expect("tour: passo 2 sem X-Sandbox -> 422", sem, 422)
+    R.expect("tour: jornada inexistente -> 404", api.call("POST", "/api/demo/roteiro/xyz/passos/1"), 404)
+
+    # impasse e "Estou bem" com caso aberto (extras até o passo 6: guardiões discordaram)
+    sb, js = tour("extras", 6)
+    cid = (js.get("variaveis") or {}).get("caso_id")
+    fila = api.call("GET", "/api/analista/fila", {"X-Sandbox": sb, "X-Persona": "ana"})
+    imp = ((fila.json or {}).get("impasses") or [{}])[0]
+    R.check("fila da analista: impasse traz confirmacoes_feitas", imp.get("confirmacoes_feitas") == 0, fila)
+    tit = api.call("GET", "/api/titular/sucessao", {"X-Sandbox": sb, "X-Persona": "antonio"})
+    tj = tit.json or {}
+    R.check("titular: caso ativo com protocolo e pode_provar_vida=true (alarme falso)",
+            (tj.get("caso_ativo") or {}).get("id") == cid and tj.get("pode_provar_vida") is True
+            and str((tj.get("caso_ativo") or {}).get("protocolo", "")).startswith("SUC-"), tit)
+
+    # Chiara (versão 1) vê o caso Moretti e pode contestar pelo portal
+    sb, js = tour("moretti", 4)
+    mc = api.call("GET", "/api/meus-casos", {"X-Sandbox": sb, "X-Persona": "chiara"})
+    c = ((mc.json or [{}]) or [{}])[0]
+    R.check("meus-casos: Chiara (parte interessada) vê o caso, com pode_contestar=true",
+            c.get("pode_contestar") is True and c.get("minha_relacao") == ["parte"], mc)
+    pers = api.call("GET", "/api/demo/personas", {"X-Sandbox": sb})
+    R.check("personas: todas com papel e tela_inicial",
+            all(p.get("papel") and p.get("tela_inicial") for p in (pers.json or [])) and bool(pers.json), pers)
+
+    # condições do executor legíveis, mercado e código sem hífen (Sofia até aceitar a proposta)
+    sb, js = tour("sofia", 20)
+    ex = api.call("GET", "/api/executor/fila", {"X-Sandbox": sb, "X-Persona": "eduardo"})
+    conds = ((ex.json or [{}]) or [{}])[0].get("condicoes", [])
+    prazo = next((x for x in conds if x.get("condicao") == "prazo_vencido"), {})
+    R.check("executor: toda condição tem nome legível", bool(conds) and all(x.get("nome") for x in conds), ex)
+    R.check("executor: prazo em horário de Brasília (dd/mm/aaaa hh:mm)",
+            bool(re.search(r"\d{2}/\d{2}/\d{4} \d{2}:\d{2} \(Brasília\)", prazo.get("detalhe", ""))), ex)
+    m = api.call("GET", "/api/mercado", {"X-Sandbox": sb})
+    oferta = ((m.json or {}).get("ofertas") or [{}])[0]
+    R.check("mercado: ofertas_abertas e 'cotas' nas ofertas",
+            "ofertas_abertas" in (m.json or {}) and oferta.get("cotas") == oferta.get("quantidade"), m)
+    sb2, js2 = tour("sofia", 6)
+    codigo = (js2.get("variaveis") or {}).get("codigo", "")
+    ac = api.call("POST", "/api/acesso", {"X-Sandbox": sb2, "X-Persona": "sofia"},
+                  {"codigo": codigo.replace("-", "").lower()})
+    R.expect("acesso: código sem hífen e em minúsculas é aceito", ac, 200)
 
 
 # ============================================================ relatório
@@ -1128,7 +1219,8 @@ def main():
               ("recusas", lambda: bloco_recusas(api, R)),
               ("demo", lambda: bloco_demo_ancora(api, R, a.include_destructive)),
               ("roteiro", lambda: bloco_roteiro(api, R, a.include_destructive)),
-              ("mercado", lambda: bloco_mercado(api, R))]
+              ("mercado", lambda: bloco_mercado(api, R)),
+              ("front", lambda: bloco_front(api, R))]
     for nome, fn in blocos:
         if sel and nome not in sel:
             continue

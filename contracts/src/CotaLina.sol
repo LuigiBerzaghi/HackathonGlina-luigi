@@ -6,6 +6,7 @@ import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {RegistroCarteiras} from "./RegistroCarteiras.sol";
 import {Bloqueios} from "./Bloqueios.sol";
+import {ISucessao} from "./ISucessao.sol";
 
 /// @title CotaLina
 /// @notice Cota tokenizada da estrutura Lina Global (FICTÍCIA, só rede de teste). É um ERC-20 que só se move
@@ -24,9 +25,11 @@ import {Bloqueios} from "./Bloqueios.sol";
 ///
 ///         A carência de 24 meses NÃO bloqueia a venda: ela viaja com as cotas (quem recebe herda a data
 ///         mais tardia) e entra no preço do mercado secundário como penalidade de saída antecipada.
+///         As funções do cartório formam a Interface de Sucessão (`ISucessao`): é por elas que qualquer cota
+///         permissionada se liga ao cartório. Esta cota é a implementação de referência.
 /// @dev Inspirado no ERC-3643 (transferência condicionada a carteira verificada + regras de compliance),
 ///      simplificado para o laboratório. Nenhum dado pessoal: só endereços, quantidades e datas.
-contract CotaLina is ERC20, AccessControl, Pausable {
+contract CotaLina is ERC20, AccessControl, Pausable, ISucessao {
     bytes32 public constant GESTOR_ROLE = keccak256("GESTOR_ROLE");
     bytes32 public constant EMISSOR_ROLE = keccak256("EMISSOR_ROLE");
     bytes32 public constant CARTORIO_ROLE = keccak256("CARTORIO_ROLE");
@@ -55,13 +58,9 @@ contract CotaLina is ERC20, AccessControl, Pausable {
 
     uint8 private _modo;
 
+    // Os eventos da sucessão (SucessaoAberta, SucessaoEncerrada, TransferenciaPorSucessao, ResgatePorSucessao)
+    // vêm da ISucessao.
     event Emitidas(address indexed para, uint256 quantidade, uint64 carenciaAte);
-    event SucessaoAberta(address indexed titular);
-    event SucessaoEncerrada(address indexed titular);
-    event TransferenciaPorSucessao(
-        address indexed titular, address indexed destino, uint256 quantidade, bytes32 indexed referencia
-    );
-    event ResgatePorSucessao(address indexed titular, uint256 quantidade, bytes32 indexed referencia);
     event Reservadas(address indexed carteira, uint256 quantidade);
     event Liberadas(address indexed carteira, uint256 quantidade);
     event IsencaoAlterada(address indexed carteira, bool isenta);
@@ -73,6 +72,11 @@ contract CotaLina is ERC20, AccessControl, Pausable {
         registro = registro_;
         _grantRole(DEFAULT_ADMIN_ROLE, admin);
         _grantRole(GESTOR_ROLE, admin);
+    }
+
+    /// @notice Anuncia a Interface de Sucessão (ERC-165): o cartório confere antes de ligar uma cota.
+    function supportsInterface(bytes4 interfaceId) public view override returns (bool) {
+        return interfaceId == type(ISucessao).interfaceId || super.supportsInterface(interfaceId);
     }
 
     function decimals() public pure override returns (uint8) {
@@ -127,7 +131,7 @@ contract CotaLina is ERC20, AccessControl, Pausable {
         emit Emitidas(para, quantidade, carenciaAte_);
     }
 
-    // ================================================================= cartório (sucessão)
+    // ================================================================= cartório (sucessão) — ISucessao
 
     /// @notice O cartório registrou um evento sucessório: a carteira do titular para de se mover sozinha.
     function abrirSucessao(address titular) external onlyRole(CARTORIO_ROLE) {

@@ -4,6 +4,7 @@ import re
 
 import pytest
 
+from app.dominio import rotulos
 from app.main import criar_app
 from tests.cliente import TestClient
 
@@ -40,7 +41,8 @@ def test_roteiro_tem_as_jornadas_pedidas(api):
     assert ids[:2] == ["sofia", "moretti"] and "FICTÍCIO" in r["aviso"]
     for j in r["jornadas"]:
         for p in j["passos"]:
-            assert {"n", "persona", "persona_nome", "metodo", "rota", "corpo", "espera", "descricao"} <= set(p)
+            assert {"n", "persona", "persona_nome", "metodo", "rota", "corpo", "espera", "descricao", "tela"} <= set(p)
+            assert p["tela"] in rotulos.TELAS, (j["id"], p["n"], p["tela"])
 
 
 @pytest.mark.parametrize("jornada", ["sofia", "moretti", "extras"])
