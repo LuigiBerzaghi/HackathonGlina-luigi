@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 
 from app.api import erros_http
 from app.api.rotas import r
@@ -42,10 +42,32 @@ def criar_app(url_banco: str | None = None) -> FastAPI:
     def saude():
         return {"ok": True}
 
-    # Front compilado (frontend/dist) servido pelo mesmo serviço, se existir.
+    # Front compilado (frontend/dist) servido como fallback, sem montar um
+    # catch-all antes de rotas que testes ou extensões registrem posteriormente.
     dist = Path(__file__).resolve().parents[1] / "frontend" / "dist"
     if dist.exists():
-        app.mount("/", StaticFiles(directory=dist, html=True), name="front")
+        @app.middleware("http")
+        async def servir_frontend(request, call_next):
+            response = await call_next(request)
+            if response.status_code != 404:
+                return response
+
+            caminho = request.url.path.lstrip("/")
+            if not caminho:
+                caminho = "index.html"
+            # Rotas de API ausentes devem continuar retornando 404, não HTML.
+            if caminho == "api" or caminho.startswith("api/"):
+                return response
+
+            arquivo = (dist / caminho).resolve()
+            raiz = dist.resolve()
+            if raiz in arquivo.parents and arquivo.is_file():
+                return FileResponse(arquivo)
+            # Fallback para rotas do cliente (SPA).
+            if request.url.path == "/" or not request.url.path.startswith(("/docs", "/redoc", "/openapi.json")):
+                return FileResponse(dist / "index.html")
+            return response
+
     return app
 
 
