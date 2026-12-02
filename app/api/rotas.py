@@ -352,6 +352,11 @@ def listar_casos(request: Request, sb: str = SB, persona: str = PERSONA):
     return _ler(request, sb, persona, lambda s, a: consultas.casos(s, sb, a))
 
 
+@r.get("/meus-casos", tags=["caso"], summary="Protocolos do comunicante, guardião ou assessor")
+def listar_meus_casos(request: Request, sb: str = SB, persona: str = PERSONA):
+    return _ler(request, sb, persona, lambda s, a: consultas.meus_casos(s, sb, a))
+
+
 @r.get("/casos/{caso_id}", tags=["caso"])
 def ver_caso(caso_id: int, request: Request, sb: str = SB, persona: str = PERSONA):
     return _ler(request, sb, persona, lambda s, a: consultas.caso(s, sb, a, caso_id))

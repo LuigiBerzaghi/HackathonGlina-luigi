@@ -137,6 +137,8 @@ def biblioteca(chave: str) -> list[dict]:
             e("atestado_obito", "registro-civil-A", "antonio", {"local": "Aurora"}),
             e("atestado_obito", "registro-civil-B", "giulia", {"local": "Bruma"}),
             e("certidao_registro_apostilada", "registro-civil-B", "giulia", {"apostila": "AP-0001"}),
+            # Exemplo adicional para completar um comunicado Almeida em Bruma.
+            e("certidao_registro_apostilada", "registro-civil-B", "antonio", {"apostila": "AP-0002", "ficticio": "sim"}),
         ],
         "paolo": [
             e("atestado_obito", "registro-civil-B", "giulia", {"local": "Bruma"}),

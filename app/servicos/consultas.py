@@ -91,9 +91,19 @@ def caso(sessao: Session, sb: str, ator: Pessoa, caso_id: int) -> dict:
     confirmacoes = sessao.scalars(select(Confirmacao).where(Confirmacao.caso_id == c.id)).all()
     recusas = sessao.scalars(select(Recusa).where(Recusa.caso_id == c.id)).all()
     ver_detalhes = ator.tipo in EQUIPE
+    sou_guardiao = ator.id in guardioes
+    sou_comunicante = ator.id == c.comunicante_id
+    ja_manifestou = any(x.guardiao_id == ator.id for x in [*confirmacoes, *recusas])
     return {
         "id": c.id, "protocolo": c.protocolo, "estado": c.estado,
         "titular": sessao.get(Pessoa, c.titular_id).nome,
+        "titular_chave": sessao.get(Pessoa, c.titular_id).chave,
+        "sou_comunicante": sou_comunicante,
+        "sou_guardiao": sou_guardiao,
+        "pode_manifestar": (sou_guardiao and not sou_comunicante and not ja_manifestou
+                             and c.estado == "AGUARDANDO_CONFIRMACOES"),
+        "pode_enviar_documentos_evento": (c.estado == "COMUNICADO"
+                                         and (sou_comunicante or ator.tipo == "assessor")),
         "jurisdicao_obito": c.jurisdicao_obito,
         "instrucao_congelada_versao": inst.versao,
         "confirmacoes": {"feitas": len(confirmacoes), "necessarias": c.confirmacoes_necessarias,
@@ -116,6 +126,19 @@ def caso(sessao: Session, sb: str, ator: Pessoa, caso_id: int) -> dict:
              "decisao": x.decisao} for x in sessao.scalars(select(Contestacao).where(Contestacao.caso_id == c.id))
         ],
     }
+
+
+def meus_casos(sessao: Session, sb: str, ator: Pessoa) -> list[dict]:
+    """Lista protocolos próprios e aqueles da instrução congelada em que é guardião.
+    O assessor pode acompanhar os casos da sandbox para completar documentos.
+    """
+    resultado = []
+    for c in sessao.scalars(select(Caso).where(Caso.sandbox_id == sb).order_by(Caso.id.desc())):
+        inst = sessao.get(Instrucao, c.instrucao_id)
+        if (ator.id == c.comunicante_id or any(g.pessoa_id == ator.id for g in inst.guardioes)
+                or ator.tipo == "assessor"):
+            resultado.append(caso(sessao, sb, ator, c.id))
+    return resultado
 
 
 def casos(sessao: Session, sb: str, ator: Pessoa) -> list[dict]:

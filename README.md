@@ -58,7 +58,9 @@ Não precisa instalar nada nem criar conta. Ao abrir a demo, você recebe uma **
 
 Depois, repita com a **Família Moretti** (menor de idade e contestação) e abra a tela **Regras**, onde a Jurisdição C entra sem mudar código.
 
-**Sem o front, pela API:** abra `/docs` na demo. `GET /api/demo/roteiro` lista os passos de três jornadas (Sofia, Moretti e extras), com persona, rota, corpo pronto e o resultado esperado. Um teste automático executa esse roteiro inteiro a cada mudança.
+**Pelo portal:** acesse a página inicial e clique em “Acessar ambiente de demonstração”. O front cria uma sandbox isolada para a sessão; no seletor do cabeçalho, altere a persona para percorrer as jornadas.
+
+**Pela API:** abra `/docs`. `GET /api/demo/roteiro` lista os passos das jornadas (Sofia, Moretti e extras), com persona, rota, corpo pronto e resultado esperado. O teste de fluxo também percorre a jornada principal.
 
 ---
 
@@ -319,7 +321,7 @@ Cada evento registra: caso, ator, papel, ação, instante, estado anterior e nov
 - **Documentos fictícios:** assinatura Ed25519 com a biblioteca `cryptography`.
 - **Âncora (opcional):** contrato Solidity testado com Foundry; assinatura com `eth-account` e RPC só com a biblioteca padrão.
 - **Mercado secundário (rede de teste):** `RegistroCarteiras`, `CotaLina` (ERC-20 permissionado, inspirado no ERC-3643), `DolarTeste` e `MercadoSecundario`, com o AccessControl da OpenZeppelin 5.1 e testes Foundry (unitários, fuzz e invariantes). O backend espelha as mesmas regras (`app/motor/mercado.py`).
-- **Frontend (P2):** React + Vite + TypeScript + Tailwind, servido pelo próprio FastAPI a partir de `frontend/dist`.
+- **Frontend:** SPA responsiva em HTML, CSS e JavaScript sem dependências de build, servida pelo próprio FastAPI a partir de `frontend/dist`. O código-fonte editável fica em `frontend/src`.
 - **Deploy:** um único serviço web no Render (`render.yaml`, Python fixado, healthcheck `/api/saude`).
 
 **Sandbox por visitante:** todas as tabelas têm `sandbox_id`, de modo que avaliadores simultâneos não interferem um no outro. Há limite de criação por IP por hora e limpeza dos sandboxes com mais de 24 horas.
@@ -385,7 +387,7 @@ pip install -r requirements-dev.txt
 uvicorn app.main:app --reload                          # API em http://localhost:8000/docs
 ```
 
-Se existir `frontend/dist`, o mesmo serviço também entrega o front. As rotas por tela estão em [Contrato da API para o front](#contrato-da-api-para-o-front), e o deploy em [Deploy no Render](#deploy-no-render-passo-a-passo).
+O mesmo serviço entrega o portal em `http://localhost:8000` e a API em `http://localhost:8000/docs`. O código editável do front fica em `frontend/src`; instruções complementares estão em [`frontend/README.md`](frontend/README.md). As rotas por tela estão em [Contrato da API para o front](#contrato-da-api-para-o-front), e o deploy em [Deploy no Render](#deploy-no-render-passo-a-passo).
 
 ## Testes
 
