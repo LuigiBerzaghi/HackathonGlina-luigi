@@ -70,6 +70,9 @@ def minha_sucessao(sessao: Session, sb: str, ator: Pessoa) -> dict:
     if pos is None:
         raise PermissaoNegada("Esta tela é do titular de uma posição.")
     est = motor_regras.estrutura()
+    from app.servicos import mercado
+    carteira = mercado.carteira_da_pessoa(sessao, ator.id)
+    saldo = carteira.cotas if carteira else pos.cotas
     versoes = sessao.scalars(select(Instrucao).where(Instrucao.titular_id == ator.id)
                              .order_by(Instrucao.versao.desc())).all()
     alertas = sessao.scalars(select(AlertaProvaDeVida).where(AlertaProvaDeVida.titular_id == ator.id,
@@ -79,7 +82,7 @@ def minha_sucessao(sessao: Session, sb: str, ator: Pessoa) -> dict:
         q.estado == "EXECUTADO" for q in sessao.scalars(select(Quinhao).where(Quinhao.caso_id == caso.id)))
     return {
         "titular": ator.chave,
-        "posicao": {"cotas": pos.cotas, "valor_usd": pos.cotas * est.preco_cota_usd,
+        "posicao": {"cotas": saldo, "valor_usd": saldo * est.preco_cota_usd,
                     "data_aplicacao": pos.data_aplicacao.isoformat(), "ultimo_acesso": _iso(pos.ultimo_acesso)},
         "historico": [_instrucao_dict(sessao, v) for v in versoes],
         "alerta_prova_de_vida": bool(alertas),
@@ -206,6 +209,15 @@ def quinhao(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int) -> dict:
                                     .order_by(Auditoria.seq)).all()
     execucao = sessao.scalars(select(Execucao).where(Execucao.quinhao_id == q.id)).first()
     extra = {}
+    extra = {}
+    if q.identidade_verificada:
+        inst = sessao.get(Instrucao, caso_.instrucao_id)
+        extra["comprovante"] = {
+            "instrucao_versao": inst.versao, "instrucao_hash": inst.hash,
+            "gerado_em": _iso(agora(sessao, sb)),
+            "ultimo_evento": {"seq": linha_do_tempo[-1].seq, "hash": linha_do_tempo[-1].hash}
+                if linha_do_tempo else None,
+        }
     if eh_dono:  # a instrução individual é só de quem recebe; nem a equipe precisa lê-la
         ind = sessao.scalars(select(Indicacao).where(Indicacao.instrucao_id == caso_.instrucao_id,
                                                      Indicacao.beneficiario_id == q.beneficiario_id)).first()

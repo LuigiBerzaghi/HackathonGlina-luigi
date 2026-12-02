@@ -9,6 +9,7 @@ Tudo roda numa transação serializada: ou acontece inteiro, ou nada acontece.
 from __future__ import annotations
 
 import secrets
+from math import isfinite
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
@@ -18,6 +19,7 @@ from app.dominio import estados, rotulos
 from app.dominio.erros import JaExecutado, NaoEncontrado, PermissaoNegada, RegraViolada, TransicaoInvalida
 from app.models import (
     AlertaProvaDeVida,
+    Auditoria,
     BuscaAtiva,
     Caso,
     Confirmacao,
@@ -143,6 +145,8 @@ def publicar_instrucao(
 
     pbs = []
     for i in indicacoes:
+        if not isfinite(float(i["percentual"])):
+            raise RegraViolada("Percentual inválido.", regra="percentual_invalido")
         pb = round(float(i["percentual"]) * 100)
         if abs(float(i["percentual"]) * 100 - pb) > 1e-6 or pb <= 0:
             raise RegraViolada("Percentuais devem ser positivos e ter no máximo duas casas decimais.")
@@ -162,6 +166,8 @@ def publicar_instrucao(
 
     benefs = [pessoa(sessao, sb, c) for c in chaves]
     guards = [pessoa(sessao, sb, c) for c in guardioes]
+    if any(_menor(sessao, g) for g in guards):
+        raise RegraViolada("Guardiões devem ser maiores de idade.", regra="guardiao_maior")
     for p in benefs + guards:
         if p.tipo != "cliente":
             raise RegraViolada(f"{p.nome} faz parte da equipe da estrutura e não pode ser indicado.")
@@ -346,13 +352,19 @@ def comunicar_evento(sessao: Session, sb: str, ator: Pessoa, titular_chave: str,
     inst = instrucao_vigente(sessao, titular.id)
     if inst is None:
         raise RegraViolada("Não há instrução vigente: a sucessão segue o processo jurídico tradicional.")
+    carteira = mercado.carteira_da_pessoa(sessao, titular.id)
+    if carteira is None or carteira.cotas <= 0:
+        raise RegraViolada("Não há cotas disponíveis para sucessão nesta estrutura.", regra="saldo_sucessao")
+    if any(n <= 0 for n in distribuir_cotas(carteira.cotas, inst.indicacoes)):
+        raise RegraViolada("A posição é pequena demais para dividir em cotas inteiras conforme a instrução. "
+                           "A divisão depende de atendimento humano.", regra="saldo_sucessao")
     caso = Caso(sandbox_id=sb, protocolo=f"SUC-{secrets.token_hex(3).upper()}", titular_id=titular.id,
                 instrucao_id=inst.id, comunicante_id=ator.id, jurisdicao_obito=jurisdicao_obito,
                 estado="COMUNICADO", comunicado_em=agora(sessao, sb))
     sessao.add(caso)
     sessao.flush()
     regra = _regra_caso(sessao, caso)  # valida que há regra vigente para todas as jurisdições
-    caso.confirmacoes_necessarias = min(int(regra.confirmacoes.valor), len(inst.guardioes))
+    caso.confirmacoes_necessarias = int(regra.confirmacoes.valor)
     auditoria.registrar(sessao, sb, objeto=f"caso:{caso.id}", acao="comunicar_evento",
                         papel="assessor" if ator.tipo == "assessor" else "comunicante", ator_id=ator.id,
                         caso_id=caso.id, estado_novo="COMUNICADO", versoes_regras=regra.versoes,
@@ -363,6 +375,9 @@ def comunicar_evento(sessao: Session, sb: str, ator: Pessoa, titular_chave: str,
     # a carteira do titular para de se mover sozinha: só o cartório a movimenta (mercado secundário)
     mercado.bloquear_para_sucessao(sessao, sb, caso)
     _talvez_aceitar_documentos_evento(sessao, caso, regra)
+    _mensagem(sessao, sb, titular, "Comunicado de sucessão registrado",
+              f"Foi registrado o protocolo fictício {caso.protocolo}. Se você está vivo, acesse Minha sucessão "
+              "e registre a prova de vida. Nenhum patrimônio é transferido pelo comunicado isolado.")
     return caso
 
 
@@ -521,14 +536,29 @@ def confirmar_evento(sessao: Session, sb: str, ator: Pessoa, caso_id: int) -> Ca
     return caso
 
 
+def distribuir_cotas(total: int, indicacoes) -> list[int]:
+    """Maiores restos, com desempate determinístico pela ordem dos IDs."""
+    indicacoes = sorted(indicacoes, key=lambda i: i.id)
+    cotas = [total * i.percentual_pb // 10000 for i in indicacoes]
+    restos = [total * i.percentual_pb % 10000 for i in indicacoes]
+    for idx in sorted(range(len(indicacoes)), key=lambda j: (-restos[j], indicacoes[j].id))[:total - sum(cotas)]:
+        cotas[idx] += 1
+    return cotas
+
+
 def _abrir_partilha(sessao: Session, caso: Caso, regra: motor_regras.RegraCaso) -> None:
-    transicionar(sessao, caso, "abrir_partilha", "EM_PARTILHA", papel="sistema", versoes_regras=regra.versoes)
-    pos = sessao.scalars(select(Posicao).where(Posicao.titular_id == caso.titular_id)).first()
+    carteira = mercado.carteira_da_pessoa(sessao, caso.titular_id)
     inst = sessao.get(Instrucao, caso.instrucao_id)
-    for ind in inst.indicacoes:
+    indicacoes = sorted(inst.indicacoes, key=lambda i: i.id)
+    cotas = distribuir_cotas(carteira.cotas, indicacoes)
+    if not cotas or any(n <= 0 for n in cotas) or sum(cotas) != carteira.cotas:
+        raise RegraViolada("Não foi possível dividir integralmente a posição em cotas positivas.", regra="saldo_sucessao")
+    transicionar(sessao, caso, "abrir_partilha", "EM_PARTILHA", papel="sistema", versoes_regras=regra.versoes,
+                 detalhe={"saldo_cotas_congelado": carteira.cotas})
+    for ind, quantidade in zip(indicacoes, cotas):
         q = Quinhao(sandbox_id=caso.sandbox_id, caso_id=caso.id, beneficiario_id=ind.beneficiario_id,
                     representante_id=ind.representante_id, percentual_pb=ind.percentual_pb,
-                    cotas=pos.cotas * ind.percentual_pb // 10000, estado="LOCALIZANDO",
+                    cotas=quantidade, estado="LOCALIZANDO",
                     codigo_acesso=f"{secrets.token_hex(1).upper()}-{secrets.token_hex(2).upper()}")
         sessao.add(q)
         sessao.flush()
@@ -871,7 +901,9 @@ def simular_saidas(sessao: Session, q: Quinhao) -> list[dict]:
     p = parecer_atual(sessao, q)
     saidas = p.saidas_permitidas if p else motor_parecer.saidas_permitidas(regra_do_quinhao(sessao, q))
     pos = sessao.scalars(select(Posicao).where(Posicao.titular_id == sessao.get(Caso, q.caso_id).titular_id)).first()
-    return penalidade.simular(saidas, q.cotas, pos.data_aplicacao, hoje(sessao, q.sandbox_id),
+    carteira = mercado.carteira_da_pessoa(sessao, pos.titular_id)
+    inicio = carteira.carencia_inicio if carteira and carteira.carencia_inicio else pos.data_aplicacao
+    return penalidade.simular(saidas, q.cotas, inicio, hoje(sessao, q.sandbox_id),
                               motor_regras.estrutura())
 
 
@@ -1029,14 +1061,25 @@ def condicoes_execucao(sessao: Session, q: Quinhao) -> list[dict]:
     benef = sessao.get(Pessoa, q.beneficiario_id)
     menor = _menor(sessao, benef)
     prazo = utc(q.prazo_fim) if q.prazo_fim else None
+    # Uma decisão anterior não autoriza execução sob outra versão normativa.
+    # Mudança de política exige revisão jurídica fora deste fluxo demonstrativo.
+    evento = sessao.scalars(select(Auditoria).where(
+        Auditoria.sandbox_id == q.sandbox_id, Auditoria.caso_id == caso.id,
+        Auditoria.acao == "comunicar_evento").order_by(Auditoria.seq)).first()
+    try:
+        regras_estaveis = bool(evento and evento.versoes_regras == _regra_caso(sessao, caso).versoes
+                               and p and p.versoes_regras == regra_do_quinhao(sessao, q).versoes)
+    except RegraViolada:
+        regras_estaveis = False
     abertas = _contestacoes_abertas(sessao, q)
     condicoes = [
         {"condicao": "caso_em_partilha", "ok": caso.estado == "EM_PARTILHA",
          "detalhe": f"Situação do caso: {_estado('caso', caso.estado)} (não pode estar suspenso nem revogado)."},
         {"condicao": "evento_confirmado", "ok": conf >= caso.confirmacoes_necessarias,
          "detalhe": f"{conf} de {caso.confirmacoes_necessarias} guardiões distintos confirmaram."},
-        {"condicao": "parecer_aprova", "ok": bool(p and p.resultado == "APROVA"),
-         "detalhe": f"Último parecer: {rotulos.RESULTADOS_PARECER.get(p.resultado, p.resultado).lower() if p else 'nenhum'}."},
+        {"condicao": "parecer_aprova", "ok": bool(p and p.resultado == "APROVA" and regras_estaveis),
+         "detalhe": ("A versão de uma regra mudou ou não está vigente. Encaminhe para revisão jurídica; nenhuma transferência pode usar o parecer anterior.") if p and not regras_estaveis else
+                    f"Último parecer: {rotulos.RESULTADOS_PARECER.get(p.resultado, p.resultado).lower() if p else 'nenhum'}."},
         {"condicao": "revisao_concluida", "ok": bool(revisao_item and revisao_item["status"] == "cumprido"),
          "detalhe": "Revisão humana concluída (ou dispensada, quando a regra permite)."
                     if revisao_item and revisao_item["status"] == "cumprido" else "Falta a revisão humana da analista."},
@@ -1096,8 +1139,12 @@ def executar(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, chave_idem
                            else f"Execução bloqueada: o quinhão está na etapa \"{_estado('quinhao', q.estado)}\".",
                            regra="condicoes_execucao", pendentes=[c["condicao"] for c in pendentes], **extra)
     pos = sessao.scalars(select(Posicao).where(Posicao.titular_id == caso.titular_id)).first()
-    valores = penalidade.calcular(q.saida_escolhida, q.cotas, pos.data_aplicacao, hoje(sessao, sb),
+    carteira = mercado.carteira_da_pessoa(sessao, caso.titular_id)
+    inicio = carteira.carencia_inicio if carteira and carteira.carencia_inicio else pos.data_aplicacao
+    valores = penalidade.calcular(q.saida_escolhida, q.cotas, inicio, hoje(sessao, sb),
                                   motor_regras.estrutura())
+    if q.saida_escolhida == "resgate" and valores["liquido_usd"] <= 0:
+        raise RegraViolada("O valor do resgate não cobre os custos. Nenhuma cota foi queimada.", regra="custos_resgate")
     # o movimento na carteira (portabilidade, custódia, resgate ou liquidação da venda), pelas regras do mercado
     movimento = mercado.executar_saida(sessao, sb, q, q.saida_escolhida, valores, ator.id)
     if q.saida_escolhida == "venda_secundario":
