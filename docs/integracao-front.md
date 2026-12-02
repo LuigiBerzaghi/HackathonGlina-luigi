@@ -9,3 +9,7 @@ Base: Luigi front `cc3fd1911586c698b41ccc15516b33c6d579a4f3`. Referência de mel
 - Limites: não houve deploy público desta candidata. CI verde de outras branches não comprova a integração. A discordância tardia de guardião ainda exige atendimento humano. Nenhuma decisão jurídica ou transferência real.
 
 Antes do merge: conferir CI, comparar com main oficial e obter revisão da equipe.
+
+## Homologação e acessibilidade
+
+O commit `84a5974a8e7e96496914446de5b030f0c954a90f` passou nos quatro jobs ([CI](https://github.com/westery00/HackathonGlina-davi/actions/runs/46997041182)), incluindo 58 etapas Chromium. A revisão seguinte adiciona auditoria automatizada axe-core (WCAG 2/2.1 A/AA) em telas selecionadas e controle de transbordamento horizontal, com relatório JSON no artefato navegador-diagnostico. Essa auditoria não substitui teste humano por teclado, contraste em situações reais ou revisão de leitores de tela. Verifique o novo CI antes de aprovar.

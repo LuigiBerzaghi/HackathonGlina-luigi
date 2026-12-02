@@ -1,5 +1,17 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { createRequire } from 'node:module';
+import { writeFile } from 'node:fs/promises';
+const require=createRequire(import.meta.url);
+const axePath=require.resolve('axe-core/axe.min.js');
+const a11y=[];
+async function auditPage(page, id, step) {
+  await page.addScriptTag({path:axePath});
+  const result=await page.evaluate(()=>window.axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}}));
+  const overflow=await page.evaluate(()=>Math.max(0,document.documentElement.scrollWidth-document.documentElement.clientWidth));
+  a11y.push({journey:id,step,overflow,violations:result.violations.map(v=>({id:v.id,impact:v.impact,description:v.description,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary}))}))});
+}
+
 
 const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:8765';
 const browser = await chromium.launch({headless:true});
@@ -24,16 +36,20 @@ async function journey(id, viewport, total) {
   let n=1, choices=0, dossier=false;
   try {
     await page.goto(base);
+    await visible(page.getByRole('button',{name:/Experimentar agora/}));
+    await auditPage(page,id,'portal');
     await page.getByRole('button',{name:/Experimentar agora/}).click();
     const start=page.locator('[data-action="tourStart:'+id+'"], [data-action="tourNext:'+id+'"]').first();
     await visible(start);await start.click();
     await visible(progress(1));await check();
+    await auditPage(page,id,1);
     assert.equal(Number(await progress(1).getAttribute('aria-valuemax')),total);
     const sb=await page.evaluate(()=>sessionStorage.getItem('cd.sandbox'));
     assert(sb&&!sandboxes.has(sb),'Sandbox não isolada');
     sandboxes.add(sb);
     for(n=2;n<=total;n++){
       await visible(next);await next.click();await visible(progress(n));await check();
+      if(([7,10,12,18,24,total]).includes(n))await auditPage(page,id,n);
       if(id==='sofia'&&n===7){
         await page.reload();await visible(progress(n));await check();
         assert.equal(await page.evaluate(()=>sessionStorage.getItem('cd.sandbox')),sb);
@@ -74,4 +90,11 @@ try {
   await journey('moretti',{width:1280,height:800},18);
   await journey('extras',{width:390,height:844},11);
   assert.equal(sandboxes.size,3);
-}finally{await browser.close();}
+  const serious=a11y.flatMap(a=>a.violations.filter(v=>['critical','serious'].includes(v.impact)).map(v=>({journey:a.journey,step:a.step,id:v.id,nodes:v.nodes.map(n=>n.target)})));
+  const overflowing=a11y.filter(a=>a.overflow>2).map(a=>({journey:a.journey,step:a.step,overflow:a.overflow}));
+  console.log('Acessibilidade: '+a11y.length+' telas; '+serious.length+' violações sérias/críticas; '+overflowing.length+' telas com transbordamento horizontal.');
+  assert.deepEqual({serious,overflowing},{serious:[],overflowing:[]});
+}finally{
+  await writeFile('frontend/tests/accessibility-report.json',JSON.stringify(a11y,null,2));
+  await browser.close();
+}

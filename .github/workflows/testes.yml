@@ -62,7 +62,7 @@ jobs:
         with:
           node-version: "22"
       - run: python -m pip install -r requirements-dev.txt
-      - run: npm install --no-save --no-package-lock --prefix frontend playwright@1.51.1
+      - run: npm install --no-save --no-package-lock --prefix frontend playwright@1.51.1 axe-core@4.10.3
       - run: frontend/node_modules/.bin/playwright install --with-deps chromium
       - name: Três jornadas com navegador e API real
         run: |
@@ -78,9 +78,10 @@ jobs:
           test "$ready" = true
           node frontend/tests/browser.mjs
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
           name: navegador-diagnostico
           path: |
             server.log
             frontend/tests/browser-failure.png
+            frontend/tests/accessibility-report.json
