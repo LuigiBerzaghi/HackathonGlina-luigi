@@ -141,11 +141,18 @@ bloqueada "Inês tenta liquidar sozinha (só o cartório liquida a sucessão)" "
 ok "Cartório executa o quinhão: liquidação" "$CHAVE_GESTOR" "$MERCADO" "liquidar(uint256)" "$PROPOSTA"
 bloqueada "Cartório tenta liquidar de novo (nenhuma execução duplicada)" "$CHAVE_GESTOR" "$MERCADO" "liquidar(uint256)" "$PROPOSTA"
 
+# Saldo do DolarTeste vem em centavos (2 casas, como no contrato); só formata para exibir.
+fmt_usd() {
+  local c=$1 inteiro
+  inteiro=$(echo $((c / 100)) | sed -E ':a;s/^([0-9]+)([0-9]{3})/\1.\2/;ta')
+  printf 'US$ %s,%02d' "$inteiro" $((c % 100))
+}
+
 SALDO_SOFIA=$(cast call --rpc-url "$RPC_URL" "$DOLAR" "balanceOf(address)(uint256)" "$SOFIA" | awk '{print $1}')
 COTAS_INES=$(cast call --rpc-url "$RPC_URL" "$COTA" "balanceOf(address)(uint256)" "$INES" | awk '{print $1}')
 {
   echo
-  echo "Resultado: Sofia recebeu ${SALDO_SOFIA} centavos de dólar de teste; Inês ficou com ${COTAS_INES} cotas."
+  echo "Resultado: Sofia recebeu $(fmt_usd "$SALDO_SOFIA") em dólar de teste; Inês ficou com ${COTAS_INES} cotas."
 } >> "$RELATORIO"
-echo "Sofia recebeu $SALDO_SOFIA centavos (US\$ 28.947,50 = 2894750); Inês tem $COTAS_INES cotas."
+echo "Sofia recebeu $(fmt_usd "$SALDO_SOFIA"); Inês tem $COTAS_INES cotas."
 echo "Relatório: contracts/$RELATORIO"

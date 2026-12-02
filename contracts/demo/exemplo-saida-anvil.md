@@ -28,4 +28,4 @@ Contratos: RegistroCarteiras `0x5FbDB2315678afecb367f032d93F642f64180aa3` · Cot
 | 21 | Cartório executa o quinhão: liquidação | ✅ aprovada | (anvil local) 0xf8182a2a8e8c0e79b29b761ddadc918ac89ed84255e5fcfa8a24b358c823217c |
 | 22 | Cartório tenta liquidar de novo (nenhuma execução duplicada) | ⛔ bloqueada: código 24 A proposta não está disponível para esta ação. Próximo passo: conferir o estado da proposta no histórico da oferta. | (anvil local) 0xa78fd4cf452162f473a70bde6960d0c5e50f00b0aa4a57a0a0b294ad709bbff4 |
 
-Resultado: Sofia recebeu 2894750 centavos de dólar de teste; Inês ficou com 3000 cotas.
+Resultado: Sofia recebeu US$ 28.947,50 em dólar de teste; Inês ficou com 3000 cotas.

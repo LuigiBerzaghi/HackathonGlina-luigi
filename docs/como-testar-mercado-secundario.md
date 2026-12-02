@@ -131,7 +131,7 @@ bash demo/demo-rede-de-teste.sh
 
 A chave acima é a primeira conta padrão do anvil, só para teste local.
 
-**Esperado:** 13 linhas ✅ e 9 linhas ⛔, cada bloqueio com o código e o motivo. No fim: `Sofia recebeu 2894750 centavos`. O relatório fica em `contracts/demo/ultima-demo.md`.
+**Esperado:** 13 linhas ✅ e 9 linhas ⛔, cada bloqueio com o código e o motivo. No fim: `Sofia recebeu US$ 28.947,50`. O relatório fica em `contracts/demo/ultima-demo.md`.
 
 **Na Sepolia:** use uma carteira **só de teste**, com cerca de 0,05 ETH de faucet. Troque `RPC_URL` pelo nó da Sepolia e `CHAVE_GESTOR` pela chave dessa carteira, e nunca a coloque num arquivo do repositório. Os links do Etherscan saem no relatório e vão para o README.
 
