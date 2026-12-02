@@ -7,3 +7,5 @@ Alterações restritas a frontend/. A auditoria de 02/12 foi feita sobre a main 
 - Autenticação: sandbox sem login, X-Persona é simulação. Cadastro local não é segurança de produção. Em produção, código de uso único, identidade verificada e autorização no servidor. A adulteração é exposta só no sandbox e depende de DEMO_MODE no servidor. Não use dados reais.
 - Contestação: usa /meus-casos e quinhões disponíveis; depende do backend para listar partes de versões anteriores, prazo individual de terceiros e protocolo do caso ativo do titular. Exibe o número do caso quando protocolo não fornecido.
 - Testar todas as jornadas no navegador com API real, incluindo Cora, venda, custódia, falsos alarmes e contraste. O roteiro navega, mas não executa ações automaticamente.
+
+Regressão expandida com respostas simuladas da API: código de 7 caracteres, propostas, prova de vida, parecer e execução, Cora, roteiro, máquinas e perfis. Não substitui teste integrado das jornadas.

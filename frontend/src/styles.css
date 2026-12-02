@@ -502,3 +502,10 @@ body.high-contrast {color-scheme:dark;--paper:#000;--white:#000;--ink:#fff;--ink
 .machine-row span{padding:.5rem;border:1px solid var(--line);border-radius:7px;overflow-wrap:anywhere;}
 .hash{overflow-wrap:anywhere;word-break:break-word;}
 @media(max-width:760px){.side-group{display:contents}.side-panel{display:flex;flex-direction:column;align-items:stretch;overflow:visible}.side-panel button{white-space:normal;min-width:0}.side-panel h2{margin-top:.7rem}.machine-row{grid-template-columns:1fr}.market-offer .stat-grid{grid-template-columns:1fr}.data-row{flex-wrap:wrap}}
+
+.high-contrast .brand-mark {border-color:#ffdc55!important;color:#ffdc55!important;}
+.high-contrast .brand-wordmark small {color:#fff!important;}
+.high-contrast .button:not(:disabled):hover,.high-contrast .portal-role:hover,.high-contrast .side-panel button:not(.active):hover {background:#222!important;color:#ffdc55!important;}
+.high-contrast .button-dark:not(:disabled):hover,.high-contrast .button-primary:not(:disabled):hover {background:#fff!important;color:#000!important;}
+.high-contrast .service-list-copy strong,.high-contrast .service-list-copy small,.high-contrast .data-detail,.high-contrast .breadcrumb,.high-contrast .card-subtitle,.high-contrast .message-top time,.high-contrast .footer-top {color:#fff!important;}
+.high-contrast .portal-hero-art {display:none;}

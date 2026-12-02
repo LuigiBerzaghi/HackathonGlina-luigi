@@ -10,7 +10,7 @@ async function checkStartup(source) {
     querySelector() { return null; },
     querySelectorAll() { return [{dataset:{page:'owner'}},{dataset:{page:'faq'}}]; }
   });
-  function fixture(saved = {}) {
+  function fixture(saved = {}, responses = {}) {
     const required = ['mainContent','personaControl','demoRibbon','portalAccount','exitPortal','enterPortal','sandboxEntry','personaSelect','sandboxLabel','newSandbox','menuToggle','contrastToggle','fontUp','fontDown','toastRegion','mobileMenu'];
     const els = Object.fromEntries(required.map(id => ['#'+id, makeElement()]));
     const footer = [makeElement({page:'audit'}),makeElement({page:'faq'})];
@@ -23,8 +23,8 @@ async function checkStartup(source) {
     const accounts = new Map(Object.entries(saved.accounts || {}));
     const win = { crypto: webcrypto, localStorage: {getItem(k){return accounts.get(k)||null;},setItem(k,v){accounts.set(k,v);}}, sessionStorage: { getItem(k) { return saved[k] || null; }, setItem(k,v) { saved[k]=v; } }, setTimeout() {} };
     let calls = [];
-    const fetch = async path => { calls.push(path); return {ok:true,text:async()=>JSON.stringify(path.endsWith('/personas')?[{chave:'pedro',nome:'Pedro',tipo:'cliente'}]:{})}; };
-    const start = source.replace('  loadSession().catch(error => {','  return { loadSession, openLogin, render, state, validateIndications, beneficiaryRow, renderLanding, renderLogin, applyAccessibility, registerAccount, authenticateAccount };\n  loadSession().catch(error => {');
+    const fetch = async path => { calls.push(path); return {ok:true,text:async()=>JSON.stringify(Object.hasOwn(responses,path)?responses[path]:path.endsWith('/personas')?[{chave:'pedro',nome:'Pedro',tipo:'cliente'}]:{})}; };
+    const start = source.replace('  loadSession().catch(error => {','  return { loadSession, openLogin, render, state, validateIndications, beneficiaryRow, renderLanding, renderLogin, applyAccessibility, registerAccount, authenticateAccount, renderAccess, renderOffer, renderMarket, renderOwner, renderQuinhao, renderRules, renderDemo, alignTeamPersona, allowedPage, titleCase, pageForPersona, tourPage, renderMachines };\n  loadSession().catch(error => {');
     if (start === source) throw Error('Test hook missing');
     const app = new Function('document','window','fetch','AbortController','setTimeout','clearTimeout','TextEncoder',start.replace('(() => {','return (() => {'))(doc,win,fetch,class {signal={};abort(){}},()=>1,()=>{},TextEncoder);
     return {app,root:els['#mainContent'],footer,calls};
@@ -57,7 +57,35 @@ async function checkStartup(source) {
   }
   let duplicate=false;try{await fresh.app.registerAccount('novo@cartorio.test','senha-de-teste','senha-de-teste','antonio','owner')}catch{duplicate=true}
   assert(duplicate,'Cadastro duplicado aceito');
-  return ['Cadastro e login','Rejeição de senha e perfil incorretos','E-mail duplicado','Beneficiário único','Representante obrigatório','Início sandbox','Cadastro','Página inicial sem API','Filtragem dos links','Entrada por perfil','Sessão existente restaurada'];
+
+  const offer={id:4,estado:'ABERTA',disponivel:true,sucessao:true,vendedor:'0xA',recebedor:'0xB',quantidade:3000,faixa:{piso_usd:9.50,referencia_usd:9.75,cotacao_tela_usd:10},historico:[{proposta_id:8,comprador:'0xC',preco_por_cota_usd:9.75,estado:'PENDENTE'}]};
+  const personas=[{chave:'pedro',nome:'Pedro',tipo:'cliente'},{chave:'auditoria',nome:'Auditoria',tipo:'auditor'},{chave:'ana',nome:'Ana',tipo:'analista'},{chave:'sofia',nome:'Sofia',tipo:'cliente',carteira:{endereco:'0xB'}},{chave:'marco',nome:'Marco',tipo:'cliente'}];
+  const apiData={
+    '/api/caixa-de-entrada':[{corpo:'Use o código 6C-E8BE',canal:'email'}],
+    '/api/mercado':{parametros:{cotacao_tela_usd:10,carencia_meses:24},ofertas:[offer,{...offer,id:5,estado:'LIQUIDADA'}]},
+    '/api/mercado/minha-carteira':{endereco:'0xC',aprovada:false,livre:20,reservado_em_ofertas:0,dolares_usd:500,movimentos:[{ativo:'USD',tipo:'liquidacao',entrada:true,quantidade:123}]},
+    '/api/titular/sucessao':{titular:'antonio',posicao:{cotas:5000,valor_usd:50000},historico:[],caso_ativo:{id:2,estado:'ANALISE_HUMANA'},alerta_prova_de_vida:false,instrucao_congelada:true},
+    '/api/quinhoes/7':{id:7,estado:'EXECUTADO',identidade_verificada:true,parecer:{resultado:'APROVA',itens:[{codigo:'evento_confirmado',status:'cumprido',mensagem:'Evento confirmado por dois guardiões'}]},execucao:{tipo:'venda_secundario',detalhes:{liquido_usd:28947.5}}},
+    '/api/demo/documentos':[],
+    '/api/regras':[],
+    '/api/demo/relogio':{},
+    '/api/demo/roteiro':{jornadas:[{id:'sofia',titulo:'Sofia',familia:'Almeida',resumo:'Teste',passos:[{persona:'sofia',rota:'/api/acesso',descricao:'Entrar',espera:{status:200}}]}]},
+    '/api/maquinas':{caso:[{de:'COMUNICADO',acao:'confirmar',para:['EM_PARTILHA']}]}
+  };
+  const f=fixture({},apiData);f.app.state.sandbox='teste';f.app.state.personas=personas;f.app.state.mode='sandbox';f.app.state.persona='pedro';
+  const access=await f.app.renderAccess();assert(access.includes('minlength="7"')&&access.includes('useCode:6C-E8BE'),'Código de acesso incompatível');
+  const market=await f.app.renderMarket();assert(market.includes('Propor compra')&&market.includes('3.000 cotas')&&market.includes('Cancelar proposta')&&market.includes('Movimentos'),'Mercado incompleto');
+  assert(f.app.renderOffer(offer,'0xB').includes('marketAccept:8'),'Aceite indisponível para recebedor');
+  const owner=await f.app.renderOwner();assert(owner.includes('proofOfLife')&&owner.includes('Caso #2'),'Prova de vida ausente no caso ativo');
+  const share=await f.app.renderQuinhao(7);assert(share.includes('Resultado da execução')&&share.includes('Evento confirmado por dois guardiões')&&!share.includes('Escolha como receber'),'Resultado final incorreto');
+  assert((await f.app.renderRules()).includes('loadCora'),'Cadastro Cora indisponível');
+  assert((await f.app.renderDemo()).includes('Ir para esta tela')&&(await f.app.renderDemo()).includes('0 de 1 etapas abertas'),'Roteiro não navegável');
+  assert((await f.app.renderMachines()).includes('Em partilha'),'Máquinas não renderizadas');
+  f.app.state.page='audit';f.app.alignTeamPersona();assert(f.app.state.persona==='auditoria','Persona da equipe não ajustada');
+  assert(f.app.pageForPersona('marco')==='access','Marco redirecionado incorretamente');
+  f.app.state.mode='portal';f.app.state.role='citizen';assert(f.app.allowedPage('market')&&!f.app.allowedPage('audit'),'Permissão visual cidadão incorreta');
+  assert(f.app.titleCase('EM_REVISAO')==='Em revisão','Rótulo sem acento');
+  return ['Código de acesso','Mercado e propostas','Prova de vida','Resultado da execução e parecer','Cora','Tour guiado','Máquinas de estados','Persona da equipe','Marco e permissões de mercado','Rótulos','Cadastro e login','Rejeição de senha e perfil incorretos','E-mail duplicado','Beneficiário único','Representante obrigatório','Início sandbox','Cadastro','Página inicial sem API','Filtragem dos links','Entrada por perfil','Sessão existente restaurada'];
 }
 
 const source = await readFile(new URL('../src/app.js', import.meta.url), 'utf8');

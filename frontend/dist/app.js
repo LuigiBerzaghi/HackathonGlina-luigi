@@ -17,7 +17,7 @@
     expiresAt: storage.getItem('cd.expiresAt') || '',
     auditCase: '',
     journeys: [],
-    tourVisited: {},
+    tourVisited: (()=>{try{return JSON.parse(storage.getItem('cd.tourVisited')||'{}')||{};}catch{return {};}})(),
     caseId: Number(storage.getItem('cd.caseId')) || null,
     quinhaoId: Number(storage.getItem('cd.quinhaoId')) || null,
     selectedQuinhao: null,
@@ -185,12 +185,13 @@
     let msg = error.message || 'Ocorreu um erro inesperado.';
     if (error.data?.regra) msg += ` · Regra: ${error.data.regra}`;
     if (error.data?.codigo_bloqueio != null) msg += ` · Código de bloqueio: ${error.data.codigo_bloqueio}`;
-    if (error.status===410 && state.sandbox) { recoverExpiredSandbox(); return; }
+    if (error.status===410 && state.sandbox) { recoverExpiredSandbox().catch(e=>toast(e.message,'error')); return; }
     if (error.data?.pendentes?.length) msg += ` · Pendências: ${error.data.pendentes.join(', ')}`;
     toast(msg, 'error');
   }
   function saveState() {
     storage.setItem('cd.page',state.page);
+    storage.setItem('cd.tourVisited',JSON.stringify(state.tourVisited));
     storage.setItem('cd.expiresAt',state.expiresAt||'');
     storage.setItem('cd.accountEmail', state.accountEmail);
     storage.setItem('cd.mode', state.mode);
@@ -276,7 +277,7 @@
   }
 
   async function loadSession() {
-    if (!state.sandbox) { state.role='';state.accountEmail='';state.mode='portal';if(!PUBLIC_PAGES.has(state.page)||state.page==='login')state.page='home';updateHeader(); await render(); return; }
+    if (!state.sandbox) { state.role='';state.accountEmail='';state.mode='portal';if(!PUBLIC_PAGES.has(state.page)||state.page==='login')state.page='home';restoreHash();updateHeader(); await render(); return; }
     try {
       state.personas = await api('/demo/personas', { noPersona: true });
       if (!state.personas.some(p => p.chave === state.persona)) { state.persona = 'pedro'; state.role = ''; }
@@ -285,7 +286,7 @@
         if (!account || account.role!==state.role || account.key!==state.persona || !activeRole().keys.includes(state.persona)) {state.role='';state.accountEmail='';saveState();}
       }
       if (!allowedPage(state.page) || state.page==='login' || (['quinhao','simulation'].includes(state.page)&&!state.quinhaoId)) state.page=state.mode==='sandbox'?'demo':profileHome();
-      updateHeader(); await render();
+      restoreHash();updateHeader(); await render();
     } catch (error) {
       if(error.status===410){await recoverExpiredSandbox();return;}
       state.expiresAt=''; state.sandbox = ''; state.personas = []; state.caseId = null; state.quinhaoId = null; state.mode = 'portal'; state.role = ''; state.accountEmail=''; state.page = 'home'; saveState();
@@ -487,7 +488,7 @@
       identityPanel = `<div class="card"><div class="card-head"><div><h2>Documentos e pendências</h2><p>Envie somente os documentos que ainda estiverem pendentes.</p></div>${badge('Identidade verificada', 'success')}</div>${pendingDocs.length ? `<div class="service-list">${pendingDocs.map(x => `<div class="service-list-item"><span class="service-list-icon">▤</span><span class="service-list-copy"><strong>${esc(titleCase(x.d.tipo))}</strong><small>${esc(x.d.emissor)} · assinatura válida</small></span>${button('Enviar', `sendDocument:${id}:${x.i}`, 'outline')}</div>`).join('')}</div>` : `<div class="notice success"><span class="notice-icon">✓</span><div>Não há documentos complementares pendentes nesta etapa. Aguarde a análise ou consulte seu parecer.</div></div>`}<p class="help-text mt-12">A autenticidade do documento não substitui a análise do direito ao quinhão.</p></div>`;
     }
     const parecer = q.parecer ? `<div class="card"><div class="card-head"><div><h2>Parecer do quinhão</h2><p>Resultado e explicação do motor de regras.</p></div>${badge(titleCase(q.parecer.resultado), q.parecer.resultado === 'APROVA' ? 'success' : 'warning')}</div>${q.parecer.explicacao ? `<p>${esc(q.parecer.explicacao)}</p>` : ''}<div class="data-list">${(q.parecer.itens || []).map(item => `<div class="data-row"><span>${esc(item.mensagem || titleCase(item.codigo))}</span><strong>${badge(titleCase(item.status),({cumprido:'success',faltando:'warning',aviso:'info',negado:'danger'})[item.status]||'muted')}</strong></div>`).join('')}</div>${q.instrucao_do_titular ? `<div class="notice mt-16"><span class="notice-icon">♡</span><div><strong>Recado do titular</strong><br>${esc(q.instrucao_do_titular)}</div></div>` : ''}</div>` : '';
-    const selection = q.parecer?.resultado === 'APROVA' && !['EXECUTADO','REVOGADO','NEGADO','ARQUIVADO'].includes(q.estado) ? `<div class="card"><div class="card-head"><div><h2>Escolha como receber</h2><p>As opções são as permitidas pelas regras aplicáveis ao cenário.</p></div></div>${button('Consultar simulação de valores', `loadSimulation:${id}`, 'dark')}</div>` : '';
+    const selection = q.parecer?.resultado === 'APROVA' && !q.execucao && !['EXECUTADO','REVOGADO','NEGADO','ARQUIVADO'].includes(q.estado) ? `<div class="card"><div class="card-head"><div><h2>Escolha como receber</h2><p>As opções são as permitidas pelas regras aplicáveis ao cenário.</p></div></div>${button('Consultar simulação de valores', `loadSimulation:${id}`, 'dark')}</div>` : '';
     const execution=q.execucao?`<div class="card"><h2>Resultado da execução</h2><p>${esc(titleCase(q.execucao.tipo))} · ${fmtDate(q.execucao.instante)}</p>${renderDetails(q.execucao.detalhes)}</div>`:'';
     const offer=q.oferta_no_mercado?renderOffer(q.oferta_no_mercado,state.personas.find(p=>p.chave===state.persona)?.carteira?.endereco,true):'';
     const content = `<div class="card"><div class="card-head"><div><h2>Sucessão de ${esc(q.titular || '—')}</h2><p>Protocolo ${esc(q.protocolo || '—')} · quinhão ${esc(q.id)}</p></div>${badge(titleCase(q.estado), 'info')}</div>${details}<div class="data-row"><span>Etapa atual</span><strong>${esc(titleCase(q.estado))}</strong></div><div class="data-row"><span>Prazo de contestação</span><strong>${q.prazo_fim ? fmtDate(q.prazo_fim) : 'A definir'}</strong></div></div>
@@ -660,22 +661,22 @@
   async function renderContest() {
     let c = null;
     const ownCases = await api('/meus-casos');
+    const ownShares=await api('/meus-quinhoes').catch(e=>{if(e.status===403)return [];throw e;});
+    const shares=await Promise.all(ownShares.map(item=>api('/quinhoes/'+item.id)));
+    for(const q of shares){
+      if(q.identidade_verificada&&q.caso_id&&!ownCases.some(c=>c.id===q.caso_id)){
+        const linked=await api('/casos/'+q.caso_id).catch(e=>{if([403,404].includes(e.status))return null;throw e;});
+        if(linked)ownCases.push(linked);
+      }
+    }
     if (state.caseId) {
       try { c = await api('/casos/' + state.caseId); }
       catch (e) { if (![403,404].includes(e.status)) throw e; }
     }
-    if (!c) {
-      const shares = await api('/meus-quinhoes');
-      for (const item of shares) {
-        const q = await api('/quinhoes/' + item.id);
-        if (q.identidade_verificada && q.caso_id) { c = await api('/casos/' + q.caso_id); break; }
-      }
-      if (!c && ownCases.length) c = ownCases[0];
-    }
+    if (!c && ownCases.length) c=ownCases[0];
     if (c) { state.caseId = c.id; saveState(); }
     const listed = '<div class="card"><h2>Casos vinculados</h2>'+ (ownCases.length?ownCases.map(item=>'<div class="data-row"><span>'+esc(item.protocolo)+' · '+esc(titleCase(item.estado))+'</span>'+button('Consultar','selectContest:'+item.id,'outline')+'</div>').join(''):'<p class="muted small">Nenhum protocolo retornado para este perfil. Partes de versões anteriores podem precisar do número do caso até a API incluir todos os vínculos.</p>')+'</div>';
-    const ownShares=await api('/meus-quinhoes').catch(e=>{if(e.status===403)return [];throw e;});
-    const deadlines=[];for(const item of ownShares){const q=await api('/quinhoes/'+item.id);if(c&&q.caso_id===c.id&&q.prazo_fim)deadlines.push(fmtDate(q.prazo_fim));}
+    const deadlines=shares.filter(q=>c&&q.caso_id===c.id&&q.prazo_fim).map(q=>fmtDate(q.prazo_fim));
     const lookup = '<div class="card"><h2>Localizar outro caso</h2><p class="muted small">Informe o número do caso. O sistema verifica sua relação com ele.</p><form data-form="findContest"><div class="field"><label for="contestCase">Número do caso</label><input id="contestCase" name="caseId" type="number" min="1" step="1" required></div><div class="form-actions"><button type="submit" class="button button-dark">Consultar caso</button></div></form></div>';
     const content = !c ? `<div class="card">${emptyState('Nenhum caso disponível', 'O caso aparecerá aqui depois que um evento for comunicado nesta sandbox.', 'reportDeath', 'Comunicar falecimento')}</div>` : `<div class="card"><div class="card-head"><div><h2>${esc(c.protocolo)} · ${esc(c.titular)}</h2><p>Versão aplicada: v${c.instrucao_congelada_versao}</p></div>${badge(titleCase(c.estado), 'info')}</div><div class="data-row"><span>Prazo de contestação</span><strong>${deadlines.length?esc([...new Set(deadlines)].join(' · ')):'Prazo individual ainda não disponível'}</strong></div><div class="notice mt-16">Alcance da contestação: <strong>${esc(ruleLabel(c.contestacao_alcance?.valor)||'A definir')}</strong>. A regra aplicável pode suspender a execução.</div></div><div class="card"><h2>O que você contesta e por quê</h2><form data-form="contest"><div class="field mt-12"><label for="contestReason">Motivo da contestação</label><textarea id="contestReason" name="motivo" required maxlength="1500" placeholder="Descreva, de forma objetiva, o motivo da contestação."></textarea></div><div class="form-actions"><button type="submit" class="button button-dark">Enviar contestação</button></div></form><p class="help-text mt-12">A decisão continua com quem tem autoridade para decidir. O sistema registra e aplica a regra.</p></div>`;
     return shell('Contestar um caso', 'Registre uma contestação e acompanhe o tratamento pela equipe responsável.', listed + content + lookup, 'contest');
@@ -775,15 +776,17 @@
 
   async function renderRules() {
     const rules = await api('/regras');
+    const ruleOptions=selected=>[...new Map([...rules.map(r=>[r.jurisdicao,r.nome]),...(!rules.some(r=>r.jurisdicao==='C')?[['C','Cora']]:[]) ]).entries()].map(([id,name])=>'<option value="'+esc(id)+'" '+(id===selected?'selected':'')+'>'+esc(name)+' ('+esc(id)+')</option>').join('');
     const panels = rules.map(r => `<div class="rule-panel"><div class="card-head"><div><h3>${esc(r.nome)} · ${esc(r.jurisdicao)}</h3><p>Versão ${esc(r.versao)} · vigente desde ${esc(r.vigente_desde)}</p></div>${badge('Vigente','success')}</div><div class="data-list"><div class="data-row"><span>Documentos do evento</span><strong>${esc(ruleList(r.evento.documentos))}</strong></div><div class="data-row"><span>Documentos do beneficiário</span><strong>${esc(ruleList(r.beneficiario.documentos))}</strong></div><div class="data-row"><span>Semelhança facial mínima</span><strong>${Number(r.beneficiario.facial_minimo).toFixed(2)}</strong></div><div class="data-row"><span>Confirmações</span><strong>${r.confirmacoes.necessarias} de ${r.confirmacoes.de}</strong></div><div class="data-row"><span>Revisão humana</span><strong>${esc(ruleLabel(r.revisao_humana))}</strong></div><div class="data-row"><span>Prazo de contestação</span><strong>${r.prazo_contestacao_dias} dias</strong></div><div class="data-row"><span>Recebimento direto</span><strong>${esc(ruleLabel(r.recebimento_direto))}</strong></div><div class="data-row"><span>Contestação suspende</span><strong>${esc(ruleLabel(r.contestacao_suspende))}</strong></div></div></div>`).join('');
     const content = `<div class="notice"><span class="notice-icon">§</span><div>O motor combina as jurisdições envolvidas e aplica a regra mais exigente para cada item. Aurora, Bruma e Cora são países fictícios criados para esta demonstração.</div></div><div class="rule-grid mt-16">${panels}</div>
-      <div class="card mt-16"><div class="card-head"><div><h2>Simular combinação de regras</h2><p>Faça uma simulação sem alterar qualquer caso.</p></div></div><form data-form="ruleSimulation"><div class="form-grid"><div class="field"><label>Residência do beneficiário</label><select name="residencia"><option value="A">Aurora (A)</option><option value="B" selected>Bruma (B)</option><option value="C">Cora (C)</option></select></div><div class="field"><label>Local do registro do óbito</label><select name="jurisdicao_obito"><option value="A" selected>Aurora (A)</option><option value="B">Bruma (B)</option><option value="C">Cora (C)</option></select></div><div class="field"><label>Idade do beneficiário</label><input type="number" name="idade" min="0" max="150" value="34"></div><div class="field"><label>Valor bruto (USD)</label><input type="number" name="valor_usd" min="0" step="100" value="30000"></div></div><div class="form-actions"><button type="submit" class="button button-dark">Simular parecer</button></div></form><div id="ruleResult"></div></div>`;
+      <div class="card mt-16"><div class="card-head"><div><h2>Simular combinação de regras</h2><p>Faça uma simulação sem alterar qualquer caso.</p></div></div><form data-form="ruleSimulation"><div class="form-grid"><div class="field"><label>Residência do beneficiário</label><select name="residencia">${ruleOptions("B")}</select></div><div class="field"><label>Local do registro do óbito</label><select name="jurisdicao_obito">${ruleOptions("A")}</select></div><div class="field"><label>Idade do beneficiário</label><input type="number" name="idade" min="0" max="150" value="34"></div><div class="field"><label>Valor bruto (USD)</label><input type="number" name="valor_usd" min="0" step="100" value="30000"></div></div><div class="form-actions"><button type="submit" class="button button-dark">Simular parecer</button></div></form><div id="ruleResult"></div></div>`;
     const register = state.mode==='sandbox'?'<div class="card"><h2>Cadastrar jurisdição</h2><p class="muted small">A operação será realizada pela analista Ana; o motor valida e registra a regra.</p>'+button('Carregar exemplo de Cora','loadCora','outline')+'<form data-form="registerRule"><div class="field mt-12"><label for="ruleYaml">Regra YAML</label><textarea id="ruleYaml" name="yaml" rows="12" required spellcheck="false"></textarea></div><div class="form-actions"><button type="submit" class="button button-dark">Cadastrar jurisdição</button></div></form></div>':'';
     return shell('Regras por jurisdição', 'Conheça os parâmetros aplicados pelo motor e simule a combinação das exigências.', content+register, 'rules', 'Transparência');
   }
 
   async function renderDemo() {
     const [clock, guide] = await Promise.all([api('/demo/relogio', { noPersona: true }), api('/demo/roteiro', { noPersona: true })]);
+    if(clock.expira_em){state.expiresAt=clock.expira_em;saveState();}
     const journeys = guide.jornadas || [];state.journeys=journeys;
     const cards = journeys.map(j => {
       const visited=state.tourVisited[j.id]||[];
@@ -816,7 +819,7 @@
   }
   function renderOffer(o,address,fromShare=false){
     const mine=Boolean(address&&o.vendedor===address), recipient=Boolean(address&&o.recebedor===address);
-    const canAccept=o.sucessao?(fromShare||recipient||state.persona==='eduardo'):mine;
+    const canAccept=o.sucessao?(recipient||state.mode==='sandbox'&&state.persona==='eduardo'||fromShare&&['citizen'].includes(state.role)):mine;
     const active=['ABERTA','COMPROMETIDA'].includes(o.estado);
     const proposals=(o.historico||[]).map(p=>`<div class="data-row"><span>Proposta #${p.proposta_id} · ${fmtUsd(p.preco_por_cota_usd)} por cota<small class="data-detail hash">${esc(p.comprador)} · ${fmtDate(p.instante)}</small></span><div>${badge(titleCase(p.estado),'info')}<div class="form-actions">${p.estado==='PENDENTE'&&o.estado==='ABERTA'&&canAccept?button('Aceitar','marketAccept:'+p.proposta_id,'dark'):''}${p.estado==='PENDENTE'&&address===p.comprador?button('Cancelar proposta','marketCancelProposal:'+p.proposta_id,'danger'):''}${p.estado==='ACEITA'&&!o.sucessao&&(mine||address===p.comprador)?button('Liquidar','marketSettle:'+p.proposta_id,'dark'):''}</div></div></div>`).join('');
     const f=o.faixa||{};
@@ -892,7 +895,7 @@
   async function render() {
     const root = $('#mainContent');
     root.innerHTML = '<div class="page-loading"><span class="loader"></span><span>Carregando informações…</span></div>';
-    try { alignTeamPersona();saveState();syncHistory();updateHeader(); root.innerHTML = await buildPage(); }
+    try { if(!allowedPage(state.page)||(!state.sandbox&&!isPublicPage(state.page)))state.page=profileHome();alignTeamPersona();saveState();syncHistory();updateHeader(); root.innerHTML = await buildPage(); }
     catch (error) {
       root.innerHTML = shell('Não foi possível carregar esta página', 'Verifique se o servidor da API está em execução e tente novamente.', `<div class="card"><div class="notice danger"><span class="notice-icon">!</span><div>${esc(error.message)}</div></div><div class="form-actions">${button('Tentar novamente', 'refresh', 'dark')}${button('Voltar ao início', 'home', 'outline')}</div></div>`, state.page);
       explainError(error);
@@ -954,7 +957,7 @@
           await api(`/quinhoes/${id}/documentos`, { method: 'POST', body: { documento: cleanDoc(doc) } });
           toast('Documento enviado para análise.', 'success'); state.quinhaoId = id; state.page = 'quinhao'; break;
         }
-        case 'proofOfLife': {const r=await api('/titular/prova-de-vida',{method:'POST',body:{}});toast(r.caso_revogado?'Prova de vida registrada. Caso #'+r.caso_revogado+' revogado.':'Confirmação de vida registrada.','success');state.page='owner';break;}
+        case 'proofOfLife': {if(!window.confirm('Confirma que está vivo? Um caso sucessório aberto será revogado.'))return;const r=await api('/titular/prova-de-vida',{method:'POST',body:{}});toast(r.caso_revogado?'Prova de vida registrada. Caso #'+r.caso_revogado+' revogado.':'Confirmação de vida registrada.','success');state.page='owner';break;}
         case 'revokeInstruction': if(!window.confirm('Revogar a instrução vigente? O histórico será preservado.'))return; await api('/titular/instrucoes/revogar', { method: 'POST', body: {} }); toast('Instrução revogada.', 'success'); state.page = 'owner'; break;
         case 'caseAssessor':
           state.persona = 'carlos'; state.page = 'protocol'; break;
@@ -973,9 +976,8 @@
           if (!Number.isSafeInteger(id) || id <= 0 || id !== state.caseId) throw new Error('Protocolo inválido. Atualize a página.');
           const c = await api('/casos/' + id);
           if (!c.pode_manifestar) throw new Error('O perfil atual não pode se manifestar nesta etapa.');
-          const motivo=null;
-          await api('/casos/' + id + (name === 'confirmEvent' ? '/confirmacoes' : '/recusas'), { method: 'POST', body: name === 'confirmEvent' ? {} : { motivo: motivo.trim() } });
-          toast(name === 'confirmEvent' ? 'Manifestação registrada.' : 'Discordância registrada para análise.', 'success'); state.page = 'guardian'; break;
+          await api('/casos/' + id + '/confirmacoes', { method:'POST',body:{} });
+          toast('Manifestação registrada.', 'success'); state.page = 'guardian'; break;
         }
         case 'execute': {
           const key = `ui-${crypto.randomUUID()}`;
@@ -1044,7 +1046,7 @@
     if (p.tipo === 'executor') return 'executor';
     if (p.tipo === 'auditor') return 'audit';
     if (['antonio','giulia'].includes(key)) return 'owner';
-    if (['helena','rui','beatriz','paolo','elena','bianchi'].includes(key)) return 'guardian';
+    if (['helena','rui','joana','beatriz','paolo','elena','bianchi'].includes(key)) return 'guardian';
     if (['sofia','pedro','luca','chiara','marco'].includes(key)) return key === 'pedro' ? (state.caseId ? 'protocol' : 'reportDeath') : 'access';
     return ['ines','otto'].includes(key)?'market':'services';
   }
@@ -1176,6 +1178,13 @@
     } catch (error) { explainError(error); }
   }
 
+  function restoreHash(){
+    if(!window.location)return;
+    const [page,id]=String(window.location.hash||'').replace(/^#\//,'').split('/');
+    if(!page||!allowedPage(page)||!['quinhao','simulation',...pages.map(p=>p.id)].includes(page)||page==='demo'&&state.mode!=='sandbox')return;
+    if(['quinhao','simulation'].includes(page)){if(!/^\d+$/.test(id||''))return;state.quinhaoId=Number(id);}
+    state.page=page;
+  }
   function syncHistory(){
     if(!window.history||!window.location)return;
     const path='#/'+state.page+(['quinhao','simulation'].includes(state.page)&&state.quinhaoId?'/'+state.quinhaoId:'');
@@ -1183,8 +1192,7 @@
   }
   if(window.addEventListener)window.addEventListener('popstate',()=>{
     const [page,id]=String(window.location.hash||'').replace(/^#\//,'').split('/');
-    if(page==='demo'&&state.mode!=='sandbox'){enterDemo();return;}
-    if(!allowedPage(page)||!['login','quinhao','simulation',...pages.map(p=>p.id)].includes(page))return;
+    if(page==='demo'&&state.mode!=='sandbox'||!allowedPage(page)||!['login','quinhao','simulation',...pages.map(p=>p.id)].includes(page)){state.page=profileHome();window.history.replaceState(null,'','#/'+state.page);render();return;}
     if(['quinhao','simulation'].includes(page)){if(!/^\d+$/.test(id||''))return;state.quinhaoId=Number(id);}
     state.page=page;render();
   });
