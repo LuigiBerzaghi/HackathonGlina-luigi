@@ -237,16 +237,19 @@
   }
 
   async function loadSession() {
-    if (!state.sandbox) { updateHeader(); await render(); return; }
+    if (!state.sandbox) { state.role='';state.accountEmail='';state.mode='portal';updateHeader(); await render(); return; }
     try {
       state.personas = await api('/demo/personas', { noPersona: true });
       if (!state.personas.some(p => p.chave === state.persona)) { state.persona = 'pedro'; state.role = ''; }
-      if (state.mode === 'portal' && activeRole() && !activeRole().keys.includes(state.persona)) state.role = '';
+      if (state.mode === 'portal' && activeRole()) {
+        const account=readAccounts()[state.accountEmail];
+        if (!account || account.role!==state.role || account.key!==state.persona || !activeRole().keys.includes(state.persona)) {state.role='';state.accountEmail='';saveState();}
+      }
       if (state.mode === 'sandbox') state.page = 'demo';
       else if (activeRole()) state.page = profileHome();
       updateHeader(); await render();
     } catch (error) {
-      state.sandbox = ''; state.personas = []; state.caseId = null; state.quinhaoId = null; state.mode = 'portal'; state.role = ''; state.page = 'home'; saveState();
+      state.sandbox = ''; state.personas = []; state.caseId = null; state.quinhaoId = null; state.mode = 'portal'; state.role = ''; state.accountEmail=''; state.page = 'home'; saveState();
       updateHeader(); await render();
       toast('A sandbox anterior não está mais disponível. Crie uma nova para continuar.', 'error');
     }
@@ -403,9 +406,9 @@
   async function renderAccess() {
     let messages = [];
     try { messages = await api('/caixa-de-entrada'); } catch (e) { if (e.status !== 403) throw e; }
-    const cards = messages.length ? messages.map(m => `<article class="message-card"><div class="message-top"><strong>${esc(titleCase(m.canal))} · ${esc(m.assunto || 'Mensagem recebida')}</strong><time>${fmtDate(m.instante)}</time></div><div class="message-body">${esc(m.corpo)}</div></article>`).join('') : `<div class="empty-state"><div class="empty-icon">✉</div><h3>Nenhuma mensagem nesta caixa</h3><p>Troque para o perfil Sofia ou Chiara depois de criar um caso e concluir as confirmações dos guardiões.</p>${button('Ver perfis de demonstração', 'demo', 'outline')}</div>`;
+    const cards = messages.length ? messages.map(m => `<article class="message-card"><div class="message-top"><strong>${esc(titleCase(m.canal))} · ${esc(m.assunto || 'Mensagem recebida')}</strong><time>${fmtDate(m.instante)}</time></div><div class="message-body">${esc(m.corpo)}</div></article>`).join('') : `<div class="empty-state"><div class="empty-icon">✉</div><h3>Nenhuma mensagem nesta caixa</h3><p>${state.mode==='sandbox'?'Troque para o perfil Sofia ou Chiara depois de criar um caso e concluir as confirmações dos guardiões.':'Você receberá uma comunicação quando houver uma atualização relacionada ao seu perfil.'}</p>${button('Ver perfis de demonstração', 'demo', 'outline')}</div>`;
     const content = `<div class="card"><div class="card-head"><div><h2>Mensagens recebidas</h2><p>Mensagens dos canais cadastrados pelo titular.</p></div>${badge(`Perfil: ${personName(state.persona)}`, 'info')}</div>${cards}</div>
-      <div class="card"><div class="card-head"><div><h2>Código de acesso</h2><p>Digite o código recebido por e-mail, SMS ou WhatsApp.</p></div></div><form data-form="access"><div class="field"><label for="accessCode">Código de acesso</label><input id="accessCode" name="codigo" class="code-box" type="text" required minlength="9" maxlength="9" placeholder="K7Q4-29MX" autocomplete="one-time-code"></div><p class="help-text mt-12">O código é fictício e tem validade definida pelo ambiente.</p><div class="form-actions"><button type="submit" class="button button-dark">Entrar no caso</button></div></form></div>`;
+      <div class="card"><div class="card-head"><div><h2>Código de acesso</h2><p>Digite o código recebido por e-mail, SMS ou WhatsApp.</p></div></div><form data-form="access"><div class="field"><label for="accessCode">Código de acesso</label><input id="accessCode" name="codigo" class="code-box" type="text" required minlength="9" maxlength="9" placeholder="K7Q4-29MX" autocomplete="one-time-code"></div><p class="help-text mt-12">${state.mode==='sandbox'?'O código é fictício e tem validade definida pelo ambiente.':'O código de acesso tem validade limitada. Não o compartilhe.'}</p><div class="form-actions"><button type="submit" class="button button-dark">Entrar no caso</button></div></form></div>`;
     return shell('Acessar com código', 'Use o código recebido para entrar em seu caso com segurança.', content, 'access');
   }
 
@@ -557,7 +560,7 @@
     const all = await api('/meus-casos');
     const cases = guardianView ? all.filter(c => c.sou_guardiao || c.sou_comunicante) : all;
     if (!cases.length) return shell(title, description,
-      '<div class="card">' + emptyState('Nenhum protocolo disponível neste perfil', 'Alterne para o comunicante, um guardião da instrução congelada ou o assessor para acompanhar um caso existente.', 'demo', 'Ver perfis de demonstração') + '</div>', page);
+      '<div class="card">' + emptyState('Nenhum protocolo disponível neste perfil', state.mode==='sandbox'?'Alterne para o comunicante, um guardião da instrução congelada ou o assessor para acompanhar um caso existente.':'Você ainda não possui protocolos vinculados ao seu perfil. Acompanhe as atualizações pelo portal.', state.mode==='sandbox'?'demo':'services', state.mode==='sandbox'?'Ver perfis de demonstração':'Meus serviços') + '</div>', page);
     const c = cases.find(item => item.id === state.caseId) || cases[0];
     state.caseId = c.id;
     saveState();
@@ -581,8 +584,8 @@
         const docs = await api('/demo/documentos');
         state.docs = docs.filter(d => d.sobre === c.titular_chave && missing.includes(d.tipo) && d.assinatura_confere);
         documents += state.docs.length ? '<div class="service-list mt-16">' + state.docs.map((d,i) =>
-          '<div class="service-list-item"><span class="service-list-icon">▤</span><span class="service-list-copy"><strong>' + esc(eventDocName(d.tipo)) + '</strong><small>' + esc(d.emissor) + ' · documento fictício com assinatura válida</small></span>' + button('Enviar documento', 'completeEvent:' + c.id + ':' + i, 'dark') + '</div>').join('') + '</div>' :
-          '<p class="help-text mt-16">Não há documentos válidos para estas pendências na gaveta deste perfil. Na demonstração, consulte Carlos Lima (assessor) para verificar se ele possui o documento. O caso permanece bloqueado se não houver documento válido.</p>';
+          '<div class="service-list-item"><span class="service-list-icon">▤</span><span class="service-list-copy"><strong>' + esc(eventDocName(d.tipo)) + '</strong><small>' + esc(d.emissor) + (state.mode==='sandbox'?' · documento fictício com assinatura válida':' · assinatura conferida') + '</small></span>' + button('Enviar documento', 'completeEvent:' + c.id + ':' + i, 'dark') + '</div>').join('') + '</div>' :
+          '<p class="help-text mt-16">Não há documentos válidos disponíveis para estas pendências. '+(state.mode==='sandbox'?'Consulte Carlos Lima (assessor) para verificar se possui o documento.':'Entre em contato com o atendimento para obter orientações.')+' O caso permanece bloqueado até a regularização.</p>';
         if (state.persona !== 'carlos' && state.personas.some(p => p.chave === 'carlos')) documents += '<div class="form-actions">' + button('Acompanhar como Carlos (assessor)', 'caseAssessor', 'outline') + '</div>';
       } else documents += '<p class="help-text mt-12">Somente o comunicante ou um assessor pode complementar os documentos.</p>';
     } else documents += '<div class="notice success mt-16"><div><strong>Documentos exigidos aceitos.</strong><br>Nenhuma pendência documental do evento.</div></div>';
@@ -867,7 +870,7 @@
           if (!Number.isSafeInteger(id) || id <= 0 || id !== state.caseId) throw new Error('Protocolo inválido. Atualize a página.');
           const c = await api('/casos/' + id);
           if (!c.pode_manifestar) throw new Error('O perfil atual não pode se manifestar nesta etapa.');
-          const motivo = name === 'refuseEvent' ? window.prompt('Informe o motivo da discordância (dado fictício):') : null;
+          const motivo = name === 'refuseEvent' ? window.prompt('Informe o motivo da discordância. Não inclua dados pessoais reais:') : null;
           if (name === 'refuseEvent' && !motivo?.trim()) return;
           await api('/casos/' + id + (name === 'confirmEvent' ? '/confirmacoes' : '/recusas'), { method: 'POST', body: name === 'confirmEvent' ? {} : { motivo: motivo.trim() } });
           toast(name === 'confirmEvent' ? 'Manifestação registrada.' : 'Discordância registrada para análise.', 'success'); state.page = 'guardian'; break;

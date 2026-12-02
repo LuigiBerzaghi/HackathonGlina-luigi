@@ -1,5 +1,6 @@
 // Testes de regressão de inicialização, com DOM e API simulados.
 import { readFile } from 'node:fs/promises';
+import { webcrypto } from 'node:crypto';
 
 async function checkStartup(source) {
   const makeElement = (dataset = {}) => ({
@@ -19,12 +20,13 @@ async function checkStartup(source) {
       querySelectorAll(sel) { return sel === 'footer [data-page]' ? footer : sel === '.nav-link' ? [makeElement({page:'home'})] : []; },
       addEventListener() {}, createElement() { return makeElement(); }
     };
-    const win = { sessionStorage: { getItem(k) { return saved[k] || null; }, setItem(k,v) { saved[k]=v; } }, setTimeout() {} };
+    const accounts = new Map(Object.entries(saved.accounts || {}));
+    const win = { crypto: webcrypto, localStorage: {getItem(k){return accounts.get(k)||null;},setItem(k,v){accounts.set(k,v);}}, sessionStorage: { getItem(k) { return saved[k] || null; }, setItem(k,v) { saved[k]=v; } }, setTimeout() {} };
     let calls = [];
     const fetch = async path => { calls.push(path); return {ok:true,text:async()=>JSON.stringify(path.endsWith('/personas')?[{chave:'pedro',nome:'Pedro',tipo:'cliente'}]:{})}; };
-    const start = source.replace('  loadSession().catch(error => {','  return { loadSession, openLogin, render, state, validateIndications, beneficiaryRow, renderLanding, renderLogin, applyAccessibility };\n  loadSession().catch(error => {');
+    const start = source.replace('  loadSession().catch(error => {','  return { loadSession, openLogin, render, state, validateIndications, beneficiaryRow, renderLanding, renderLogin, applyAccessibility, registerAccount, authenticateAccount };\n  loadSession().catch(error => {');
     if (start === source) throw Error('Test hook missing');
-    const app = new Function('document','window','fetch','AbortController','setTimeout','clearTimeout',start.replace('(() => {','return (() => {'))(doc,win,fetch,class {signal={};abort(){}},()=>1,()=>{});
+    const app = new Function('document','window','fetch','AbortController','setTimeout','clearTimeout','TextEncoder',start.replace('(() => {','return (() => {'))(doc,win,fetch,class {signal={};abort(){}},()=>1,()=>{},TextEncoder);
     return {app,root:els['#mainContent'],footer,calls};
   }
   function assert(ok, msg) { if (!ok) throw Error(msg); }
@@ -35,7 +37,7 @@ async function checkStartup(source) {
   assert(fresh.footer[0].hidden && !fresh.footer[1].hidden,'Visibilidade do rodapé incorreta');
   await fresh.app.openLogin('owner');
   assert(fresh.root.innerHTML.includes('Identifique-se'),'Entrada de titular não renderizou');
-  const saved = fixture({'cd.sandbox':'teste','cd.persona':'pedro','cd.role':'citizen'});
+  const saved = fixture({'cd.sandbox':'teste','cd.persona':'pedro','cd.role':'citizen','cd.accountEmail':'pedro@cartorio.test',accounts:{'cd.accounts.v1':JSON.stringify({'pedro@cartorio.test':{role:'citizen',key:'pedro'}})}});
   await saved.app.loadSession();
   assert(saved.root.innerHTML.includes('Olá, Pedro'),'Sessão existente não renderizou: '+saved.root.innerHTML.slice(0,300));
   assert(saved.calls.includes('/api/demo/personas'),'Sessão não consultou personas');
@@ -46,7 +48,16 @@ async function checkStartup(source) {
   let rejected=false;try{fresh.app.validateIndications([{...single[0],representante:null}],guards,people)}catch{rejected=true}assert(rejected,'Menor sem representante aceito');
   fresh.app.state.sandbox='teste';fresh.app.state.mode='sandbox';assert(fresh.app.renderLanding().includes('Início do sandbox'),'Início do sandbox incorreto');
   fresh.app.state.authView='register';assert(fresh.app.renderLogin().includes('Confirmar senha'),'Tela cadastro ausente');
-  return ['Beneficiário único','Representante obrigatório','Início sandbox','Cadastro','Página inicial sem API','Filtragem dos links','Entrada por perfil','Sessão existente restaurada'];
+  const account=await fresh.app.registerAccount('novo@cartorio.test','senha-de-teste','senha-de-teste','antonio','owner');
+  assert(account.digest!=='senha-de-teste' && account.salt.length===32,'Credencial armazenada incorretamente');
+  assert((await fresh.app.authenticateAccount('novo@cartorio.test','senha-de-teste','owner')).key==='antonio','Login falhou');
+  for (const [password,role] of [['senha-incorreta','owner'],['senha-de-teste','citizen']]) {
+    let denied=false;try{await fresh.app.authenticateAccount('novo@cartorio.test',password,role)}catch{denied=true}
+    assert(denied,'Credenciais indevidas foram aceitas');
+  }
+  let duplicate=false;try{await fresh.app.registerAccount('novo@cartorio.test','senha-de-teste','senha-de-teste','antonio','owner')}catch{duplicate=true}
+  assert(duplicate,'Cadastro duplicado aceito');
+  return ['Cadastro e login','Rejeição de senha e perfil incorretos','E-mail duplicado','Beneficiário único','Representante obrigatório','Início sandbox','Cadastro','Página inicial sem API','Filtragem dos links','Entrada por perfil','Sessão existente restaurada'];
 }
 
 const source = await readFile(new URL('../src/app.js', import.meta.url), 'utf8');
