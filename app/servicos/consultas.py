@@ -330,7 +330,7 @@ def _contestacao_para_analista(sessao: Session, c: Contestacao, caso_: Caso) -> 
             "autor_nas_versoes": [v.versao for v in versoes
                                   if any(i.beneficiario_id == autor.id or i.representante_id == autor.id
                                          for i in v.indicacoes)],
-            "versoes": [_resumo_versao(sessao, v) for v in versoes]}
+            "versoes": [{**_resumo_versao(sessao, v), "congelada": v.id == congelada.id} for v in versoes]}
 
 
 def fila_executor(sessao: Session, sb: str, ator: Pessoa) -> list[dict]:
