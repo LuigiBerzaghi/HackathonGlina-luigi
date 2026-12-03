@@ -241,7 +241,7 @@
     let response, text;
     try {
       response = await fetch(`/api${path}`, {
-        method: options.method || 'GET', headers, signal: controller.signal,
+        method: options.method || 'GET', headers, signal: controller.signal, cache: 'no-store',
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
       });
       text = await response.text();
@@ -1092,7 +1092,7 @@
     catch (e) { if ([404, 410, 422].includes(e.status)) { delete state.tourSandboxes[j.id]; saveState(); return null; } throw e; }
   }
   async function renderDemo() {
-    const [clock, guide] = await Promise.all([api('/demo/relogio', { noPersona: true }), api('/demo/roteiro', { noPersona: true })]);
+    const [clock, guide] = await Promise.all([api('/demo/relogio', { noPersona: true }), api('/demo/roteiro', { noPersona: true, noSandbox: true })]);
     if(clock.expira_em){state.expiresAt=clock.expira_em;saveState();}
     const journeys = guide.jornadas || [];state.journeys=journeys;
     const progress = await Promise.all(journeys.map(journeyProgress));

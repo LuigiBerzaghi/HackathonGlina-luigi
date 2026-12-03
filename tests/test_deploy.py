@@ -38,3 +38,19 @@ def test_sem_dependencia_copyleft_conhecida_nos_requirements():
     pacotes = {ln.split("#")[0].split("==")[0].strip() for ln in texto.splitlines()}
     assert not pacotes & {"httpx", "hypothesis", "certifi", "requests"}
     assert (RAIZ / "docs" / "licencas.md").exists()
+
+
+def test_cache_nao_reutiliza_sessao_expirada(tmp_path):
+    api = TestClient(criar_app(f"sqlite:///{tmp_path / 'cache.db'}"))
+    antigo = api.get("/api/demo/relogio", headers={"X-Sandbox": "inexistente"})
+    assert antigo.status_code == 410
+    assert antigo.headers["cache-control"] == "no-store"
+    novo = api.post("/api/demo/sandbox")
+    assert novo.status_code == 200
+    assert novo.headers["cache-control"] == "no-store"
+    relogio = api.get("/api/demo/relogio", headers={"X-Sandbox": novo.json()["sandbox"]})
+    assert relogio.status_code == 200
+    assert relogio.headers["cache-control"] == "no-store"
+    assert api.get("/").headers["cache-control"] == "no-cache"
+    assert api.get("/app.js").headers["cache-control"] == "no-cache"
+    assert "/app.js?v=20261203-sandbox-8" in api.get("/").text

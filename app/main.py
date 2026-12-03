@@ -98,6 +98,15 @@ def criar_app(url_banco: str | None = None) -> FastAPI:
     def saude():
         return {"ok": True}
 
+    # Respostas dependem de X-Sandbox e X-Persona, mesmo quando a URL é idêntica.
+    # Em especial, HTTP 410 é cacheável por padrão: nunca reutilizar uma sessão expirada.
+    @app.middleware("http")
+    async def impedir_cache_api(request, call_next):
+        response = await call_next(request)
+        if request.url.path == "/api" or request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     # Front compilado (frontend/dist) servido como fallback, sem montar um
     # catch-all antes de rotas que testes ou extensões registrem posteriormente.
     dist = Path(__file__).resolve().parents[1] / "frontend" / "dist"
@@ -118,10 +127,10 @@ def criar_app(url_banco: str | None = None) -> FastAPI:
             arquivo = (dist / caminho).resolve()
             raiz = dist.resolve()
             if raiz in arquivo.parents and arquivo.is_file():
-                return FileResponse(arquivo)
+                return FileResponse(arquivo, headers={"Cache-Control": "no-cache"})
             # Fallback para rotas do cliente (SPA).
             if request.url.path == "/" or not request.url.path.startswith(("/docs", "/redoc", "/openapi.json")):
-                return FileResponse(dist / "index.html")
+                return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
             return response
 
     return app

@@ -22,9 +22,9 @@ async function checkStartup(source) {
     };
     const accounts = new Map(Object.entries(saved.accounts || {}));
     const win = { crypto: webcrypto, localStorage: {getItem(k){return accounts.get(k)||null;},setItem(k,v){accounts.set(k,v);}}, sessionStorage: { getItem(k) { return saved[k] || null; }, setItem(k,v) { saved[k]=v; } }, setTimeout() {} };
-    let calls = [], timeouts = [];
+    let calls = [], timeouts = [], requests = [];
     const fetch = async (path, options) => {
-      calls.push(path);
+      calls.push(path); requests.push({path, ...options});
       let body = Object.hasOwn(responses,path)?responses[path]:path.endsWith('/personas')?[{chave:'pedro',nome:'Pedro',tipo:'cliente'}]:{};
       if (typeof body === 'function') body = await body(options);
       const status = body?.httpStatus || 200;
@@ -33,7 +33,7 @@ async function checkStartup(source) {
     const start = source.replace('  loadSession().catch(error => {','  return { loadSession, enterDemo, openLogin, render, state, validateIndications, beneficiaryRow, renderLanding, renderLogin, applyAccessibility, registerAccount, authenticateAccount, renderAccess, renderOffer, renderMarket, renderOwner, renderQuinhao, renderRules, renderDemo, alignTeamPersona, allowedPage, titleCase, pageForPersona, tourPage, renderMachines, renderAudit, renderContest, renderReceipt, refusalHtml, rotulo, est, validatePublicContact, renderPublicBeneficiary, renderAnalyst, renderExecutor };\n  loadSession().catch(error => {');
     if (start === source) throw Error('Test hook missing');
     const app = new Function('document','window','fetch','AbortController','setTimeout','clearTimeout','TextEncoder',start.replace('(() => {','return (() => {'))(doc,win,fetch,class {signal={};abort(){}},(_fn,ms)=>{timeouts.push(ms);return 1;},()=>{},TextEncoder);
-    return {app,root:els['#mainContent'],footer,calls,timeouts};
+    return {app,root:els['#mainContent'],footer,calls,timeouts,requests};
   }
   function assert(ok, msg) { if (!ok) throw Error(msg); }
   const demoPeople = [{chave:'pedro',nome:'Pedro',tipo:'cliente'}];
@@ -47,6 +47,8 @@ async function checkStartup(source) {
   assert(boot.calls.filter(p=>p==='/api/demo/sandbox').length===1,'POST de criação duplicado');
   assert(boot.calls.indexOf('/api/saude')<boot.calls.indexOf('/api/demo/sandbox')&&boot.timeouts.includes(90000)&&boot.timeouts.includes(60000),'Aquecimento e timeout ausentes');
   assert(boot.root.innerHTML.includes('Ambiente de demonstração')&&boot.app.state.mode==='sandbox','Sandbox não abriu');
+  assert(boot.requests.every(r=>r.cache==='no-store'),'API pode reutilizar uma resposta 410 ou dados de outro sandbox');
+  assert(!boot.requests.find(r=>r.path==='/api/demo/roteiro').headers['X-Sandbox'],'Roteiro público não deve depender de sessão');
   const unavailable = fixture({}, {...ready,'/api/saude':{httpStatus:503,mensagem:'Servidor indisponível'}});
   await unavailable.app.enterDemo();
   assert(unavailable.root.innerHTML.includes('Tentar novamente')&&!unavailable.root.innerHTML.includes('page-loading')&&!unavailable.calls.includes('/api/demo/sandbox'),'Falha do servidor sem recuperação visual');
@@ -56,6 +58,12 @@ async function checkStartup(source) {
   const cached = fixture({'cd.demoSandbox':'antigo'},{...ready,'/api/demo/personas':{httpStatus:410,mensagem:'Expirado'}});
   await cached.app.enterDemo();
   assert(cached.app.state.sandbox==='novo'&&cached.calls.filter(p=>p==='/api/demo/sandbox').length===1,'Sandbox expirado não foi substituído');
+  // Um 410 antigo não deve ser reutilizado depois de o servidor criar outra sessão.
+  const newClock = fixture({'cd.sandbox':'antigo','cd.mode':'sandbox','cd.page':'demo'},{
+    ...ready, '/api/demo/relogio': options => options.headers['X-Sandbox']==='antigo' || options.cache!=='no-store' ? {httpStatus:410,mensagem:'Expirado'} : {adiantado_em_dias:0}
+  });
+  await newClock.app.loadSession();
+  assert(newClock.app.state.sandbox==='novo'&&newClock.root.innerHTML.includes('Ambiente de demonstração')&&!newClock.root.innerHTML.includes('page-loading'),'Relógio da nova sessão reutilizou 410 antigo');
   const reusable = fixture({'cd.demoSandbox':'valido'},{...ready,'/api/demo/personas':demoPeople});
   await reusable.app.enterDemo();
   assert(reusable.app.state.sandbox==='valido'&&!reusable.calls.includes('/api/demo/sandbox'),'Sessão válida não foi reaproveitada');
