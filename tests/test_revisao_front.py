@@ -281,6 +281,13 @@ def test_indicacao_por_documento_e_contato(api):
     assert resultado.json()["indicacoes"][0]["canais"] == ["sms"]
     assert resultado.json()["guardioes"][-1].startswith("ind-")
     assert api.post(url, headers=headers, json=corpo).json()["indicacoes"] == resultado.json()["indicacoes"]
+    corpo["indicacoes"][0]["canais"] = ["whatsapp"]
+    whatsapp = api.post(url, headers=headers, json=corpo)
+    assert whatsapp.status_code == 200, whatsapp.text
+    assert whatsapp.json()["indicacoes"][0]["canais"] == ["whatsapp"]
+    corpo["indicacoes"][0]["canais"] = ["email"]
+    assert api.post(url, headers=headers, json=corpo).status_code == 422
+    corpo["indicacoes"][0]["canais"] = ["sms"]
     corpo["guardioes"][-1] = dados
     assert api.post(url, headers=headers, json=corpo).status_code == 422
 
@@ -320,3 +327,63 @@ def test_novo_titular_cadastra_representante_na_mesma_instrucao(api):
     indicacao = resposta.json()["indicacoes"][0]
     assert indicacao["representante"].startswith("ind-")
     assert indicacao["canais"] == ["email"]
+
+
+def test_guardiao_indicado_so_com_telefone_recebe_sms(api):
+    sb = api.post("/api/demo/sandbox").json()["sandbox"]
+    guardiao = dict(nome="Lucas Exemplo", tipo_documento="RG", documento="RG-987654",
+                    data_nascimento="1990-01-01", jurisdicao="A", telefone="+55 11 90000-0000")
+    resposta = api.post("/api/titular/instrucoes", headers=_h(sb, "antonio"), json={
+        "indicacoes": [{"beneficiario": "pedro", "percentual": 100}],
+        "guardioes": ["rui", "helena", guardiao],
+    })
+    assert resposta.status_code == 200, resposta.text
+    chave = resposta.json()["guardioes"][-1]
+    docs = api.get("/api/demo/documentos", headers=_h(sb, "pedro")).json()
+    atestado = next({k: v for k, v in d.items() if k != "assinatura_confere"}
+                    for d in docs if d["tipo"] == "atestado_obito" and d["sobre"] == "antonio")
+    evento = api.post("/api/eventos", headers=_h(sb, "pedro"), json={
+        "titular": "antonio", "jurisdicao_obito": "A", "documentos": [atestado],
+    })
+    assert evento.status_code == 200, evento.text
+    caixa = api.get("/api/caixa-de-entrada", headers=_h(sb, chave))
+    assert caixa.status_code == 200, caixa.text
+    pedidos = [m for m in caixa.json() if m["assunto"] == "Pedido de confirmação"]
+    assert [m["canal"] for m in pedidos] == ["sms"]
+
+
+def test_convite_de_indicado_vincula_ambiente_do_titular_e_exige_autorizacao(api):
+    dados = api.post("/api/portal/titulares", json={
+        "nome": "Titular Exemplo", "jurisdicao": "A", "chave_pedido": "f" * 32,
+    }).json()
+    sb = dados["sandbox"]
+    h = _h(sb, "titular-portal")
+
+    def pessoa(nome, rg, email):
+        return dict(nome=nome, tipo_documento="RG", documento=rg, jurisdicao="A",
+                    data_nascimento="1980-01-01", email=email)
+
+    corpo = {"indicacoes": [{"beneficiario": pessoa("Maria Exemplo", "10011", "maria@cartorio.test"), "percentual": 100}],
+             "guardioes": [pessoa(nome, rg, email) for nome, rg, email in [
+                 ("Ana Exemplo", "10012", "ana@cartorio.test"),
+                 ("Joana Exemplo", "10013", "joana@cartorio.test"),
+                 ("Marcos Exemplo", "10014", "marcos@cartorio.test"),
+             ]]}
+    inst = api.post("/api/titular/instrucoes", headers=h, json=corpo)
+    assert inst.status_code == 200, inst.text
+    b = inst.json()["indicacoes"][0]["beneficiario"]
+    g = inst.json()["guardioes"][0]
+    emitir = "/api/titular/convites"
+    aceitar = "/api/portal/convites/aceitar"
+    assert api.post(emitir, headers=_h(sb, b), json={"destinatario": g}).status_code == 403
+    for chave, papel in ((b, "citizen"), (g, "guardian")):
+        convite = api.post(emitir, headers=h, json={"destinatario": chave})
+        assert convite.status_code == 200, convite.text
+        assert api.post(aceitar, json={**convite.json(), "email": "errado@cartorio.test"}).status_code == 422
+        resposta = api.post(aceitar, json=convite.json())
+        assert resposta.status_code == 200, resposta.text
+        assert resposta.json() == {"key": chave, "role": papel, "workspace": sb}
+        assert api.post(aceitar, json=convite.json()).status_code == 422
+    convite = api.post(emitir, headers=h, json={"destinatario": b}).json()
+    assert api.post("/api/titular/instrucoes/revogar", headers=h).status_code == 200
+    assert api.post(aceitar, json=convite).status_code == 422

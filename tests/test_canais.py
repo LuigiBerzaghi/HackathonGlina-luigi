@@ -8,7 +8,7 @@ from app.servicos import consultas
 from .conftest import c
 
 
-def _canais_recebidos(demo, persona, assunto="Um assunto importante sobre sua família"):
+def _canais_recebidos(demo, persona, assunto="Um assunto importante para você"):
     with demo.s() as s:
         p = c.pessoa(s, demo.sb, persona)
         return sorted(m.canal for m in s.scalars(select(Mensagem).where(Mensagem.destinatario_id == p.id,

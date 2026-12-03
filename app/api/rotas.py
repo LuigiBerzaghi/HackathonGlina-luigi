@@ -20,7 +20,7 @@ from app.api.erros_http import RESPOSTAS_ERRO, ErroOut
 from app.db import transacao
 from app.dominio import estados, rotulos
 from app.dominio.erros import PermissaoNegada, RegraViolada, SandboxExpirado
-from app.models import ConvitePortal, DocumentoIndicado, Pessoa, Posicao, Sandbox
+from app.models import ConvitePortal, DocumentoIndicado, Instrucao, Pessoa, Posicao, Sandbox
 from app.motor import parecer as motor_parecer
 from app.motor import regras as motor_regras
 from app.servicos import auditoria, cartorio, consultas, mercado, relogio, sandboxes, seeds
@@ -294,6 +294,38 @@ def emitir_convite(request: Request, sb: str = SB, persona: str = PERSONA):
     return _acao(request, sb, persona, "emitir_convite", "convite_portal", emitir)
 
 
+def _papel_indicado(inst, pessoa_id: int) -> str | None:
+    if inst is None:
+        return None
+    if any(g.pessoa_id == pessoa_id for g in inst.guardioes):
+        return "guardian"
+    if any(pessoa_id in (i.beneficiario_id, i.representante_id) for i in inst.indicacoes):
+        return "citizen"
+    return None
+
+
+class ConviteIndicadoIn(BaseModel):
+    destinatario: str = Field(pattern=r"^ind-[a-f0-9]{24}$")
+
+
+@r.post("/titular/convites", tags=["titular"], summary="Gera convite fictício para pessoa da instrução vigente")
+def emitir_convite_indicado(corpo: ConviteIndicadoIn, request: Request, sb: str = SB, persona: str = PERSONA):
+    def emitir(s, ator):
+        if not demo_ativa():
+            raise PermissaoNegada("Convites disponíveis somente no ambiente demonstrativo.")
+        inst = cartorio.instrucao_vigente(s, ator.id)
+        pessoa = cartorio.pessoa(s, sb, corpo.destinatario)
+        if pessoa.tipo != "cliente" or not _papel_indicado(inst, pessoa.id):
+            raise PermissaoNegada("Só o titular pode convidar uma pessoa da sua instrução vigente.")
+        if not pessoa.email or not re.fullmatch(r"[^\s@]+@(?:[^\s@]+\.test|exemplo\.ficticio)", pessoa.email):
+            raise RegraViolada("O vínculo ao portal exige um e-mail fictício cadastrado. O telefone continua válido para avisos simulados.")
+        codigo = secrets.token_urlsafe(24)
+        s.merge(ConvitePortal(pessoa_id=pessoa.id, sandbox_id=sb, resumo=_resumo_convite(codigo)))
+        auditoria.registrar(s, sb, objeto="convite_portal", acao="emitir_convite", papel="titular", ator_id=ator.id)
+        return {"codigo": codigo, "email": pessoa.email}
+    return _acao(request, sb, persona, "emitir_convite", "convite_portal", emitir)
+
+
 @r.post("/portal/convites/aceitar", tags=["publico"], summary="Resolve o vínculo fictício de um convite de uso único")
 def aceitar_convite(corpo: AceitarConviteIn, request: Request):
     with transacao(_f(request)) as s:
@@ -306,12 +338,20 @@ def aceitar_convite(corpo: AceitarConviteIn, request: Request):
             sandboxes.conferir_ativo(s, convite.sandbox_id)
         except SandboxExpirado as erro:
             raise RegraViolada("O convite expirou. Gere outro no sandbox.", regra="convite_invalido") from erro
-        tela = rotulos.PERSONAS[pessoa.chave][1]
-        papel = "owner" if tela == "owner" else "guardian" if tela == "guardian" or pessoa.chave == "joana" else "citizen"
+        if pessoa.chave.startswith("ind-"):
+            papeis = {_papel_indicado(inst, pessoa.id) for inst in s.scalars(
+                select(Instrucao).where(Instrucao.sandbox_id == convite.sandbox_id, Instrucao.estado == "VIGENTE"))}
+            papeis.discard(None)
+            if not papeis:
+                raise RegraViolada("O vínculo não consta mais de uma instrução vigente.", regra="convite_invalido")
+            papel = "guardian" if "guardian" in papeis else "citizen"
+        else:
+            tela = rotulos.PERSONAS[pessoa.chave][1]
+            papel = "owner" if tela == "owner" else "guardian" if tela == "guardian" or pessoa.chave == "joana" else "citizen"
         auditoria.registrar(s, convite.sandbox_id, objeto="convite_portal", acao="aceitar_convite",
                             papel=pessoa.tipo, ator_id=pessoa.id)
         s.delete(convite)
-        return {"key": pessoa.chave, "role": papel}
+        return {"key": pessoa.chave, "role": papel, **({"workspace": pessoa.sandbox_id} if pessoa.chave.startswith("ind-") else {})}
 
 
 @r.get("/demo/personas", tags=["demo"])
@@ -499,7 +539,11 @@ def publicar(corpo: InstrucaoIn, request: Request, sb: str = SB, persona: str = 
             ):
                 chave = indicacao["representante"] or indicacao["beneficiario"]
                 dados = cartorio.pessoa(s, sb, chave)
-                indicacao["canais"] = (["email"] if dados.email else []) + (["sms"] if dados.telefone else [])
+                disponiveis = (["email"] if dados.email else []) + (["sms", "whatsapp"] if dados.telefone else [])
+                canais = list(dict.fromkeys(c for c in item.canais if c in disponiveis))
+                if not canais:
+                    raise RegraViolada("Escolha um canal de aviso compatível com o contato do destinatário.")
+                indicacao["canais"] = canais
             indicacoes.append(indicacao)
         guardioes = [_resolver_indicado(s, sb, g) for g in corpo.guardioes]
         inst = cartorio.publicar_instrucao(s, sb, a, indicacoes, guardioes, corpo.observacao)

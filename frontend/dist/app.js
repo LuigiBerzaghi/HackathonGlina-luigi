@@ -121,9 +121,11 @@
     unlinked: { label: 'Conta sem vínculo', description: 'Acesse os serviços públicos e solicite atendimento.', keys: [], pages: ['publicBeneficiary'], home: 'home' },
     citizen: { label: 'Cidadão / beneficiário', description: 'Consulte comunicações, acesse seu processo de sucessão ou informe um falecimento.', keys: ['sofia','pedro','chiara','marco','luca','marta','paolo','ines','otto'], pages: ['access','inbox','myShares','quinhao','simulation','publicBeneficiary','reportDeath','protocol','contest','market'], home: 'services' },
     owner: { label: 'Titular', description: 'Organize suas instruções, beneficiários e pessoas de confiança.', keys: ['antonio','giulia','titular-portal'], pages: ['owner'], home: 'owner' },
-    guardian: { label: 'Guardião', description: 'Acompanhe solicitações de confirmação e registre sua manifestação.', keys: ['helena','rui','joana','beatriz','paolo','elena','bianchi'], pages: ['guardian','protocol'], home: 'guardian' }
+    guardian: { label: 'Guardião', description: 'Acompanhe solicitações de confirmação e registre sua manifestação.', keys: ['helena','rui','joana','beatriz','paolo','elena','bianchi'], pages: ['guardian','protocol','inbox'], home: 'guardian' }
   };
   const isUnlinkedAccount = account => account?.role === 'unlinked' && account.key === '';
+  const validBinding = account => Boolean(roleInfo[account?.role]?.keys.includes(account?.key) || (['guardian','citizen'].includes(account?.role) && /^ind-[a-f0-9]{24}$/.test(account?.key || '') && /^[a-f0-9-]{32,36}$/.test(account?.workspace || '')));
+  const accountCanUseRole = (account, role) => Boolean(validBinding(account) && (roleInfo[role]?.keys.includes(account.key) || (account.key.startsWith('ind-') && account.role === role)));
   const activeRole = () => state.role === 'unlinked'
     ? (state.mode === 'portal' && isUnlinkedAccount(readAccounts()[state.accountEmail]) ? roleInfo.unlinked : null)
     : (roleInfo[state.role] && state.sandbox ? roleInfo[state.role] : null);
@@ -497,7 +499,7 @@
       if (!state.personas.some(p => p.chave === state.persona)) { state.persona = 'pedro'; state.role = ''; }
       if (state.mode === 'portal' && activeRole()) {
         const account = readAccounts()[state.accountEmail];
-        if (!account || !roleInfo[account.role]?.keys.includes(account.key) || account.key!==state.persona || !activeRole().keys.includes(state.persona)) {state.role='';state.accountEmail='';saveState();}
+        if (!validBinding(account) || account.key!==state.persona || !accountCanUseRole(account,state.role) || (account.workspace && account.workspace !== state.sandbox)) {state.role='';state.accountEmail='';saveState();}
       }
       if (!allowedPage(state.page) || state.page==='login' || (['quinhao','simulation'].includes(state.page)&&!state.quinhaoId)) state.page=state.mode==='sandbox'?'demo':profileHome();
       restoreHash();updateHeader(); await render();
@@ -557,7 +559,8 @@
       return shell('Minha conta', 'Escolha como deseja usar sua conta.', `<div class="card owner-start"><h2>Abrir meu perfil de titular</h2><p>Comece com zero cotas e registre suas próprias instruções. Use dados fictícios. Os registros duram até a expiração do ambiente de demonstração.</p><form data-form="openOwner"><div class="form-grid"><label class="field">Nome completo fictício<input name="nome" required maxlength="120"></label><label class="field">Jurisdição de residência<select name="jurisdicao" required><option value="">Selecione</option><option value="A">Aurora</option><option value="B">Bruma</option></select></label></div><div class="form-actions"><button class="button button-dark">Abrir perfil de titular</button></div></form></div><div class="card"><h2>Conta sem vínculo</h2><p class="muted">${esc(state.accountEmail)}</p><p>Se acredita ter sido indicado como beneficiário, envie uma solicitação de contato. Nenhuma informação patrimonial é revelada antes da verificação.</p><div class="form-actions">${button('Acho que sou beneficiário','publicBeneficiary','dark')}${button('Ajuda e perguntas frequentes','faq','outline')}</div></div><div class="card"><h2>Vincular perfil (opcional)</h2><p>Recebeu um convite depois do cadastro? Use o código associado ao e-mail da sua conta. O convite apenas facilita o vínculo a um perfil fictício existente.</p><form data-form="portalLinkInvite"><div class="field"><label for="linkInvite">Código do convite</label><input id="linkInvite" name="invite" required maxlength="128" autocomplete="off"></div><div class="form-actions"><button type="submit" class="button button-dark">Vincular perfil</button></div></form><p class="help-text">Sem convite, sua conta continua ativa. Os serviços privados exigem um vínculo verificado.</p></div>`, 'home');
     }
     if (activeRole()) {
-      const areas = Object.entries(roleInfo).filter(([, role]) => role.keys.includes(state.persona));
+      const account = readAccounts()[state.accountEmail];
+      const areas = Object.entries(roleInfo).filter(([id]) => accountCanUseRole(account,id));
       const links = areas.map(([id, role]) => button(esc(role.label), 'enterArea:' + id, 'dark')).join('');
       return shell('Bem-vindo, ' + cleanName(personName(state.persona)), 'Selecione a área que deseja acessar.', '<div class="card"><h2>Perfis vinculados à sua conta</h2><div class="form-actions">' + links + '</div></div>', 'home');
     }
@@ -598,9 +601,10 @@
   async function acceptInvite(email, code) {
     const codigo = String(code || '').trim();
     if (!codigo) throw new Error('Informe o código do convite.');
-    const {role,key} = await api('/portal/convites/aceitar', {method:'POST', noPersona:true, noSandbox:true, body:{email,codigo}});
-    if (!roleInfo[role]?.keys.includes(key)) throw new Error('Perfil indisponível para este convite.');
-    return {role,key};
+    const {role,key,workspace} = await api('/portal/convites/aceitar', {method:'POST', noPersona:true, noSandbox:true, body:{email,codigo}});
+    const binding = {role,key,...(workspace ? {workspace} : {})};
+    if (!validBinding(binding)) throw new Error('Perfil indisponível para este convite.');
+    return binding;
   }
   async function linkAccount(email, code) {
     const accounts = readAccounts();
@@ -616,7 +620,7 @@
   }
   async function authenticateAccount(email,password,role) {
     const account = readAccounts()[normalizeEmail(email)];
-    if (!account || (!isUnlinkedAccount(account) && !roleInfo[account.role]?.keys.includes(account.key)) || (role && account.role !== role) || await passwordDigest(password,account.salt) !== account.digest)
+    if (!account || (!isUnlinkedAccount(account) && !validBinding(account)) || (role && account.role !== role) || await passwordDigest(password,account.salt) !== account.digest)
       throw new Error('E-mail, senha ou perfil incorretos.');
     return account;
   }
@@ -671,7 +675,8 @@
     state.docs = eventDocs;
     state.reportDeathDraft = { titular: selectedTitular, reporter: selectedReporter || '' };
     const docLabel = d => `${rotulo('documentos', d.tipo)} · emitido em ${issuerPlace(d.emissor)}`;
-    const docOptions = eventDocs.length
+    const hasAtestado = eventDocs.some(d => d.tipo === 'atestado_obito');
+    const docOptions = hasAtestado
       ? eventDocs.map((d, i) => ({d,i})).filter(x => x.d.tipo === 'atestado_obito').map(({d,i}) => `<option value="${i}" ${i === 0 ? 'selected' : ''}>${esc(docLabel(d))}${d.assinatura_confere ? '' : ' · assinatura inválida'}</option>`).join('')
       : '<option value="">Nenhum documento disponível para este titular</option>';
     const extraEventDocs = eventDocs.map((d, i) => ({ d, i })).filter(x => x.d.tipo !== 'atestado_obito').map(x => `<label><input type="checkbox" name="eventExtraDocs" value="${x.i}" ${x.d.tipo === 'certidao_registro_apostilada' ? 'checked' : ''}> ${esc(docLabel(x.d))}${x.d.assinatura_confere ? '' : ' (assinatura inválida)'}</label>`).join('');
@@ -680,10 +685,10 @@
       <div class="card mt-16"><div class="card-head"><div><h2>Dados do evento</h2><p>Preencha os dados para criar um protocolo.</p></div></div>
       <form data-form="reportDeath"><div class="form-grid"><div class="field"><label for="deceased">Titular relacionado ao evento</label><select id="deceased" name="titular">${titulares.map(p => `<option value="${p.chave}" ${p.chave === selectedTitular ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select><small>Selecione o titular a quem o comunicado se refere.</small></div><div class="field"><label for="deathJur">Jurisdição do registro do óbito</label><select id="deathJur" name="jurisdicao_obito">${['A','B','C'].map(j => `<option value="${j}" ${j === titularJur ? 'selected' : ''}>${esc(rotulo('jurisdicoes', j))}</option>`).join('')}</select><small>Onde o óbito foi registrado.</small></div>
       <div class="field full"><label for="eventReporter">Quem está enviando os documentos</label><select id="eventReporter" name="eventReporter">${reporterChoices.map(chave => `<option value="${chave}" ${chave === selectedReporter ? 'selected' : ''}>${esc(cleanName(personName(chave)))}</option>`).join('')}</select><small>Usamos os documentos fictícios desta pessoa para preencher o comunicado.</small></div>
-      <div class="field full"><label for="eventDoc">Documento principal do evento</label><select id="eventDoc" name="documentIndex" ${eventDocs.length ? '' : 'disabled'}>${docOptions}</select><small>A validade da assinatura será conferida pela API.</small></div>
+      <div class="field full"><label for="eventDoc">Documento principal do evento</label><select id="eventDoc" name="documentIndex" ${hasAtestado ? '' : 'disabled'}>${docOptions}</select><small>A validade da assinatura será conferida pela API.</small></div>
       <div class="field full"><span class="field-label">Documentos complementares</span><div class="checkbox-row">${extraEventDocs || '<span class="muted small">Não há documentos complementares disponíveis para esta combinação.</span>'}</div><small>Bruma pede também a certidão de registro apostilada.</small></div>
       <div class="field full"><span class="field-label">Informações de segurança</span><label class="checkbox-row"><input type="checkbox" name="confirmFiction" required> Confirmo que os documentos selecionados correspondem ao evento informado e que não estou inserindo dados reais neste ambiente de teste.</label></div></div>
-      <div class="form-actions"><button class="button button-dark" type="submit" ${eventDocs.length ? '' : 'disabled'}>Enviar comunicado</button><button class="button button-outline" type="button" data-page="services">Voltar aos serviços</button></div></form></div>
+      <div class="form-actions"><button class="button button-dark" type="submit" ${hasAtestado ? '' : 'disabled'}>Enviar comunicado</button><button class="button button-outline" type="button" data-page="services">Voltar aos serviços</button></div></form></div>
       ${state.caseId ? `<div class="card"><div class="flex-between"><div><h2>Último protocolo desta sessão</h2><p class="muted small">Protocolo registrado nesta sessão.</p></div>${badge(`Caso #${state.caseId}`, 'success')}</div>${button('Acompanhar protocolo', 'protocol', 'outline')}</div>` : ''}`;
     return shell('Comunicar um falecimento', 'Envie um comunicado e receba um protocolo para acompanhar as próximas etapas.', content, 'reportDeath');
   }
@@ -877,8 +882,10 @@
       <fieldset class="instruction-fields mt-16" ${frozen?'disabled':''}><legend class="form-step">2. Pessoas de confiança (guardiões)</legend><p class="muted small">Escolha <strong>três</strong>. Elas confirmam o falecimento (2 de 3 bastam em Aurora e Bruma) e não podem ser beneficiárias. Use dados fictícios.</p><div id="guardGrid">${[0,1,2].map(i=>`<fieldset data-guardian><legend>Guardião ${i+1}</legend>${indicatedPerson(selectedGuards[i], 'guardian')}</fieldset>`).join('')}</div></fieldset>
       <fieldset class="instruction-fields mt-16" ${frozen?'disabled':''}><legend class="form-step">3. Observação desta versão (opcional)</legend><div class="field"><label for="instructionNote">Por que você está criando ou mudando a sucessão</label><input id="instructionNote" name="observacao" type="text" maxlength="500" value="${esc(current?.observacao || '')}" placeholder="Ex.: incluí meu filho Pedro"></div></fieldset>
       <div class="form-actions"><button class="button button-dark" type="submit" ${frozen?'disabled':''}>${creating ? 'Criar sucessão' : 'Salvar nova versão'}</button></div></form></div>`;
+    const inviteKeys = [...new Set([...indications.flatMap(i => [i.beneficiario,i.representante]),...selectedGuards])].filter(k => k?.startsWith('ind-'));
+    const invites = inviteKeys.length ? `<div class="card"><h2>Convites para pessoas indicadas</h2><p class="muted small">Gere um convite de uso único para uma pessoa da instrução vigente com e-mail fictício cadastrado. O código vincula a conta ao mesmo ambiente de teste. Nenhuma mensagem real é enviada.</p><form data-form="ownerInvite"><div class="field"><label for="inviteRecipient">Destinatário</label><select id="inviteRecipient" name="destinatario" required>${inviteKeys.map(k => `<option value="${esc(k)}">${esc(cleanName(personName(k)))}</option>`).join('')}</select></div><div class="form-actions"><button class="button button-outline" type="submit">Gerar convite</button></div></form><div id="ownerInviteResult" aria-live="polite"></div></div>` : '';
     const ownerSwitch = state.mode === 'sandbox' ? `<div class="owner-switch" role="group" aria-label="Ver como titular">${OWNERS.map(k => `<button type="button" class="${state.persona === k ? 'selected' : ''}" aria-pressed="${state.persona === k}" data-action="ownerAs:${k}">${esc(cleanName(personName(k)))}</button>`).join('')}</div>` : '';
-    return shell('Minha sucessão', `Olá, ${cleanName(personName(data.titular))}. Consulte suas instruções e acompanhe a situação da sua posição.`, ownerSwitch + content, 'owner');
+    return shell('Minha sucessão', `Olá, ${cleanName(personName(data.titular))}. Consulte suas instruções e acompanhe a situação da sua posição.`, ownerSwitch + content + invites, 'owner');
   }
 
   function beneficiaryOptions(selected, adultOnly = false) {
@@ -902,10 +909,11 @@
       <label class="field">Data de nascimento<input name="data_nascimento" type="date" required></label>
       <label class="field">Jurisdição de residência<select name="jurisdicao" required><option value="">Selecione</option>${options}</select></label>
       <div class="field full contact-picker" data-contact>
-        <span class="field-label" id="contact-label-${role}">Como avisar esta pessoa (contato fictício)</span>
-        <div class="contact-tabs" role="group" aria-labelledby="contact-label-${role}">
-          <button type="button" class="contact-tab" data-action="contactChannel:sms" data-contact-tab="sms" aria-pressed="false">SMS</button>
-          <button type="button" class="contact-tab" data-action="contactChannel:whatsapp" data-contact-tab="whatsapp" aria-pressed="false">WhatsApp</button>
+        <span class="field-label">${role === 'guardian' ? 'Contato fictício' : 'Como avisar esta pessoa (contato fictício)'}</span>
+        <small>Escolha um ou mais canais. Você pode informar e-mail e telefone.</small>
+        <div class="contact-tabs" role="group" aria-label="Canais de contato">
+          <button type="button" class="contact-tab" data-action="contactChannel:sms" data-contact-tab="sms" aria-pressed="false">${role === 'guardian' ? 'Telefone' : 'SMS'}</button>
+          ${role === 'guardian' ? '' : '<button type="button" class="contact-tab" data-action="contactChannel:whatsapp" data-contact-tab="whatsapp" aria-pressed="false">WhatsApp</button>'}
           <button type="button" class="contact-tab" data-action="contactChannel:email" data-contact-tab="email" aria-pressed="false">E-mail</button>
         </div>
         <label class="field" data-contact-field="email" hidden><span data-contact-label>E-mail</span><input type="email" name="email" maxlength="120" placeholder="nome@exemplo.com" disabled></label>
@@ -913,32 +921,37 @@
       </div>
     </div>`;
   }
+  function selectedContactChannels(section) {
+    return $$('[data-contact-tab][aria-pressed="true"]', section).map(b => b.dataset.contactTab);
+  }
   function setContactChannel(section, canal) {
+    if (!section) return;
+    const tab = $$('[data-contact-tab]', section).find(b => b.dataset.contactTab === canal);
+    if (!tab) return;
+    const active = tab.getAttribute('aria-pressed') !== 'true';
+    tab.setAttribute('aria-pressed', String(active));
+    tab.classList.toggle('selected', active);
+    const channels = selectedContactChannels(section);
     const kind = canal === 'email' ? 'email' : 'telefone';
-    section.querySelectorAll('[data-contact-tab]').forEach(b => {
-      const on = b.dataset.contactTab === canal;
-      b.setAttribute('aria-pressed', String(on));
-      b.classList.toggle('selected', on);
-    });
-    section.querySelectorAll('[data-contact-field]').forEach(f => {
-      const on = f.dataset.contactField === kind, input = f.querySelector('input');
+    $$('[data-contact-field]', section).forEach(f => {
+      const on = f.dataset.contactField === 'email' ? channels.includes('email') : channels.some(c => c === 'sms' || c === 'whatsapp');
+      const input = f.querySelector('input');
       f.hidden = !on;
       input.disabled = !on;
       input.required = on;
-      if (!on) input.value = '';
+      // Preserve draft values if the user temporarily deselects a channel.
     });
-    const label = section.querySelector('[data-contact-field="telefone"] [data-contact-label]');
-    if (label) label.textContent = canal === 'whatsapp' ? 'WhatsApp com DDD' : 'Celular com DDD (SMS)';
-    section.querySelector(`[data-contact-field="${kind}"] input`).focus();
+    if (active) section.querySelector(`[data-contact-field="${kind}"] input`).focus();
   }
+
 
   function readIndicatedPerson(container, role) {
     const section = container.querySelector(`[data-person][data-role="${role}"]`);
     if (section.dataset.key) return section.dataset.key;
-    const person = Object.fromEntries(Array.from(section.querySelectorAll('[name]'), el=>[el.name,el.value.trim()]));
+    const person = Object.fromEntries(Array.from(section.querySelectorAll('[name]:not(:disabled)'), el=>[el.name,el.value.trim()]));
     if (!person.email && !person.telefone) {
       section.querySelector('[data-contact-tab]').focus();
-      throw new Error('Escolha SMS, WhatsApp ou e-mail e informe o contato de ' + (person.nome || 'cada pessoa') + '.');
+      throw new Error('Escolha um canal e informe o contato de ' + (person.nome || 'cada pessoa') + '.');
     }
     return person;
   }
@@ -947,7 +960,7 @@
     const id = ++state.beneficiaryRowId;
     const minor = state.personas.find(p=>p.chave===item.beneficiario)?.idade < 18;
     const canais = item.canais || ['email','sms'];
-    return `<div class="beneficiary-row" data-beneficiary-row><div class="beneficiary-row-head"><strong data-row-title>Beneficiário</strong><button type="button" class="button button-danger button-small" data-action="removeBeneficiary">Remover</button></div><div class="form-grid beneficiary-main"><div class="field full">${indicatedPerson(item.beneficiario, 'beneficiary')}</div><div class="field"><label for="percent-${id}">Percentual (%)</label><input id="percent-${id}" name="percent" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" value="${esc(item.percentual ?? '')}" required></div><div class="field full" data-representative-field ${minor||item.representante?'':'hidden'}><label for="representative-${id}">Representante legal ${minor?'(obrigatório)':''}</label><select id="representative-${id}" name="representative" ${minor?'required':''}>${beneficiaryOptions(item.representante,true)}<option value="new">Cadastrar representante</option></select><button type="button" class="portal-link" data-action="externalPeople:representative">Buscar outra pessoa</button><small>Um adulto, diferente do beneficiário. A representação é comprovada no processo.</small><fieldset data-new-representative hidden disabled><legend>Dados do representante legal</legend>${indicatedPerson(null, 'representative')}</fieldset></div></div><details class="beneficiary-extra" ${item.observacao ? 'open' : ''}><summary>Recado e canais de aviso</summary><div class="form-grid"><div class="field full"><label for="note-${id}">Recado para esta pessoa (opcional)</label><textarea id="note-${id}" name="individualNote" maxlength="500" rows="2" placeholder="Só ela lê, e só depois de provar quem é.">${esc(item.observacao||'')}</textarea></div><div class="field full"><span class="field-label" id="channels-${id}">Por onde avisar</span><div class="checkbox-row" role="group" aria-labelledby="channels-${id}">${['email','sms','whatsapp'].map(c=>`<label><input type="checkbox" name="channel" value="${c}" ${canais.includes(c)?'checked':''}>${esc(rotulo('canais', c))}</label>`).join('')}</div></div></div></details></div>`;
+    return `<div class="beneficiary-row" data-beneficiary-row><div class="beneficiary-row-head"><strong data-row-title>Beneficiário</strong><button type="button" class="button button-danger button-small" data-action="removeBeneficiary">Remover</button></div><div class="form-grid beneficiary-main"><div class="field full">${indicatedPerson(item.beneficiario, 'beneficiary')}</div><div class="field"><label for="percent-${id}">Percentual (%)</label><input id="percent-${id}" name="percent" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" value="${esc(item.percentual ?? '')}" required></div><div class="field full" data-representative-field ${minor||item.representante?'':'hidden'}><label for="representative-${id}">Representante legal ${minor?'(obrigatório)':''}</label><select id="representative-${id}" name="representative" ${minor?'required':''}>${beneficiaryOptions(item.representante,true)}<option value="new">Cadastrar representante</option></select><button type="button" class="portal-link" data-action="externalPeople:representative">Buscar outra pessoa</button><small>Um adulto, diferente do beneficiário. A representação é comprovada no processo.</small><fieldset data-new-representative hidden disabled><legend>Dados do representante legal</legend>${indicatedPerson(null, 'representative')}</fieldset></div></div><details class="beneficiary-extra" ${item.observacao ? 'open' : ''}><summary>Recado e canais de aviso</summary><div class="form-grid"><div class="field full"><label for="note-${id}">Recado para esta pessoa (opcional)</label><textarea id="note-${id}" name="individualNote" maxlength="500" rows="2" placeholder="Só ela lê, e só depois de provar quem é.">${esc(item.observacao||'')}</textarea></div><p class="help-text full" data-new-contact-note hidden>Os canais de aviso são escolhidos no cadastro do destinatário acima.</p><div class="field full" data-existing-channels><span class="field-label" id="channels-${id}">Por onde avisar o destinatário cadastrado</span><div class="checkbox-row" role="group" aria-labelledby="channels-${id}">${['email','sms','whatsapp'].map(c=>`<label><input type="checkbox" name="channel" value="${c}" ${canais.includes(c)?'checked':''}>${esc(rotulo('canais', c))}</label>`).join('')}</div></div></div></details></div>`;
   }
   function updateBeneficiaryRows() {
     const rows = $$('[data-beneficiary-row]');
@@ -964,6 +977,10 @@
       select.required = minor;
       const fields = $('[data-new-representative]',row);
       fields.hidden = fields.disabled = select.value !== 'new';
+      const newRecipient = select.value === 'new' || (!select.value && !key);
+      $('[data-new-contact-note]', row).hidden = !newRecipient;
+      $('[data-existing-channels]', row).hidden = newRecipient;
+      $$('[name="channel"]', row).forEach(box => { box.disabled = newRecipient; });
       $('label',field).textContent = 'Representante legal'+(minor?' (obrigatório)':'');
       $('[data-action="removeBeneficiary"]',row).disabled = rows.length<=1;
       const title = $('[data-row-title]', row); if (title) title.textContent = `Beneficiário ${i + 1}`;
@@ -1320,17 +1337,16 @@
   function offerLimits(market, wallet) {
     const par = market.parametros || {}, f = wallet.carencia || {};
     const piso = Number(f.piso_centavos) || 0;
-    const bps = Math.round((par.spread_percentual || 0) * 100), tarifa = Math.round((par.tarifa_usd || 0) * 100);
     const max = Math.max(Number(wallet.livre) || 0, 0);
-    let min = 1;
-    while (piso && min < 1000000) { const bruto = piso * min; if (bruto > Math.floor(bruto * bps / 10000) + tarifa) break; min++; }
-    if (Number.isInteger(wallet.oferta_minima_cotas) && wallet.oferta_minima_cotas > 0) min = wallet.oferta_minima_cotas;
+    // The backend is authoritative, including zero (no economically viable offer).
+    const min = Number.isSafeInteger(wallet.oferta_minima_cotas) && wallet.oferta_minima_cotas > 0 ? wallet.oferta_minima_cotas : 0;
     let motivo = '';
     const dias = Number(wallet.dias_de_permanencia_faltando) || 0;
     if (!wallet.aprovada) motivo = 'Sua carteira não está aprovada: só carteiras aprovadas podem ofertar.';
     else if (wallet.em_sucessao) motivo = 'Sua carteira está em sucessão: só o cartório movimenta as cotas.';
     else if (dias > 0) motivo = `Faltam ${dias} dia(s) de permanência mínima: ainda não é possível ofertar.`;
     else if (max < 1) motivo = 'Você não tem cotas livres para ofertar.';
+    else if (min === 0) motivo = 'Não há quantidade mínima viável para ofertar nas condições atuais. Atualize a página ou tente mais tarde.';
     else if (max < min) motivo = `Você tem ${max} cota(s) livre(s), e o mínimo para a venda cobrir o spread e a tarifa agora é ${min}.`;
     return { min, max, piso, spread: par.spread_percentual, tarifa: par.tarifa_usd, motivo };
   }
@@ -1342,9 +1358,9 @@
     const warn = wallet && !wallet.aprovada ? `<div class="notice warning"><span class="notice-icon">!</span><div><strong>Sua carteira não está aprovada.</strong> Você pode tentar comprar: o sistema vai recusar e mostrar o motivo (o mesmo código de bloqueio do contrato). Só carteiras da lista de aprovados negociam.</div></div>` : '';
     const own=wallet?`<div class="card"><div class="card-head"><div><h2>Minha carteira · ${esc(cleanName(personName(state.persona)))}</h2><p>${copyChip(wallet.endereco)}</p></div>${badge(wallet.aprovada?'Carteira aprovada':'Não aprovada',wallet.aprovada?'success':'danger')}</div><div class="data-row"><span>Cotas livres</span><strong>${fmtNum(wallet.livre)}</strong></div><div class="data-row"><span>Reservadas em ofertas</span><strong>${fmtNum(wallet.reservado_em_ofertas)}</strong></div><div class="data-row"><span>Saldo em dólares de teste</span><strong>${fmtUsd(wallet.dolares_usd)}</strong></div><h3>Movimentos</h3>${movements||'<p class="muted small">Sem movimentos.</p>'}</div>`:'';
     const lim=wallet?offerLimits(market,wallet):null;
-    const offerInfo=lim?(lim.motivo?`<p class="help-text offer-limits offer-blocked" role="alert">${esc(lim.motivo)}</p>`:`<p class="help-text offer-limits">Agora você pode ofertar de <strong>${fmtNum(lim.min)}</strong> a <strong>${fmtNum(lim.max)}</strong> cotas. Mínimo: abaixo disso o valor da venda, mesmo no menor preço da faixa (${fmtUsd(lim.piso/100)} por cota), não cobre o spread de ${fmtNum(lim.spread)}% e a tarifa de ${fmtUsd(lim.tarifa)}. Máximo: suas cotas livres.</p>`):'';
+    const offerInfo=lim?(lim.motivo?`<p class="help-text offer-limits offer-blocked" role="alert">${esc(lim.motivo)}</p>`:`<p class="help-text offer-limits">Agora você pode ofertar de <strong>${fmtNum(lim.min)}</strong> a <strong>${fmtNum(lim.max)}</strong> cotas. Mínimo: abaixo disso a venda não é viável no menor preço da faixa (${fmtUsd(lim.piso/100)} por cota), pois não cobre o spread de ${fmtNum(lim.spread)}% e a tarifa de ${fmtUsd(lim.tarifa)}. Máximo: suas cotas livres.</p>`):'';
     const operations=wallet?`<div class="card wallet-ops"><h2>Operações de carteira</h2>
-      <form data-form="marketOffer" class="wallet-op"><h3>Publicar oferta de venda</h3><div class="form-grid"><div class="field"><label for="offerCotas">Cotas à venda</label><input id="offerCotas" name="cotas" type="number" min="${lim.min}" max="${lim.max}" step="1" required ${lim.motivo?'disabled':''} aria-describedby="offerLimits"></div></div><div id="offerLimits">${offerInfo}</div><div class="form-actions"><button class="button button-dark" type="submit" ${lim.motivo?'disabled':''}>Publicar oferta</button></div></form>
+      <form data-form="marketOffer" class="wallet-op"><h3>Publicar oferta de venda</h3><div class="form-grid"><div class="field"><label for="offerCotas">Cotas à venda</label><input id="offerCotas" name="cotas" type="number" min="${lim.min || 1}" max="${lim.max}" step="1" required ${lim.motivo?'disabled':''} aria-describedby="offerLimits"></div></div><div id="offerLimits">${offerInfo}</div><div class="form-actions"><button class="button button-dark" type="submit" ${lim.motivo?'disabled':''}>Publicar oferta</button></div></form>
       <form data-form="marketTransfer" class="wallet-op"><h3>Transferir cotas para outra carteira</h3><div class="form-grid"><div class="field"><label for="transferPara">Carteira que recebe</label><input id="transferPara" name="para" required pattern="0x[0-9a-fA-F]{40}" placeholder="0x…"></div><div class="field"><label for="transferCotas">Cotas a transferir</label><input id="transferCotas" name="cotas" type="number" min="1" step="1" required></div></div><div class="form-actions"><button class="button button-outline" type="submit" value="verify">Verificar transferência</button><button class="button button-dark" type="submit" value="send">Transferir</button></div><input type="hidden" name="de" value="${esc(wallet.endereco)}"><div id="transferResult"></div></form></div>`:'';
     // A faixa de preço depende da carência que falta nas cotas de quem vende. Só carteiras aprovadas, com o nome do dono
     // (a lista de pessoas da demo já traz isso); a da pessoa escolhida no topo vem primeiro e já selecionada.
@@ -1492,7 +1508,7 @@
       if (name === 'enterArea') {
         const role = roleInfo[parts[0]];
         const account = readAccounts()[state.accountEmail];
-        if (state.mode !== 'portal' || !activeRole() || !account || account.key !== state.persona || !role?.keys.includes(account.key)) return;
+        if (state.mode !== 'portal' || !activeRole() || !account || account.key !== state.persona || !accountCanUseRole(account,parts[0])) return;
         state.role = parts[0];
         return openPage(role.home);
       }
@@ -1740,6 +1756,12 @@
           await finishPortalLogin(email, account);
           toast('Perfil vinculado à sua conta.','success'); break;
         }
+        case 'ownerInvite': {
+          const invite = await api('/titular/convites', {method:'POST', body:{destinatario:get('destinatario')}});
+          const output = $('#ownerInviteResult');
+          if (output) output.innerHTML = `<p>Convite para <strong>${esc(invite.email)}</strong></p><div class="field"><label for="inviteValue">Código do convite</label><input id="inviteValue" readonly value="${esc(invite.codigo)}"></div><div class="form-actions"><button type="button" class="button button-outline" data-action="copyInvite">Copiar código</button></div>`;
+          return;
+        }
         case 'reportDeath': {
           state.reportDeathDraft = { titular: get('titular'), reporter: get('eventReporter') || '' };
           const doc = get('documentIndex') === null || get('documentIndex') === '' ? null : cleanDoc(state.docs[Number(get('documentIndex'))]);
@@ -1790,15 +1812,15 @@
           const guards = $$('[data-guardian]',form).map(row => readIndicatedPerson(row,'guardian'));
           const indications = $$('[data-beneficiary-row]',form).map(row=>{
             const data = new FormData();
-            $$('input,select,textarea',row).forEach(el=>{if(el.type!=='checkbox'||el.checked)data.append(el.name,el.value);});
+            $$('input,select,textarea',row).forEach(el=>{if(!el.matches(':disabled') && (el.type!=='checkbox'||el.checked))data.append(el.name,el.value);});
             const selected = data.get('representative');
             const representative = selected === 'new' ? readIndicatedPerson(row,'representative') : selected || null;
-            return {beneficiario:readIndicatedPerson(row,'beneficiary'),percentual:Number(data.get('percent')),representante:representative,observacao:data.get('individualNote')||null,canais:data.getAll('channel')};
+            const beneficiary = readIndicatedPerson(row,'beneficiary');
+            const recipient = representative || beneficiary;
+            const recipientSection = $('[data-person][data-role="' + (representative ? 'representative' : 'beneficiary') + '"]', row);
+            const canais = typeof recipient === 'object' ? selectedContactChannels(recipientSection) : data.getAll('channel');
+            return {beneficiario:beneficiary,percentual:Number(data.get('percent')),representante:representative,observacao:data.get('individualNote')||null,canais};
           });
-          for (const item of indications) {
-            const recipient = item.representante || item.beneficiario;
-            if (typeof recipient === 'object') item.canais = [recipient.email && 'email', recipient.telefone && 'sms'].filter(Boolean);
-          }
           validateIndications(indications,guards,state.personas);
           const creating = !$('#instructionCard')?.querySelector('h2')?.textContent.startsWith('Alterar');
           await api('/titular/instrucoes', {method:'POST',body:{indicacoes:indications,guardioes:guards,observacao:get('observacao')||null}});
