@@ -20,6 +20,22 @@ const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:8765';
 const browser = await chromium.launch({headless:true});
 const sandboxes = new Set();
 const visible = l => l.waitFor({state:'visible',timeout:30000});
+async function openSandboxFromHeader(page) {
+  const toggle = page.locator('#menuToggle');
+  if (await toggle.isVisible()) {
+    const menu = page.locator('#mobileMenu');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+    await visible(menu);
+    await menu.getByRole('button', {name:'Acessar sandbox',exact:true}).click();
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    await menu.waitFor({state:'hidden'});
+  } else {
+    await page.locator('#sandboxEntry').click();
+  }
+  await visible(page.locator('#demoAccount'));
+}
+
 async function journey(id, viewport, total) {
   const context = await browser.newContext({viewport});
   const page = await context.newPage();
@@ -107,7 +123,7 @@ try {
   }
   await page.locator('#contrastToggle').click();
   await page.setViewportSize({width:390,height:844});
-  await page.locator('#sandboxEntry').click();
+  await openSandboxFromHeader(page);
   await page.locator('#demoAccount').selectOption('antonio');
   await page.getByText('Convite para testar o cadastro',{exact:true}).click();
   await page.locator('[data-action="demoInvite"]').click();
@@ -136,7 +152,7 @@ try {
   await page.getByRole('button',{name:'Salvar nova versão'}).click();
   await visible(page.locator('.data-row').filter({hasText:'Maria Exemplo'}).first());
   const portalId = await page.evaluate(()=>sessionStorage.getItem('cd.sandbox'));
-  await page.locator('#sandboxEntry').click();
+  await openSandboxFromHeader(page);
   await visible(page.locator('#demoAccount'));
   assert.notEqual(await page.evaluate(()=>sessionStorage.getItem('cd.sandbox')),portalId);
   const breadcrumb = page.getByRole('navigation',{name:'Caminho de navegação'});

@@ -1,4 +1,4 @@
-/* Cartório Digital — front-end demonstrativo. Dados e jurisdições são fictícios. */
+/* Meu Cartório — front-end demonstrativo. Dados e jurisdições são fictícios. */
 (() => {
   const $ = (selector, scope = document) => scope.querySelector(selector);
   const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
@@ -498,7 +498,7 @@
       $('#personaSelect').innerHTML = personaOptions();
       $('#sandboxLabel').textContent = `Você está vendo como ${cleanName(personName(state.persona))}${personaInfo(state.persona).papel ? ' — ' + personaInfo(state.persona).papel : ''}`;
     }
-    $$('.nav-link').forEach(el => {const active=el.dataset.page===state.page;el.classList.toggle('active',active);if(active)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
+    $$('.nav-link, #mobileMenu [data-page]').forEach(el => {const active=el.dataset.page===state.page;el.classList.toggle('active',active);if(active)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
   }
 
   const GROUP_KICKER = {'Geral':'Portal de serviços','Para o cidadão':'Para o cidadão','Para o titular':'Para o titular','Para o guardião':'Para o guardião','Equipe':'Equipe da estrutura','Transparência':'Transparência','Demonstração':'Demonstração'};
@@ -666,7 +666,7 @@
 
   async function renderInbox() {
     const messages = await api('/caixa-de-entrada');
-    const content = `<div class="card"><div class="card-head"><div><h2>Mensagens recebidas</h2><p>Perfil: ${esc(cleanName(personName(state.persona)))}. As mensagens não exibem detalhes patrimoniais.</p></div>${badge(`${messages.length} ${messages.length === 1 ? 'mensagem' : 'mensagens'}`, 'info')}</div>${messages.length ? messages.map(m => `<article class="message-card"><div class="message-top"><strong>${esc(rotulo('canais', m.canal))}</strong><time>${fmtDate(m.instante)}</time></div><div class="message-body"><strong>${esc(m.assunto || 'Comunicação Cartório Digital')}</strong><p>${esc(m.corpo)}</p></div>${messageCodeButton(m)}</article>`).join('') : emptyState('Sua caixa está vazia', 'Ainda não há comunicações destinadas a este perfil nesta sandbox.', 'access', 'Tenho um código', 'mail')}</div>`;
+    const content = `<div class="card"><div class="card-head"><div><h2>Mensagens recebidas</h2><p>Perfil: ${esc(cleanName(personName(state.persona)))}. As mensagens não exibem detalhes patrimoniais.</p></div>${badge(`${messages.length} ${messages.length === 1 ? 'mensagem' : 'mensagens'}`, 'info')}</div>${messages.length ? messages.map(m => `<article class="message-card"><div class="message-top"><strong>${esc(rotulo('canais', m.canal))}</strong><time>${fmtDate(m.instante)}</time></div><div class="message-body"><strong>${esc(m.assunto || 'Comunicação Meu Cartório')}</strong><p>${esc(m.corpo)}</p></div>${messageCodeButton(m)}</article>`).join('') : emptyState('Sua caixa está vazia', 'Ainda não há comunicações destinadas a este perfil nesta sandbox.', 'access', 'Tenho um código', 'mail')}</div>`;
     return shell('Caixa de entrada', 'Consulte as comunicações recebidas pelos canais cadastrados.', content, 'inbox');
   }
 
@@ -1758,6 +1758,12 @@
     storage.setItem('cd.contraste',String(state.contraste));
     storage.setItem('cd.font',String(state.font));
   }
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && state.menuOpen) {
+      $('#menuToggle').click();
+      $('#menuToggle').focus();
+    }
+  });
   $('#contrastToggle').addEventListener('click',()=>{state.contraste=!state.contraste;applyAccessibility();});
   $('#fontUp').addEventListener('click',()=>{state.font=Math.min(4,state.font+1);applyAccessibility();});
   $('#fontDown').addEventListener('click',()=>{state.font=Math.max(-2,state.font-1);applyAccessibility();});

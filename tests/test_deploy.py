@@ -53,4 +53,14 @@ def test_cache_nao_reutiliza_sessao_expirada(tmp_path):
     assert relogio.headers["cache-control"] == "no-store"
     assert api.get("/").headers["cache-control"] == "no-cache"
     assert api.get("/app.js").headers["cache-control"] == "no-cache"
-    assert "/app.js?v=20261203-indicados-10" in api.get("/").text
+    # A versão muda a cada atualização do front-end; não fixe uma release antiga.
+    pagina = api.get("/").text
+    padrao = r'<script\s+src="(/app\.js\?v=[A-Za-z0-9][A-Za-z0-9._-]*)"'
+    versao = re.search(padrao, pagina)
+    assert versao, "O JavaScript servido precisa de uma versão para invalidar o cache"
+    fonte = re.search(padrao, (RAIZ / "frontend" / "src" / "index.html").read_text(encoding="utf-8"))
+    assert fonte and fonte.group(1) == versao.group(1), "Versão servida diferente da fonte"
+    javascript = api.get(versao.group(1))
+    assert javascript.status_code == 200
+    assert javascript.headers["cache-control"] == "no-cache"
+    assert javascript.text == (RAIZ / "frontend" / "src" / "app.js").read_text(encoding="utf-8")
