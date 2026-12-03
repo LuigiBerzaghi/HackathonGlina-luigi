@@ -80,7 +80,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @keyframes spin { to { transform: rotate(360deg); } }
 .container { width: min(var(--content), calc(100% - 40px)); margin: auto; }
 .breadcrumb { padding: 19px 0 4px; color: var(--muted); font-size: .8rem; }
-.breadcrumb a { color: var(--teal-2); }
+.breadcrumb a { display: inline-block; padding-block: 4px; color: var(--teal-2); text-decoration: underline; text-underline-offset: 3px; }
+.breadcrumb a[aria-current="page"] { font-weight: 700; }
 .hero { position: relative; overflow: hidden; background: linear-gradient(110deg, #0f3d42 0%, #174f54 62%, #24656a 100%); color: white; }
 .hero::after { content: ""; position: absolute; width: 440px; height: 440px; border-radius: 50%; right: -100px; top: -210px; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 0 0 38px rgba(255,255,255,.035), 0 0 0 78px rgba(255,255,255,.025); }
 .hero-inner { position: relative; z-index: 1; width: min(var(--content), calc(100% - 40px)); margin: auto; padding: 57px 0 62px; display: grid; grid-template-columns: 1.23fr .77fr; gap: 55px; align-items: center; }

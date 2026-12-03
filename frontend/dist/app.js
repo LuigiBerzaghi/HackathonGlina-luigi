@@ -473,9 +473,9 @@
     // No celular o menu lateral vira um seletor "Ir para…" (nada de 22 links antes do conteúdo).
     const jump = `<div class="side-jump"><label for="sideJump">Ir para…</label><select id="sideJump">${groups.map(group => { const items = visible(group); return items.length ? `<optgroup label="${esc(group)}">${items.map(p => `<option value="${p.id}" ${selected === p.id ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></div>`;
     const refusal = state.refusal && state.refusal.page === state.page ? refusalHtml(state.refusal) : '';
-    return `<div class="container breadcrumb"><a href="#" data-page="home">Início</a> <span aria-hidden="true">›</span> ${esc(title)}</div>
+    return `<nav class="container breadcrumb" aria-label="Caminho de navegação"><a href="#/home" data-page="home">Início</a> <span aria-hidden="true">›</span> <a href="${esc(currentPath())}" aria-current="page">${esc(title)}</a></nav>
       <div class="page-layout ${selected === 'demo' ? 'demo-layout' : ''}">${selected === 'demo' ? '' : `<aside class="side-panel" aria-label="Menu de serviços">${side}</aside>`}
-      <section class="content-column">${selected === 'demo' ? '' : jump}<header class="page-heading"><div class="eyebrow">${esc(kicker || kickerFor(selected))}</div><h1>${esc(title)}</h1><p>${esc(description)}</p></header><div id="refusalSlot" aria-live="assertive">${refusal}</div>${content}</section></div>`;
+      <section class="content-column">${selected === 'demo' ? '' : jump}<header class="page-heading"><div class="eyebrow">${esc(kicker || kickerFor(selected))}</div><h1 id="pageTitle" tabindex="-1">${esc(title)}</h1><p>${esc(description)}</p></header><div id="refusalSlot" aria-live="assertive">${refusal}</div>${content}</section></div>`;
   }
 
   function renderLanding() {
@@ -1599,9 +1599,12 @@
     if(['quinhao','simulation'].includes(page)){if(!/^\d+$/.test(id||''))return;state.quinhaoId=Number(id);}
     state.page=page;
   }
+  function currentPath() {
+    return '#/'+state.page+(['quinhao','simulation'].includes(state.page)&&state.quinhaoId?'/'+state.quinhaoId:'');
+  }
   function syncHistory(){
     if(!window.history||!window.location)return;
-    const path='#/'+state.page+(['quinhao','simulation'].includes(state.page)&&state.quinhaoId?'/'+state.quinhaoId:'');
+    const path = currentPath();
     if(window.location.hash!==path)window.history[window.location.hash?'pushState':'replaceState'](null,'',path);
   }
   if(window.addEventListener)window.addEventListener('popstate',()=>{
@@ -1611,6 +1614,15 @@
     state.page=page;render();
   });
   document.addEventListener('click', event => {
+    const crumb = event.target.closest('.breadcrumb a');
+    if (crumb && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
+    if (crumb?.getAttribute('aria-current') === 'page') {
+      event.preventDefault();
+      const title = $('#pageTitle');
+      title.focus({preventScroll:true});
+      title.scrollIntoView({block:'start'});
+      return;
+    }
     const pageButton = event.target.closest('[data-page]');
     const actionButton = event.target.closest('[data-action]');
     // Um botão de ação dentro de um link de página (ex.: copiar) tem prioridade; no mesmo elemento, vale a página.

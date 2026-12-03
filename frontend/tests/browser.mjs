@@ -120,6 +120,18 @@ try {
   await page.locator('#sandboxEntry').click();
   await visible(page.locator('#demoAccount'));
   assert.notEqual(await page.evaluate(()=>sessionStorage.getItem('cd.sandbox')),portalId);
+  const breadcrumb = page.getByRole('navigation',{name:'Caminho de navegação'});
+  const current = breadcrumb.getByRole('link',{name:'Ambiente de demonstração'});
+  assert.equal(await current.getAttribute('href'),'#/demo');
+  const demoId = await page.evaluate(()=>sessionStorage.getItem('cd.sandbox'));
+  await current.focus();
+  await current.press('Enter');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'pageTitle');
+  await breadcrumb.getByRole('link',{name:'Início'}).click();
+  await visible(page.getByRole('heading',{name:'Início do sandbox'}));
+  await page.goBack();
+  await visible(current);
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('cd.sandbox')),demoId);
   await auditPage(page,'sandbox','entrada');
   await page.locator('#demoAccount').selectOption('ana');
   await page.locator('[data-form="demoAccount"] button').click();
