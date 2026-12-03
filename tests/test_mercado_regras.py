@@ -189,6 +189,13 @@ def test_oferta_comum_abaixo_do_minimo_e_recusada_na_oferta(demo):
     demo.a("ines", lambda s, a: mercado.ofertar(s, demo.sb, a, 2))
 
 
+def test_oferta_sem_minimo_viavel_nao_reserva_cotas(demo, monkeypatch):
+    monkeypatch.setattr(m, "cotas_minimas", lambda *args, **kw: 0)
+    e = _bloqueio(demo, "ines", lambda s, a: mercado.ofertar(s, demo.sb, a, 1), m.VALOR_MENOR_QUE_CUSTOS)
+    assert e.contexto["minimo_cotas"] == 0
+    assert demo.a("ines", lambda s, a: mercado.minha_carteira(s, demo.sb, a))["reservado_em_ofertas"] == 0
+
+
 def test_mercado_comum_sem_dolares_nao_propoe(demo):
     _aprovar(demo, "otto")
     oid = demo.a("ines", lambda s, a: mercado.ofertar(s, demo.sb, a, 500)).id

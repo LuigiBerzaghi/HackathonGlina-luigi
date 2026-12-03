@@ -671,7 +671,8 @@
     state.docs = eventDocs;
     state.reportDeathDraft = { titular: selectedTitular, reporter: selectedReporter || '' };
     const docLabel = d => `${rotulo('documentos', d.tipo)} · emitido em ${issuerPlace(d.emissor)}`;
-    const docOptions = eventDocs.length
+    const hasAtestado = eventDocs.some(d => d.tipo === 'atestado_obito');
+    const docOptions = hasAtestado
       ? eventDocs.map((d, i) => ({d,i})).filter(x => x.d.tipo === 'atestado_obito').map(({d,i}) => `<option value="${i}" ${i === 0 ? 'selected' : ''}>${esc(docLabel(d))}${d.assinatura_confere ? '' : ' · assinatura inválida'}</option>`).join('')
       : '<option value="">Nenhum documento disponível para este titular</option>';
     const extraEventDocs = eventDocs.map((d, i) => ({ d, i })).filter(x => x.d.tipo !== 'atestado_obito').map(x => `<label><input type="checkbox" name="eventExtraDocs" value="${x.i}" ${x.d.tipo === 'certidao_registro_apostilada' ? 'checked' : ''}> ${esc(docLabel(x.d))}${x.d.assinatura_confere ? '' : ' (assinatura inválida)'}</label>`).join('');
@@ -680,10 +681,10 @@
       <div class="card mt-16"><div class="card-head"><div><h2>Dados do evento</h2><p>Preencha os dados para criar um protocolo.</p></div></div>
       <form data-form="reportDeath"><div class="form-grid"><div class="field"><label for="deceased">Titular relacionado ao evento</label><select id="deceased" name="titular">${titulares.map(p => `<option value="${p.chave}" ${p.chave === selectedTitular ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select><small>Selecione o titular a quem o comunicado se refere.</small></div><div class="field"><label for="deathJur">Jurisdição do registro do óbito</label><select id="deathJur" name="jurisdicao_obito">${['A','B','C'].map(j => `<option value="${j}" ${j === titularJur ? 'selected' : ''}>${esc(rotulo('jurisdicoes', j))}</option>`).join('')}</select><small>Onde o óbito foi registrado.</small></div>
       <div class="field full"><label for="eventReporter">Quem está enviando os documentos</label><select id="eventReporter" name="eventReporter">${reporterChoices.map(chave => `<option value="${chave}" ${chave === selectedReporter ? 'selected' : ''}>${esc(cleanName(personName(chave)))}</option>`).join('')}</select><small>Usamos os documentos fictícios desta pessoa para preencher o comunicado.</small></div>
-      <div class="field full"><label for="eventDoc">Documento principal do evento</label><select id="eventDoc" name="documentIndex" ${eventDocs.length ? '' : 'disabled'}>${docOptions}</select><small>A validade da assinatura será conferida pela API.</small></div>
+      <div class="field full"><label for="eventDoc">Documento principal do evento</label><select id="eventDoc" name="documentIndex" ${hasAtestado ? '' : 'disabled'}>${docOptions}</select><small>A validade da assinatura será conferida pela API.</small></div>
       <div class="field full"><span class="field-label">Documentos complementares</span><div class="checkbox-row">${extraEventDocs || '<span class="muted small">Não há documentos complementares disponíveis para esta combinação.</span>'}</div><small>Bruma pede também a certidão de registro apostilada.</small></div>
       <div class="field full"><span class="field-label">Informações de segurança</span><label class="checkbox-row"><input type="checkbox" name="confirmFiction" required> Confirmo que os documentos selecionados correspondem ao evento informado e que não estou inserindo dados reais neste ambiente de teste.</label></div></div>
-      <div class="form-actions"><button class="button button-dark" type="submit" ${eventDocs.length ? '' : 'disabled'}>Enviar comunicado</button><button class="button button-outline" type="button" data-page="services">Voltar aos serviços</button></div></form></div>
+      <div class="form-actions"><button class="button button-dark" type="submit" ${hasAtestado ? '' : 'disabled'}>Enviar comunicado</button><button class="button button-outline" type="button" data-page="services">Voltar aos serviços</button></div></form></div>
       ${state.caseId ? `<div class="card"><div class="flex-between"><div><h2>Último protocolo desta sessão</h2><p class="muted small">Protocolo registrado nesta sessão.</p></div>${badge(`Caso #${state.caseId}`, 'success')}</div>${button('Acompanhar protocolo', 'protocol', 'outline')}</div>` : ''}`;
     return shell('Comunicar um falecimento', 'Envie um comunicado e receba um protocolo para acompanhar as próximas etapas.', content, 'reportDeath');
   }
@@ -944,7 +945,7 @@
     const person = Object.fromEntries(Array.from(section.querySelectorAll('[name]:not(:disabled)'), el=>[el.name,el.value.trim()]));
     if (!person.email && !person.telefone) {
       section.querySelector('[data-contact-tab]').focus();
-      throw new Error('Escolha SMS, WhatsApp ou e-mail e informe o contato de ' + (person.nome || 'cada pessoa') + '.');
+      throw new Error('Escolha um canal e informe o contato de ' + (person.nome || 'cada pessoa') + '.');
     }
     return person;
   }
@@ -953,7 +954,7 @@
     const id = ++state.beneficiaryRowId;
     const minor = state.personas.find(p=>p.chave===item.beneficiario)?.idade < 18;
     const canais = item.canais || ['email','sms'];
-    return `<div class="beneficiary-row" data-beneficiary-row><div class="beneficiary-row-head"><strong data-row-title>Beneficiário</strong><button type="button" class="button button-danger button-small" data-action="removeBeneficiary">Remover</button></div><div class="form-grid beneficiary-main"><div class="field full">${indicatedPerson(item.beneficiario, 'beneficiary')}</div><div class="field"><label for="percent-${id}">Percentual (%)</label><input id="percent-${id}" name="percent" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" value="${esc(item.percentual ?? '')}" required></div><div class="field full" data-representative-field ${minor||item.representante?'':'hidden'}><label for="representative-${id}">Representante legal ${minor?'(obrigatório)':''}</label><select id="representative-${id}" name="representative" ${minor?'required':''}>${beneficiaryOptions(item.representante,true)}<option value="new">Cadastrar representante</option></select><button type="button" class="portal-link" data-action="externalPeople:representative">Buscar outra pessoa</button><small>Um adulto, diferente do beneficiário. A representação é comprovada no processo.</small><fieldset data-new-representative hidden disabled><legend>Dados do representante legal</legend>${indicatedPerson(null, 'representative')}</fieldset></div></div><details class="beneficiary-extra" ${item.observacao ? 'open' : ''}><summary>Recado e canais de aviso</summary><div class="form-grid"><div class="field full"><label for="note-${id}">Recado para esta pessoa (opcional)</label><textarea id="note-${id}" name="individualNote" maxlength="500" rows="2" placeholder="Só ela lê, e só depois de provar quem é.">${esc(item.observacao||'')}</textarea></div><div class="field full"><span class="field-label" id="channels-${id}">Por onde avisar</span><div class="checkbox-row" role="group" aria-labelledby="channels-${id}">${['email','sms','whatsapp'].map(c=>`<label><input type="checkbox" name="channel" value="${c}" ${canais.includes(c)?'checked':''}>${esc(rotulo('canais', c))}</label>`).join('')}</div></div></div></details></div>`;
+    return `<div class="beneficiary-row" data-beneficiary-row><div class="beneficiary-row-head"><strong data-row-title>Beneficiário</strong><button type="button" class="button button-danger button-small" data-action="removeBeneficiary">Remover</button></div><div class="form-grid beneficiary-main"><div class="field full">${indicatedPerson(item.beneficiario, 'beneficiary')}</div><div class="field"><label for="percent-${id}">Percentual (%)</label><input id="percent-${id}" name="percent" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" value="${esc(item.percentual ?? '')}" required></div><div class="field full" data-representative-field ${minor||item.representante?'':'hidden'}><label for="representative-${id}">Representante legal ${minor?'(obrigatório)':''}</label><select id="representative-${id}" name="representative" ${minor?'required':''}>${beneficiaryOptions(item.representante,true)}<option value="new">Cadastrar representante</option></select><button type="button" class="portal-link" data-action="externalPeople:representative">Buscar outra pessoa</button><small>Um adulto, diferente do beneficiário. A representação é comprovada no processo.</small><fieldset data-new-representative hidden disabled><legend>Dados do representante legal</legend>${indicatedPerson(null, 'representative')}</fieldset></div></div><details class="beneficiary-extra" ${item.observacao ? 'open' : ''}><summary>Recado e canais de aviso</summary><div class="form-grid"><div class="field full"><label for="note-${id}">Recado para esta pessoa (opcional)</label><textarea id="note-${id}" name="individualNote" maxlength="500" rows="2" placeholder="Só ela lê, e só depois de provar quem é.">${esc(item.observacao||'')}</textarea></div><p class="help-text full" data-new-contact-note hidden>Os canais de aviso são escolhidos no cadastro do destinatário acima.</p><div class="field full" data-existing-channels><span class="field-label" id="channels-${id}">Por onde avisar o destinatário cadastrado</span><div class="checkbox-row" role="group" aria-labelledby="channels-${id}">${['email','sms','whatsapp'].map(c=>`<label><input type="checkbox" name="channel" value="${c}" ${canais.includes(c)?'checked':''}>${esc(rotulo('canais', c))}</label>`).join('')}</div></div></div></details></div>`;
   }
   function updateBeneficiaryRows() {
     const rows = $$('[data-beneficiary-row]');
@@ -970,6 +971,10 @@
       select.required = minor;
       const fields = $('[data-new-representative]',row);
       fields.hidden = fields.disabled = select.value !== 'new';
+      const newRecipient = select.value === 'new' || (!select.value && !key);
+      $('[data-new-contact-note]', row).hidden = !newRecipient;
+      $('[data-existing-channels]', row).hidden = newRecipient;
+      $$('[name="channel"]', row).forEach(box => { box.disabled = newRecipient; });
       $('label',field).textContent = 'Representante legal'+(minor?' (obrigatório)':'');
       $('[data-action="removeBeneficiary"]',row).disabled = rows.length<=1;
       const title = $('[data-row-title]', row); if (title) title.textContent = `Beneficiário ${i + 1}`;
@@ -1795,7 +1800,7 @@
           const guards = $$('[data-guardian]',form).map(row => readIndicatedPerson(row,'guardian'));
           const indications = $$('[data-beneficiary-row]',form).map(row=>{
             const data = new FormData();
-            $$('input,select,textarea',row).forEach(el=>{if(el.type!=='checkbox'||el.checked)data.append(el.name,el.value);});
+            $$('input,select,textarea',row).forEach(el=>{if(!el.matches(':disabled') && (el.type!=='checkbox'||el.checked))data.append(el.name,el.value);});
             const selected = data.get('representative');
             const representative = selected === 'new' ? readIndicatedPerson(row,'representative') : selected || null;
             const beneficiary = readIndicatedPerson(row,'beneficiary');

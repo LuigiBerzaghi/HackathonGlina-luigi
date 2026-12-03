@@ -143,7 +143,7 @@ Antes de publicar uma oferta, a tela mostra o intervalo permitido naquele moment
 - **Mínimo:** a menor quantidade em que o valor da venda, mesmo no **menor preço da faixa (o piso)**, ainda cobre o spread e a tarifa. Com os parâmetros da demo (spread de 1% e tarifa de US$ 10,00), o mínimo é 2 cotas. Com 1 cota, qualquer proposta seria recusada com o código 27 (valor menor que os custos).
 - Sem oferta possível (carteira não aprovada, em sucessão, permanência não cumprida ou sem cotas livres), o campo e o botão ficam desabilitados e a tela explica o motivo.
 
-A regra também vale no back end e no contrato: `POST /api/mercado/ofertas` (e `MercadoSecundario.ofertar`) recusa com o código **27** uma oferta comum abaixo do mínimo, antes de reservar qualquer cota, e a resposta traz `minimo_cotas`. `GET /api/mercado/minha-carteira` informa o mínimo atual em `oferta_minima_cotas`. A oferta de sucessão (`ofertarPorSucessao`) não tem esse mínimo: o quinhão tem o tamanho que tem, e a recusa continua na proposta.
+A regra também vale no back end e no contrato: `POST /api/mercado/ofertas` (e `MercadoSecundario.ofertar`) recusa com o código **27** uma oferta comum abaixo do mínimo, antes de reservar qualquer cota, e a resposta traz `minimo_cotas`. `GET /api/mercado/minha-carteira` informa o mínimo atual em `oferta_minima_cotas` (zero significa que não existe quantidade economicamente viável). A oferta de sucessão (`ofertarPorSucessao`) não tem esse mínimo: o quinhão tem o tamanho que tem, e a recusa continua na proposta.
 
 ## Nenhum dado pessoal na rede
 

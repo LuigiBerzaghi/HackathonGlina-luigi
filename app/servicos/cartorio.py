@@ -96,6 +96,12 @@ CANAIS_AVISO = {"email", "sms", "whatsapp"}
 CANAIS_PADRAO = ("email", "sms")
 
 
+def _canais_guardiao(pessoa: Pessoa, preferidos=CANAIS_PADRAO) -> tuple[str, ...]:
+    """Avisa o guardião por um canal cadastrado; perfis antigos sem contato usam a simulação."""
+    disponiveis = (("email",) if pessoa.email else ()) + (("sms",) if pessoa.telefone else ())
+    return tuple(c for c in preferidos if c in disponiveis) or disponiveis or preferidos
+
+
 def _mensagem(sessao: Session, sb: str, destinatario: Pessoa, assunto: str, corpo: str, canais=("email", "sms")):
     for canal in canais:
         sessao.add(Mensagem(sandbox_id=sb, destinatario_id=destinatario.id, canal=canal,
@@ -263,9 +269,11 @@ def verificar_inatividade(sessao: Session, sb: str) -> list[int]:
                   "sua conta. Entre no app e toque em 'Estou bem' para confirmar. Mensagem FICTÍCIA.")
         vig = instrucao_vigente(sessao, titular.id)
         for g in (vig.guardioes if vig else []):
-            _mensagem(sessao, sb, sessao.get(Pessoa, g.pessoa_id), "Aviso de inatividade",
+            guardiao = sessao.get(Pessoa, g.pessoa_id)
+            _mensagem(sessao, sb, guardiao, "Aviso de inatividade",
                       "Uma pessoa que indicou você como guardião(ã) está sem acessar a conta. Nada será transferido "
-                      "por isso. Se souber de algo, fale com a estrutura. Mensagem FICTÍCIA.", canais=("email",))
+                      "por isso. Se souber de algo, fale com a estrutura. Mensagem FICTÍCIA.",
+                      canais=_canais_guardiao(guardiao, ("email",)))
         auditoria.registrar(sessao, sb, objeto=f"titular:{titular.id}", acao="alerta_prova_de_vida",
                             papel="sistema", detalhe={"dias_sem_acesso_min": est.inatividade_dias,
                                                       "transferencia": "nenhuma"})
@@ -409,7 +417,8 @@ def _talvez_aceitar_documentos_evento(sessao: Session, caso: Caso, regra: motor_
         _mensagem(sessao, caso.sandbox_id, guardiao, "Pedido de confirmação",
                   f"Olá, {_primeiro_nome(guardiao)}. Você foi indicado(a) como pessoa de confiança. "
                   f"Precisamos que confirme um evento no portal (protocolo {caso.protocolo}). Se você souber "
-                  "que a informação não é verdadeira, registre que discorda. Mensagem FICTÍCIA.")
+                  "que a informação não é verdadeira, registre que discorda. Mensagem FICTÍCIA.",
+                  canais=_canais_guardiao(guardiao))
     _talvez_impasse(sessao, caso)
 
 
@@ -572,9 +581,9 @@ def _abrir_partilha(sessao: Session, caso: Caso, regra: motor_regras.RegraCaso) 
         benef = sessao.get(Pessoa, ind.beneficiario_id)
         destinatario = sessao.get(Pessoa, ind.representante_id) if ind.representante_id else benef
         canais = tuple(ind.canais or CANAIS_PADRAO)   # o canal sai do cadastro do titular
-        _mensagem(sessao, caso.sandbox_id, destinatario, "Um assunto importante sobre sua família",
+        _mensagem(sessao, caso.sandbox_id, destinatario, "Um assunto importante para você",
                   f"Olá, {_primeiro_nome(destinatario)}. Aqui é a Lina, da estrutura Lina Global. Temos um assunto "
-                  "importante envolvendo uma pessoa da sua família. Por segurança, não damos detalhes por aqui. "
+                  "importante envolvendo uma pessoa que indicou você. Por segurança, não damos detalhes por aqui. "
                   f"Acesse o portal com o código {q.codigo_acesso} ou fale com o assessor Carlos. Mensagem FICTÍCIA.",
                   canais=canais)
         q.notificado_em = agora(sessao, caso.sandbox_id)

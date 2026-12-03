@@ -327,3 +327,26 @@ def test_novo_titular_cadastra_representante_na_mesma_instrucao(api):
     indicacao = resposta.json()["indicacoes"][0]
     assert indicacao["representante"].startswith("ind-")
     assert indicacao["canais"] == ["email"]
+
+
+def test_guardiao_indicado_so_com_telefone_recebe_sms(api):
+    sb = api.post("/api/demo/sandbox").json()["sandbox"]
+    guardiao = dict(nome="Lucas Exemplo", tipo_documento="RG", documento="RG-987654",
+                    data_nascimento="1990-01-01", jurisdicao="A", telefone="+55 11 90000-0000")
+    resposta = api.post("/api/titular/instrucoes", headers=_h(sb, "antonio"), json={
+        "indicacoes": [{"beneficiario": "pedro", "percentual": 100}],
+        "guardioes": ["rui", "helena", guardiao],
+    })
+    assert resposta.status_code == 200, resposta.text
+    chave = resposta.json()["guardioes"][-1]
+    docs = api.get("/api/demo/documentos", headers=_h(sb, "pedro")).json()
+    atestado = next({k: v for k, v in d.items() if k != "assinatura_confere"}
+                    for d in docs if d["tipo"] == "atestado_obito" and d["sobre"] == "antonio")
+    evento = api.post("/api/eventos", headers=_h(sb, "pedro"), json={
+        "titular": "antonio", "jurisdicao_obito": "A", "documentos": [atestado],
+    })
+    assert evento.status_code == 200, evento.text
+    caixa = api.get("/api/caixa-de-entrada", headers=_h(sb, chave))
+    assert caixa.status_code == 200, caixa.text
+    pedidos = [m for m in caixa.json() if m["assunto"] == "Pedido de confirmação"]
+    assert [m["canal"] for m in pedidos] == ["sms"]
