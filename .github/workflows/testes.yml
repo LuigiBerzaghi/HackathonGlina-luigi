@@ -1,6 +1,6 @@
 # Roda a suíte inteira em todo push e pull request: API (pytest), front (regressão em Node) e contratos (Foundry).
 # Para exigir que passe antes do merge: Settings → Branches → Add rule → main → "Require status checks to pass"
-# e marque os três jobs abaixo.
+# e marque os quatro jobs abaixo.
 name: testes
 
 on:
@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pip install -r requirements-dev.txt -r requirements-ancora.txt
       - run: python -m pytest -q
 
   front:
@@ -31,6 +31,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - run: node --check frontend/src/app.js
       - run: node frontend/tests/startup.mjs
       - name: dist é cópia de src (o que o FastAPI serve)
         run: |
@@ -48,3 +49,39 @@ jobs:
       - uses: actions/checkout@v4
       - uses: foundry-rs/foundry-toolchain@v1
       - run: forge test
+
+  navegador:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: python -m pip install -r requirements-dev.txt
+      - run: npm install --no-save --no-package-lock --prefix frontend playwright@1.51.1 axe-core@4.10.3
+      - run: frontend/node_modules/.bin/playwright install --with-deps chromium
+      - name: Três jornadas com navegador e API real
+        run: |
+          set -euo pipefail
+          DATABASE_URL=sqlite:///./browser-test.db uvicorn app.main:app --host 127.0.0.1 --port 8765 > server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" || true' EXIT
+          ready=false
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/api/saude; then ready=true; break; fi
+            sleep 1
+          done
+          test "$ready" = true
+          node frontend/tests/browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: navegador-diagnostico
+          path: |
+            server.log
+            frontend/tests/browser-failure.png
+            frontend/tests/accessibility-report.json

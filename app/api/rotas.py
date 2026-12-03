@@ -146,6 +146,7 @@ class SimularIn(BaseModel):
 class SouBeneficiarioIn(BaseModel):
     nome: str = Field(max_length=180)
     data_nascimento: str = Field(max_length=10, description="AAAA-MM-DD")
+    email: str | None = Field(default=None, max_length=160)
 
 
 _NOME = re.compile(r"^[^\W\d_]+(?:[ '’.-][^\W\d_]+)*\.?$")
@@ -334,8 +335,11 @@ def simular_adulteracao(request: Request, sb: str = SB):
         summary="Para quem acha que é beneficiário. NUNCA confirma se existe algo.")
 def sou_beneficiario(corpo: SouBeneficiarioIn):
     _validar_contato_publico(corpo.nome, corpo.data_nascimento)
-    return {"mensagem": "Obrigado. Se houver algo em seu nome, entraremos em contato pelos canais cadastrados "
-                        "pelo titular. Por segurança, não confirmamos a existência de investimentos por aqui."}
+    if corpo.email is not None and not re.fullmatch(r"[^\s@]+@(?:[^\s@]+\.test|exemplo\.ficticio)", corpo.email, re.I):
+        raise RegraViolada("Informe um e-mail de teste, como maria@cartorio.test.", regra="email_teste", campo="email")
+    return {"mensagem": "Consulta simulada. Nenhum dado foi armazenado e nenhum contato real será feito. "
+                        "Em um serviço real, a estrutura procuraria o beneficiário pelos canais cadastrados "
+                        "pelo titular. Esta resposta nunca revela patrimônio."}
 
 
 # ------------------------------------------------------------------ titular
@@ -612,8 +616,8 @@ def ancorar(request: Request, sb: str = SB, persona: str = PERSONA):
         auditoria.registrar(s, sb, objeto=f"sandbox:{sb[:8]}", acao="ancorar_trilha", papel=a.tipo, ator_id=a.id,
                             detalhe={"tx": res["tx"], "hash_ancorado": res["hash_ancorado"],
                                      "eventos_cobertos": cadeia["eventos"], "rede": "sepolia",
-                                     "contrato": res["contrato"]})
-        return st | res | {"ancorado": True, "eventos_cobertos": cadeia["eventos"]}
+                                     "contrato": res["contrato"], "confirmacao_rede": "pendente"})
+        return st | res | {"ancorado": True, "confirmacao_rede": "pendente", "eventos_cobertos": cadeia["eventos"]}
     return _acao(request, sb, persona, "ancorar_trilha", "auditoria", fn)
 
 

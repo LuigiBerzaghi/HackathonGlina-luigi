@@ -28,9 +28,8 @@ Substitui a versão de 02/12. Reflete o front desta branch e a API da `main` do 
 
 ## Acesso de teste (checklist 9.2-A)
 
-- A página inicial tem **"Experimentar agora — sem cadastro"** e o bloco **"Comece aqui"** com as três jornadas.
-- A tela de acesso tem **contas de teste prontas** por perfil (cidadão, titular, guardião): um clique, sem e-mail nem
-  senha. Criar conta com e-mail continua possível, como opção.
+- A página inicial dá acesso ao portal por e-mail. A escolha do perfil vinculado vem após o login.
+- “Experimentar agora no sandbox” abre as contas de teste e as três jornadas guiadas.
 - Autenticação: X-Persona é simulação; as contas do portal ficam só no navegador (PBKDF2 com sal). Em produção:
   código de uso único, identidade verificada e autorização no servidor. A adulteração da trilha só existe no sandbox e
   depende de `DEMO_MODE=1` no servidor. Não use dados reais.

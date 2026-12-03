@@ -1,0 +1,67 @@
+name: Verificação da demonstração pública
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/demo-publica.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  leitura:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: front-integrado
+          persist-credentials: false
+      - name: Saúde e identidade dos arquivos públicos (somente GET)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, os, time, urllib.request
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          import subprocess
+          base = "https://cartorio-digital-p2f1.onrender.com"
+          def get(path, max_size=3000000):
+              req = urllib.request.Request(base + path, headers={"User-Agent":"Cartorio-Glina-Smoke/1.0", "Accept-Encoding":"identity"})
+              with urllib.request.urlopen(req, timeout=90) as r:
+                  if urlsplit(r.geturl()).hostname != urlsplit(base).hostname:
+                      raise ValueError("Redirecionamento para host inesperado")
+                  data = r.read(max_size + 1)
+                  if len(data) > max_size:
+                      raise ValueError("Resposta maior que o limite")
+                  return data
+          linhas = ["## Demonstração pública (somente leitura)", "Candidata local: " + subprocess.check_output(["git","rev-parse","HEAD"], text=True).strip(), ""]
+          status = 0
+          try:
+              start = time.monotonic()
+              health = json.loads(get("/api/saude", 100000))
+              if health.get("ok") is not True:
+                  raise ValueError("Resposta de saúde inesperada")
+              linhas.append("API de saúde: OK; latência observada %.1f s (inclui eventual cold start)." % (time.monotonic()-start))
+              linhas.append("| Recurso | Resposta | Igual à candidata? |")
+              linhas.append("|---|---|---|")
+              for route, filename in [("/", "index.html"), ("/app.js","app.js"), ("/styles.css","styles.css")]:
+                  data = get(route)
+                  match = hashlib.sha256(data).digest() == hashlib.sha256(Path("frontend/dist", filename).read_bytes()).digest()
+                  linhas.append(f"| {route} | HTTP OK | {'Sim' if match else 'Não'} |")
+                  if not match:
+                      status = 1
+              schema = json.loads(get("/openapi.json"))
+              assert "/api/saude" in schema["paths"]
+              linhas.append("OpenAPI: JSON válido, com rota de saúde.")
+              if status:
+                  linhas.append("A demo responde, mas não serve exatamente os arquivos desta candidata. Não foi feito deploy.")
+          except Exception as e:
+              linhas.append("Verificação incompleta: " + type(e).__name__)
+              status = 1
+          finally:
+              linhas.append("Nenhuma sandbox criada, nenhum documento enviado, nenhuma alteração publicada. Não testa jornadas remotas nem identidade do backend.")
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+                  out.write("\n".join(linhas) + "\n")
+              print("\n".join(linhas))
+          raise SystemExit(status)
+          PY

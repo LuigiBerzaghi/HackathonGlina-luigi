@@ -117,10 +117,11 @@ def test_dois_cliques_ao_mesmo_tempo_nao_executam_o_passo_duas_vezes(api, app):
     r = _passo(api, "sofia", 2, sb)
     assert r.status_code == 409 and r.json()["em_execucao"] == 2
     assert api.get("/api/casos", headers={"X-Sandbox": sb, "X-Persona": "ana"}).json() == []
-    with transacao(app.state.fabrica) as s:  # trava abandonada (servidor caiu no meio): depois de 60 s, libera
+    with transacao(app.state.fabrica) as s:  # tempo decorrido não prova que a operação falhou
         t = s.scalars(select(TourProgresso).where(TourProgresso.sandbox_id == sb)).one()
         t.em_execucao_desde = agora_real() - timedelta(minutes=2)
-    assert _passo(api, "sofia", 2, sb).status_code == 200
+    assert _passo(api, "sofia", 2, sb).status_code == 409
+    assert _comecar(api, "sofia") != sb
 
 
 def test_limite_de_sandboxes_por_ip_vale_para_o_tour(api, monkeypatch):
@@ -157,3 +158,16 @@ def test_toda_tabela_com_sandbox_esta_na_limpeza():
     for tabela in Base.metadata.tables.values():
         if "sandbox_id" in tabela.c:
             assert f"FROM {tabela.name} " in limpeza, f"{tabela.name} fora da limpeza de sandboxes"
+
+
+def test_divergencia_nao_avanca_nem_repete(api, monkeypatch):
+    from app.servicos import tour
+    sb = _comecar(api, "sofia")
+    async def falha(*args, **kwargs):
+        return 500, {"mensagem": "falha simulada"}
+    monkeypatch.setattr(tour, "_chamar", falha)
+    resposta = _passo(api, "sofia", 2, sb).json()
+    assert not resposta["confere"] and resposta["proximo"] == 2
+    progresso = api.get("/api/demo/roteiro/sofia/progresso", headers={"X-Sandbox": sb}).json()
+    assert progresso["proximo"] == 2 and not progresso["concluida"]
+    assert _passo(api, "sofia", 2, sb).status_code == 409

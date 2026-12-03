@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { createRequire } from 'node:module';
+import { writeFile } from 'node:fs/promises';
+const require=createRequire(import.meta.url);
+const axePath=require.resolve('axe-core/axe.min.js');
+const a11y=[];
+async function auditPage(page, id, step) {
+  await page.addScriptTag({path:axePath});
+  const result=await page.evaluate(()=>window.axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}}));
+  if (result.violations.some(v=>v.id==='color-contrast')) {
+    console.log('Contraste:', JSON.stringify(result.violations.filter(v=>v.id==='color-contrast').flatMap(v=>v.nodes.map(n=>({target:n.target,summary:n.failureSummary})))));
+  }
+  const overflow=await page.evaluate(()=>Math.max(0,document.documentElement.scrollWidth-document.documentElement.clientWidth));
+  a11y.push({journey:id,step,overflow,violations:result.violations.map(v=>({id:v.id,impact:v.impact,description:v.description,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary}))}))});
+}
+
+
+const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:8765';
+const browser = await chromium.launch({headless:true});
+const sandboxes = new Set();
+const visible = l => l.waitFor({state:'visible',timeout:30000});
+async function journey(id, viewport, total) {
+  const context = await browser.newContext({viewport});
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('dialog',d=>d.accept());
+  const panel = page.locator('#tourPanel');
+  const progress = n=>panel.locator('[role="progressbar"][aria-valuenow="'+n+'"]');
+  const next = panel.locator('[data-action="tourNext:'+id+'"]');
+  const check = async()=>{
+    await page.locator('.page-loading').waitFor({state:'detached',timeout:30000});
+    assert.equal(await page.getByRole('heading',{name:'Não foi possível carregar esta página'}).count(),0);
+    assert.equal(await page.getByRole('heading',{name:'Não foi possível iniciar o portal'}).count(),0);
+    assert.equal(await page.getByRole('heading',{name:'Esta tela não é deste perfil'}).count(),0);
+    assert.deepEqual(errors,[]);
+  };
+  let n=1, choices=0, dossier=false;
+  try {
+    await page.goto(base);
+    await visible(page.getByRole('button',{name:/Experimentar agora/}));
+    await auditPage(page,id,'portal');
+    await page.getByRole('button',{name:/Experimentar agora/}).click();
+    const start=page.locator('[data-action="tourStart:'+id+'"], [data-action="tourNext:'+id+'"]').first();
+    await visible(start);await start.click();
+    await visible(progress(1));await check();
+    await auditPage(page,id,1);
+    assert.equal(Number(await progress(1).getAttribute('aria-valuemax')),total);
+    const sb=await page.evaluate(()=>sessionStorage.getItem('cd.sandbox'));
+    assert(sb&&!sandboxes.has(sb),'Sandbox não isolada');
+    sandboxes.add(sb);
+    for(n=2;n<=total;n++){
+      await visible(next);await next.click();await visible(progress(n));await check();
+      if(([7,10,12,18,24,total]).includes(n))await auditPage(page,id,n);
+      if(id==='sofia'&&n===7){
+        await page.reload();await visible(progress(n));await check();
+        assert.equal(await page.evaluate(()=>sessionStorage.getItem('cd.sandbox')),sb);
+      }
+      if(await page.locator('.dossier').count())dossier=true;
+      const form=page.locator('form[data-form="choice"]');
+      if(await form.count()){
+        const radios=form.locator('input[name="saida"]');
+        assert(await radios.count()>0);
+        const checked=form.locator('input[name="saida"]:checked');
+        if(choices===0){
+          assert.equal(await checked.count(),0,'Nenhuma saída deve ser pré-selecionada');
+          assert.equal(await form.evaluate(f=>f.checkValidity()),false);
+          if(id==='moretti'){assert.equal(await radios.count(),1);assert.equal(await radios.first().getAttribute('value'),'custodia_menor');}
+        }
+        choices++;
+      }
+      const review=page.getByRole('button',{name:'Rever escolha',exact:true});
+      if(choices>0 && await review.count() && !(await form.count())){
+        await review.click();await visible(form);await check();
+        const checked=form.locator('input[name="saida"]:checked');
+        assert.equal(await checked.count(),1,'Escolha registrada não restaurada');
+        assert.equal(await checked.getAttribute('value'),id==='sofia'?'venda_secundario':'custodia_menor');
+        choices++;
+      }
+    }
+    await visible(panel.getByText('Jornada concluída.',{exact:true}));
+    if(id!=='extras'){assert(choices>=2,'Escolha não verificada');assert(dossier,'Comprovante ausente');}
+    console.log('Chromium: '+id+' — '+total+' etapas; sandbox isolada, sem erros de página');
+  }catch(e){
+    await page.screenshot({path:'frontend/tests/browser-failure.png',fullPage:true}).catch(()=>{});
+    console.error('Jornada:',id,'passo:',n,await page.locator('#mainContent').innerText().catch(()=>''));
+    throw e;
+  }finally{await context.close();}
+}
+try {
+  const portal = await browser.newContext({viewport:{width:390,height:844}});
+  const page = await portal.newPage();
+  await page.goto(base);
+  await page.getByRole('button',{name:'Entrar no portal',exact:true}).click();
+  await page.getByRole('button',{name:'Criar conta',exact:true}).click();
+  await page.locator('#loginEmail').fill('titular@cartorio.test');
+  await page.locator('#loginPassword').fill('senha-de-teste');
+  await page.locator('#confirmPassword').fill('senha-de-teste');
+  await page.locator('#invite').selectOption('owner:antonio');
+  await page.locator('[data-form="portalRegister"] button[type="submit"]').click();
+  await page.locator('[data-action="enterArea:owner"]').click();
+  await visible(page.getByText('Sua sucessão hoje'));
+  assert.match(await page.locator('.data-row').first().innerText(), /R\$/);
+  const portalId = await page.evaluate(()=>sessionStorage.getItem('cd.sandbox'));
+  await page.locator('#sandboxEntry').click();
+  await visible(page.locator('#demoAccount'));
+  assert.notEqual(await page.evaluate(()=>sessionStorage.getItem('cd.sandbox')),portalId);
+  await auditPage(page,'sandbox','entrada');
+  await page.locator('#demoAccount').selectOption('ana');
+  await page.locator('[data-form="demoAccount"] button').click();
+  await page.locator('#sideJump').selectOption('machines');
+  await visible(page.locator('.transition-table').first());
+  await auditPage(page,'sandbox','transições');
+  await page.locator('#exitPortal').click();
+  await page.locator('[data-page="publicBeneficiary"].portal-link').click();
+  await page.locator('#contrastToggle').click();
+  await page.getByRole('button',{name:'Enviar contato'}).click();
+  await visible(page.locator('#publicError'));
+  await auditPage(page,'portal','erro em alto contraste');
+  await page.locator('#enterPortal').click();
+  await page.locator('#loginEmail').fill('titular@cartorio.test');
+  await page.locator('#loginPassword').fill('senha-de-teste');
+  await page.locator('[data-form="portalLogin"] button[type="submit"]').click();
+  await visible(page.locator('[data-action="enterArea:owner"]'));
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('cd.sandbox')),portalId);
+  await portal.close();
+  await journey('sofia',{width:390,height:844},29);
+  await journey('moretti',{width:1280,height:800},18);
+  await journey('extras',{width:390,height:844},11);
+  assert.equal(sandboxes.size,3);
+  const serious=a11y.flatMap(a=>a.violations.filter(v=>['critical','serious'].includes(v.impact)).map(v=>({journey:a.journey,step:a.step,id:v.id,nodes:v.nodes.map(n=>n.target)})));
+  const overflowing=a11y.filter(a=>a.overflow>2).map(a=>({journey:a.journey,step:a.step,overflow:a.overflow}));
+  console.log('Acessibilidade: '+a11y.length+' telas; '+serious.length+' violações sérias/críticas; '+overflowing.length+' telas com transbordamento horizontal.');
+  assert.deepEqual({serious,overflowing},{serious:[],overflowing:[]});
+}finally{
+  await writeFile('frontend/tests/accessibility-report.json',JSON.stringify(a11y,null,2));
+  await browser.close();
+}

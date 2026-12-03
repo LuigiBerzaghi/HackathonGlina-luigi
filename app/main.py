@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -75,6 +75,8 @@ async def _ciclo_de_vida(app: FastAPI):
     finally:
         if tarefa is not None:
             tarefa.cancel()
+            with suppress(asyncio.CancelledError):
+                await tarefa
 
 
 def criar_app(url_banco: str | None = None) -> FastAPI:

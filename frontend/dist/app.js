@@ -9,7 +9,6 @@
     personas: [],
     mode: storage.getItem('cd.mode') === 'sandbox' ? 'sandbox' : 'portal',
     role: storage.getItem('cd.role') || '',
-    loginRole: 'citizen',
     authView: 'login',
     accountEmail: storage.getItem('cd.accountEmail') || '',
     beneficiaryRowId: 0,
@@ -119,9 +118,9 @@
   };
   const FAMILY_ORDER = ['almeida','moretti','mercado','equipe'];
   const roleInfo = {
-    citizen: { label: 'Cidadão / beneficiário', description: 'Consulte comunicações, acesse seu processo de sucessão ou informe um falecimento.', keys: ['sofia','pedro','chiara','marco','luca','marta','paolo','ines','otto'], testKeys: ['sofia','pedro','marta','chiara','marco','luca','ines','otto'], pages: ['access','inbox','myShares','quinhao','simulation','publicBeneficiary','reportDeath','protocol','contest','market'], home: 'services' },
-    owner: { label: 'Titular', description: 'Organize suas instruções, beneficiários e pessoas de confiança.', keys: ['antonio','giulia'], testKeys: ['antonio','giulia'], pages: ['owner'], home: 'owner' },
-    guardian: { label: 'Guardião', description: 'Acompanhe solicitações de confirmação e registre sua manifestação.', keys: ['helena','rui','joana','beatriz','paolo','elena','bianchi'], testKeys: ['helena','rui','beatriz','joana','paolo','elena','bianchi'], pages: ['guardian','protocol'], home: 'guardian' }
+    citizen: { label: 'Cidadão / beneficiário', description: 'Consulte comunicações, acesse seu processo de sucessão ou informe um falecimento.', keys: ['sofia','pedro','chiara','marco','luca','marta','paolo','ines','otto'], pages: ['access','inbox','myShares','quinhao','simulation','publicBeneficiary','reportDeath','protocol','contest','market'], home: 'services' },
+    owner: { label: 'Titular', description: 'Organize suas instruções, beneficiários e pessoas de confiança.', keys: ['antonio','giulia'], pages: ['owner'], home: 'owner' },
+    guardian: { label: 'Guardião', description: 'Acompanhe solicitações de confirmação e registre sua manifestação.', keys: ['helena','rui','joana','beatriz','paolo','elena','bianchi'], pages: ['guardian','protocol'], home: 'guardian' }
   };
   const activeRole = () => roleInfo[state.role] && state.sandbox ? roleInfo[state.role] : null;
   const allowedPage = page => page === 'demo' || (state.mode === 'sandbox' && state.sandbox) ||
@@ -175,6 +174,8 @@
   const familyName = f => rotulo('familias', f);
   const personaOptions = () => byFamily(state.personas.map(p => p.chave)).map(([f, keys]) => `<optgroup label="${esc(familyName(f))}">${keys.map(k => `<option value="${esc(k)}" ${state.persona === k ? 'selected' : ''}>${esc(cleanName(personName(k)))} — ${esc(shortRole(k))}</option>`).join('')}</optgroup>`).join('');
   const shortRole = key => { const papel = personaInfo(key).papel; return papel.split(/[;(]/)[0].trim() || papel; };
+  const demoBrlPerUsd = 5;
+  const brlEstimate = usd => (usd * demoBrlPerUsd).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const fmtUsd = value => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
   const fmtNum = value => Number(value || 0).toLocaleString('pt-BR');
   const fmtDec = (value, casas = 2) => Number(value || 0).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
@@ -373,10 +374,18 @@
     }
   }
   async function enterDemo() {
+    if (state.mode === 'portal') {
+      storage.setItem('cd.portalSandbox', state.sandbox || '');
+      adoptSandbox(storage.getItem('cd.demoSandbox') || '', []);
+      state.tour = null;
+    }
     state.mode = 'sandbox'; state.role = ''; state.accountEmail = '';
     if (!state.sandbox) {
-      if (!await createSandbox(true, 'demo')) { state.mode = 'portal'; saveState(); return; }
-      toast(`Sua cópia das duas famílias está pronta. Você começa vendo como ${cleanName(personName(state.persona))}; troque a pessoa em “Você está vendo como” ou use “Comece aqui”.`, 'info');
+      if (!await createSandbox(true, 'demo')) {
+        adoptSandbox(storage.getItem('cd.portalSandbox') || '', []);
+        state.mode = 'portal'; state.page = 'home'; saveState(); await render(); return;
+      }
+      toast(`Sua cópia das duas famílias está pronta. Selecione uma conta de teste ou uma jornada guiada.`, 'info');
       return;
     }
     state.page = 'demo'; saveState(); await render();
@@ -384,7 +393,8 @@
 
   async function openLogin(role = 'citizen', target = '') {
     if (!roleInfo[role]) return;
-    state.loginRole = role; state.loginTarget = target; state.authView = 'login'; state.accountEmail = '';
+    if (state.mode === 'sandbox') return enterDemo();
+    state.loginTarget = target; state.authView = 'login'; state.accountEmail = '';
     state.mode = 'portal'; state.role = ''; state.page = 'login';
     saveState(); await render();
   }
@@ -407,7 +417,7 @@
     state.page = page; saveState(); await render();
   }
 
-  const isTestAccount = email => String(email || '').startsWith('teste:');
+
   async function loadSession() {
     if (!state.sandbox) { state.role='';state.accountEmail='';state.mode='portal';if(!PUBLIC_PAGES.has(state.page)||state.page==='login')state.page='home';restoreHash();updateHeader(); await render(); return; }
     try {
@@ -415,8 +425,8 @@
       await loadRotulos();
       if (!state.personas.some(p => p.chave === state.persona)) { state.persona = 'pedro'; state.role = ''; }
       if (state.mode === 'portal' && activeRole()) {
-        const account = isTestAccount(state.accountEmail) ? { role: state.role, key: state.accountEmail.slice(6) } : readAccounts()[state.accountEmail];
-        if (!account || account.role!==state.role || account.key!==state.persona || !activeRole().keys.includes(state.persona)) {state.role='';state.accountEmail='';saveState();}
+        const account = readAccounts()[state.accountEmail];
+        if (!account || !roleInfo[account.role]?.keys.includes(account.key) || account.key!==state.persona || !activeRole().keys.includes(state.persona)) {state.role='';state.accountEmail='';saveState();}
       }
       if (!allowedPage(state.page) || state.page==='login' || (['quinhao','simulation'].includes(state.page)&&!state.quinhaoId)) state.page=state.mode==='sandbox'?'demo':profileHome();
       restoreHash();updateHeader(); await render();
@@ -432,7 +442,7 @@
     const control = $('#personaControl');
     const ribbon = $('#demoRibbon');
     const inSandbox = Boolean(state.sandbox) && state.mode === 'sandbox';
-    control.classList.toggle('hidden', !inSandbox);
+    control.classList.toggle('hidden', !inSandbox || state.page === 'demo');
     ribbon.hidden = !inSandbox;
     $('#portalAccount').hidden = state.mode === 'sandbox' || !activeRole();
     $('#portalAccount').textContent = activeRole() ? cleanName(personName(state.persona)) + ' · ' + activeRole().label : '';
@@ -464,17 +474,9 @@
     const jump = `<div class="side-jump"><label for="sideJump">Ir para…</label><select id="sideJump">${groups.map(group => { const items = visible(group); return items.length ? `<optgroup label="${esc(group)}">${items.map(p => `<option value="${p.id}" ${selected === p.id ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></div>`;
     const refusal = state.refusal && state.refusal.page === state.page ? refusalHtml(state.refusal) : '';
     return `<div class="container breadcrumb"><a href="#" data-page="home">Início</a> <span aria-hidden="true">›</span> ${esc(title)}</div>
-      <div class="page-layout"><aside class="side-panel" aria-label="Menu de serviços">${side}</aside>
-      <section class="content-column">${jump}<header class="page-heading"><div class="eyebrow">${esc(kicker || kickerFor(selected))}</div><h1>${esc(title)}</h1><p>${esc(description)}</p></header><div id="refusalSlot" aria-live="assertive">${refusal}</div>${content}</section></div>`;
+      <div class="page-layout ${selected === 'demo' ? 'demo-layout' : ''}">${selected === 'demo' ? '' : `<aside class="side-panel" aria-label="Menu de serviços">${side}</aside>`}
+      <section class="content-column">${selected === 'demo' ? '' : jump}<header class="page-heading"><div class="eyebrow">${esc(kicker || kickerFor(selected))}</div><h1>${esc(title)}</h1><p>${esc(description)}</p></header><div id="refusalSlot" aria-live="assertive">${refusal}</div>${content}</section></div>`;
   }
-
-  // As três jornadas do roteiro (as mesmas de GET /demo/roteiro), para a página inicial funcionar sem API.
-  const JOURNEYS_HOME = [
-    ['sofia', 'Sofia não sabia de nada', 'António morre. A filha Sofia, que não sabia do investimento, é avisada com discrição, prova quem é, entende o parecer e vende no mercado secundário.'],
-    ['moretti', 'Luca é menor e a tia contesta', 'Luca, de 16 anos, só recebe em custódia, pelo pai. A tia Chiara, beneficiária da versão antiga, contesta e o caso inteiro é suspenso.'],
-    ['extras', 'Alarme falso e país novo ao vivo', 'Inatividade só pede prova de vida, guardiões discordam e a Jurisdição Cora entra sem reprogramar nada.'],
-  ];
-  const journeyCards = (list, compact = false) => `<div class="journey-grid">${list.map(([id, titulo, resumo]) => `<article class="journey-card"><div class="journey-icon">${glyph('play')}</div><h3>${esc(titulo)}</h3><p>${esc(resumo)}</p>${button(`${glyph('play')} Assistir passo a passo`, 'tourStart:' + id, compact ? 'outline' : 'dark')}</article>`).join('')}</div>`;
 
   function renderLanding() {
     if (state.mode === 'sandbox' && state.sandbox) {
@@ -482,18 +484,17 @@
       return shell('Início do sandbox','Ambiente de testes isolado. Explore as jornadas das famílias Almeida e Moretti.', '<div class="service-grid service-grid-quick">'+shortcuts.map(([id,title,desc])=>'<button class="service-card" data-page="'+id+'"><span class="service-icon">'+iconFor(id)+'</span><span><h3>'+title+'</h3><p>'+desc+'</p><span class="card-arrow">Acessar →</span></span></button>').join('')+'</div>','home','Demonstração');
     }
     if (activeRole()) {
-      return shell('Início · '+activeRole().label,'Acompanhe suas solicitações e acesse os serviços disponíveis.', '<div class="card"><h2>Bem-vindo, '+esc(cleanName(personName(state.persona)))+'</h2><p>Consulte sua área de atendimento.</p><div class="form-actions">'+button('Acessar meus serviços','services','dark')+button('Ir para minha área',profileHome(),'outline')+'</div></div>','home');
+      const areas = Object.entries(roleInfo).filter(([, role]) => role.keys.includes(state.persona));
+      const links = areas.map(([id, role]) => button(esc(role.label), 'enterArea:' + id, 'dark')).join('');
+      return shell('Bem-vindo, ' + cleanName(personName(state.persona)), 'Selecione a área que deseja acessar.', '<div class="card"><h2>Perfis vinculados à sua conta</h2><div class="form-actions">' + links + '</div></div>', 'home');
     }
-    const roles = [['citizen','user','Sou cidadão / beneficiário'],['owner','owner','Sou titular'],['guardian','shield','Sou guardião']];
     // Prazos: só os que vêm das regras fictícias (nada de estimativa inventada).
     const steps = [['file','Comunicação','Protocolo na hora','Quem comunica envia o atestado; Bruma pede também a certidão apostilada.'],['shield','Confirmação','2 de 3 guardiões','3 de 3 em Cora. Quem comunicou não confirma o próprio evento.'],['search','Verificação e análise','Identidade e documentos','Revisão humana obrigatória em Bruma, para menores e quando um guardião discorda.'],['clock','Contestação','15 ou 30 dias','15 dias em Aurora, 30 em Bruma, 45 em Cora. Contestação suspende a execução.'],['arrow','Conclusão','Só com tudo cumprido','Portabilidade, resgate, custódia ou venda no mercado secundário, conforme a regra.']];
-    return `<section class="portal-hero"><div class="container portal-hero-inner"><div class="portal-hero-copy"><div class="eyebrow">Portal de sucessão digital · demonstração</div><h1>Proteja o futuro.<br>Acompanhe cada etapa.</h1><p>Um caminho claro para registrar beneficiários, comunicar um falecimento e acompanhar processos de sucessão.</p><button class="portal-try" data-action="startDemo">${glyph('play')} Experimentar agora — sem cadastro <span aria-hidden="true">→</span></button><h2>Ou entre como</h2><div class="portal-role-grid">${roles.map(([id,icon,label]) => `<button class="portal-role" data-action="login:${id}">${glyph(icon)}<span>${label}</span><span class="role-arrow" aria-hidden="true">›</span></button>`).join('')}</div><button class="portal-report" data-action="login:citizen:reportDeath">${glyph('file')} Comunicar falecimento <span aria-hidden="true">→</span></button><p class="portal-test-note">Todas as entradas têm <strong>contas de teste prontas</strong>: um clique, sem e-mail nem senha.</p></div><div class="portal-hero-art" aria-hidden="true"><svg viewBox="0 0 400 330" fill="none"><rect x="78" y="38" width="244" height="255" rx="28" fill="#e5eeeb" opacity=".12"/><rect x="112" y="69" width="176" height="192" rx="16" fill="#e9f3ee" opacity=".95"/><path d="M144 113h112M144 139h82M144 165h96M144 191h60" stroke="#557b76" stroke-width="7" stroke-linecap="round"/><circle cx="283" cy="228" r="64" fill="#e6b94d"/><path d="M283 184l-34 14v27c0 22 16 35 34 43 18-8 34-21 34-43v-27z" fill="#123f44"/><path d="m267 225 11 11 23-25" stroke="white" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="87" cy="254" r="26" fill="#fff" opacity=".12"/><path d="M54 81h36M72 63v36" stroke="#e6b94d" stroke-width="3" stroke-linecap="round"/></svg></div></div></section>
+    return `<section class="portal-hero"><div class="container portal-hero-inner"><div class="portal-hero-copy"><div class="eyebrow">Portal de sucessão digital · demonstração</div><h1>Proteja o futuro.<br>Acompanhe cada etapa.</h1><p>Um caminho claro para registrar beneficiários, comunicar um falecimento e acompanhar processos de sucessão.</p><div class="form-actions"><button class="portal-try" data-action="login:citizen">Entrar no portal</button><button class="portal-report" data-action="startDemo">Experimentar agora no sandbox</button></div></div><div class="portal-hero-art" aria-hidden="true"><svg viewBox="0 0 400 330" fill="none"><rect x="78" y="38" width="244" height="255" rx="28" fill="#e5eeeb" opacity=".12"/><rect x="112" y="69" width="176" height="192" rx="16" fill="#e9f3ee" opacity=".95"/><path d="M144 113h112M144 139h82M144 165h96M144 191h60" stroke="#557b76" stroke-width="7" stroke-linecap="round"/><circle cx="283" cy="228" r="64" fill="#e6b94d"/><path d="M283 184l-34 14v27c0 22 16 35 34 43 18-8 34-21 34-43v-27z" fill="#123f44"/><path d="m267 225 11 11 23-25" stroke="white" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="87" cy="254" r="26" fill="#fff" opacity=".12"/><path d="M54 81h36M72 63v36" stroke="#e6b94d" stroke-width="3" stroke-linecap="round"/></svg></div></div></section>
       <section class="container portal-info" aria-label="Orientações"><article>${glyph('user')}<h2>Beneficiários</h2><p>Recebeu um código ou acredita ter sido indicado? Encontre o caminho para verificar sua identidade e acompanhar o processo.</p><button data-page="publicBeneficiary" class="portal-link">Acho que sou beneficiário →</button></article><article>${glyph('owner')}<h2>Titulares</h2><p>Registre e revise suas instruções de sucessão, indique beneficiários e escolha pessoas de confiança.</p><button data-action="login:owner" class="portal-link">Minha sucessão →</button></article><article>${glyph('clock')}<h2>Prazos das regras</h2><p>Contestação de <strong>15 dias</strong> em Aurora e <strong>30</strong> em Bruma; busca ativa depois de <strong>7 dias</strong> sem resposta. Nada é transferido automaticamente.</p><button data-page="faq" class="portal-link">Entenda as etapas →</button></article></section>
-      <section class="section start-here" id="comeceAqui"><div class="container"><div class="section-head"><div><div class="section-kicker">Comece aqui</div><h2>Veja a demonstração contar a história</h2><p>Escolha uma jornada: o servidor executa cada passo com as regras de verdade, e a tela mostra o que aconteceu, inclusive as recusas.</p></div></div>${journeyCards(JOURNEYS_HOME)}</div></section>
       <section class="section portal-journey"><div class="container"><div class="section-head"><div><div class="section-kicker">Entenda o processo</div><h2>Como funciona</h2><p>Cinco etapas. Os prazos são os das regras fictícias de Aurora, Bruma e Cora.</p></div></div><div class="portal-steps">${steps.map(([icon,title,prazo,desc],i)=>`<article><div class="step-icon">${glyph(icon)}<span>${i+1}</span></div><h3>${title}</h3><span class="step-time">${prazo}</span><p>${desc}</p></article>`).join('')}</div><div class="notice warning mt-16"><span class="notice-icon">ⓘ</span><div><strong>Trilha auditável e revisão humana.</strong> O registro não substitui a legislação nem a análise jurídica. Casos de menores, conflitos e documentos pendentes passam por uma pessoa da equipe.</div></div></div></section>`;
   }
 
-  const profileNames = Object.fromEntries(Object.entries(PERSONA_INFO).map(([k, v]) => [k, v.nome]));
   const normalizeEmail = value => String(value || '').trim().toLowerCase();
   const testEmail = value => /^[^\s@]+@(?:[^\s@]+\.test|exemplo\.ficticio)$/.test(value);
   function readAccounts() {
@@ -522,28 +523,20 @@
   }
   async function authenticateAccount(email,password,role) {
     const account = readAccounts()[normalizeEmail(email)];
-    if (!account || !roleInfo[role]?.keys.includes(account.key) || account.role !== role || await passwordDigest(password,account.salt) !== account.digest)
+    if (!account || !roleInfo[account.role]?.keys.includes(account.key) || (role && account.role !== role) || await passwordDigest(password,account.salt) !== account.digest)
       throw new Error('E-mail, senha ou perfil incorretos.');
     return account;
   }
-  const TEAM_ICON = { carlos: 'search', ana: 'file', bruno: 'file', eduardo: 'arrow', auditoria: 'shield' };
-  const avatar = key => TEAM_ICON[key] ? `<span class="avatar avatar-team" aria-hidden="true">${glyph(TEAM_ICON[key])}</span>` : `<span class="avatar" aria-hidden="true">${esc(cleanName(personName(key)).split(' ').filter(w => /^\p{L}/u.test(w)).slice(0,2).map(w=>w[0].toUpperCase()).join(''))}</span>`;
   function renderLogin() {
-    const role = roleInfo[state.loginRole] || roleInfo.citizen;
     const registering = state.authView === 'register';
-    const reporting = state.loginTarget === 'reportDeath';
-    const keys = reporting ? ['pedro','paolo'] : role.keys;
-    const testKeys = reporting ? ['pedro','paolo'] : role.testKeys;
-    const testList = byFamily(testKeys).map(([f, ks]) => `<div class="test-family"><h3>${esc(familyName(f))}</h3>${ks.map(k => `<button type="button" class="test-account" data-action="testLogin:${state.loginRole}:${k}">${avatar(k)}<span><strong>${esc(cleanName(personName(k)))}</strong><small>${esc(personaInfo(k).papel)}</small></span><span class="role-arrow" aria-hidden="true">›</span></button>`).join('')}</div>`).join('');
-    const invites = byFamily(keys).map(([f, ks]) => `<fieldset class="invite-group"><legend>${esc(familyName(f))}</legend>${ks.map(k => `<label class="invite-option"><input type="radio" name="persona" value="${k}" required><span><strong>${esc(cleanName(personName(k)))}</strong><small>${esc(personaInfo(k).papel)}</small></span></label>`).join('')}</fieldset>`).join('');
-    const ownForm = `<form data-form="${registering?'portalRegister':'portalLogin'}"><div class="field"><label for="loginEmail">E-mail</label><input id="loginEmail" name="email" type="email" required maxlength="160" autocomplete="username" placeholder="usuario@cartorio.test"></div><div class="field mt-12"><label for="loginPassword">Senha</label><input id="loginPassword" name="password" type="password" required minlength="8" maxlength="128" autocomplete="${registering?'new-password':'current-password'}" placeholder="Mínimo de 8 caracteres"></div>${registering?`<div class="field mt-12"><label for="confirmPassword">Confirmar senha</label><input id="confirmPassword" name="confirmation" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></div><div class="field mt-12"><span class="field-label">Convite que você está aceitando</span><small>Num sistema real, o convite chega por e-mail quando o titular indica você. Na demonstração, escolha qual pessoa fictícia você é.</small><div class="invite-list">${invites}</div></div>`:''}<div class="form-actions"><button type="submit" class="button button-dark button-block">${registering?'Criar conta':'Entrar no portal'} ${glyph('arrow')}</button></div></form><div class="login-switch"><span>${registering?'Já tem uma conta?':'Ainda não tem uma conta?'}</span> <button class="portal-link" data-action="authView:${registering?'login':'register'}">${registering?'Entrar':'Criar conta'}</button></div><p class="help-text mt-12">Acesso local de teste: e-mail terminado em .test e uma senha exclusiva, sem dados pessoais. Não há recuperação de senha.</p>`;
-    return `<section class="portal-login"><div class="container login-layout"><div><div class="section-kicker">Acesso ao portal</div><h1>${esc(reporting ? 'Comunicar falecimento' : role.label)}</h1><p>${esc(reporting ? 'Quem comunica precisa ter a documentação do evento. Entre como uma das pessoas abaixo.' : role.description)}</p><div class="notice"><div><strong>Demonstração sem cadastro</strong><br>Use uma conta de teste pronta: um clique e você entra como a pessoa fictícia escolhida. Não insira dados reais.</div></div><button class="portal-link mt-16" data-page="home">← Voltar para a página inicial</button></div><div class="card login-card"><div class="login-tabs" role="group" aria-label="Perfil de acesso">${Object.entries(roleInfo).map(([id,r])=>`<button type="button" data-action="login:${id}${reporting && id==='citizen' ? ':reportDeath' : ''}" aria-pressed="${state.loginRole===id}" class="${state.loginRole===id?'selected':''}">${esc(r.label)}</button>`).join('')}</div><h2>Entrar com conta de teste</h2><p class="muted small">Sem e-mail e sem senha. Escolha quem você quer ser:</p><div class="test-accounts">${testList}</div><details class="login-own" ${registering ? 'open' : ''}><summary>${registering ? 'Criar conta com e-mail (opcional)' : 'Entrar com e-mail e senha (opcional)'}</summary>${ownForm}</details></div></div></section>`;
+    const invites = Object.entries(roleInfo).map(([id, role]) => `<optgroup label="${esc(role.label)}">${role.keys.map(key => `<option value="${id}:${key}">${esc(cleanName(personName(key)))}</option>`).join('')}</optgroup>`).join('');
+    const ownForm = `<form data-form="${registering?'portalRegister':'portalLogin'}"><div class="field"><label for="loginEmail">E-mail</label><input id="loginEmail" name="email" type="email" required maxlength="160" autocomplete="username" placeholder="usuario@cartorio.test"></div><div class="field mt-12"><label for="loginPassword">Senha</label><input id="loginPassword" name="password" type="password" required minlength="8" maxlength="128" autocomplete="${registering?'new-password':'current-password'}" placeholder="Mínimo de 8 caracteres"></div>${registering?`<div class="field mt-12"><label for="confirmPassword">Confirmar senha</label><input id="confirmPassword" name="confirmation" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></div><div class="field mt-12"><label for="invite">Convite de cadastro</label><select name="invite" id="invite" required><option value="">Selecione seu convite fictício</option>${invites}</select></div>`:''}<div class="form-actions"><button type="submit" class="button button-dark button-block">${registering?'Criar conta':'Entrar no portal'} ${glyph('arrow')}</button></div></form><div class="login-switch"><span>${registering?'Já tem uma conta?':'Ainda não tem uma conta?'}</span> <button class="portal-link" data-action="authView:${registering?'login':'register'}">${registering?'Entrar':'Criar conta'}</button></div><p class="help-text mt-12">Acesso local de teste: e-mail terminado em .test e uma senha exclusiva, sem dados pessoais. Não há recuperação de senha.</p>`;
+    return `<section class="portal-login"><div class="container login-layout"><div><h1>${registering ? 'Criar conta' : 'Entrar no portal'}</h1><p>Acesse os serviços vinculados ao seu convite.</p><button class="portal-link" data-page="home">Voltar ao início</button></div><div class="card login-card">${ownForm}</div></div></section>`;
   }
 
   function renderServices() {
     if (!activeRole() && state.mode !== 'sandbox') {
-      const entries = Object.entries(roleInfo).map(([id,r]) => `<button class="service-list-item" data-action="login:${id}"><span class="service-list-icon">${glyph(id==='guardian'?'shield':id==='owner'?'owner':'user')}</span><span class="service-list-copy"><strong>${esc(r.label)}</strong><small>${esc(r.description)}</small></span><span class="service-list-arrow">›</span></button>`).join('');
-      return shell('Serviços disponíveis','Escolha seu perfil para acessar os serviços do portal. Há contas de teste prontas, sem cadastro.',`<div class="card"><div class="service-list">${entries}<button class="service-list-item" data-action="login:citizen:reportDeath"><span class="service-list-icon">${glyph('file')}</span><span class="service-list-copy"><strong>Comunicar falecimento</strong><small>Inicie um comunicado e acompanhe seu protocolo.</small></span><span class="service-list-arrow">›</span></button><button class="service-list-item" data-action="startDemo"><span class="service-list-icon">${glyph('play')}</span><span class="service-list-copy"><strong>Experimentar a demonstração</strong><small>Sem cadastro: as três jornadas, passo a passo.</small></span><span class="service-list-arrow">›</span></button></div></div>`,'services');
+      return shell('Serviços disponíveis','Entre para ver os serviços vinculados à sua conta.', `<div class="card"><button class="button button-dark" data-action="login:citizen">Entrar no portal</button></div>`, 'services');
     }
     const content = serviceGroups.map(group => ({...group, items: group.items.filter(([id]) => visibleService(id) || (id === 'demo' && state.mode === 'sandbox'))})).filter(group => group.items.length).map(group => `<div class="service-category"><h2>${esc(group.title)}</h2><div class="service-list">${group.items.map(([id,title,desc]) => `<button class="service-list-item" data-page="${id}"><span class="service-list-icon">${iconFor(id)}</span><span class="service-list-copy"><strong>${esc(title)}</strong><small>${esc(desc)}</small></span><span class="service-list-arrow">›</span></button>`).join('')}</div></div>`).join('');
     return shell(activeRole() ? 'Olá, ' + cleanName(personName(state.persona)) : 'Serviços disponíveis', activeRole() ? 'Seu perfil: ' + activeRole().label + '. Selecione um dos seus serviços.' : 'Encontre o serviço desejado e acompanhe cada etapa em um só lugar.', `<div class="card">${content}</div>`, 'services');
@@ -608,8 +601,8 @@
     return null;
   }
   async function renderPublicBeneficiary() {
-    const content = `<div class="card"><p class="card-subtitle">Se alguém indicou você em uma instrução de sucessão, o contato acontece pelos canais cadastrados por essa pessoa.</p><div class="notice"><span class="notice-icon">ⓘ</span><div>Por segurança, esta página nunca confirma nem nega a existência de valores, investimentos ou instruções em seu nome. Todas as pessoas recebem a mesma resposta.</div></div><form data-form="publicBeneficiary" class="mt-20" novalidate><div class="form-grid"><div class="field full"><label for="publicName">Nome completo</label><input id="publicName" name="nome" type="text" required minlength="5" maxlength="180" autocomplete="name" placeholder="Digite seu nome completo" aria-describedby="publicNameHelp"><small id="publicNameHelp">Nome e sobrenome, só com letras.</small></div><div class="field"><label for="publicDob">Data de nascimento</label><input id="publicDob" name="data_nascimento" type="date" required min="1900-01-01" max="${todayIso()}" autocomplete="bday"></div></div><p class="form-error" id="publicError" role="alert" hidden></p><div class="form-actions"><button class="button button-dark" type="submit">Enviar contato</button></div></form></div><div class="card"><h2>Já recebeu um código?</h2><p class="muted small">Acesse o portal com o código enviado pelo titular pelos canais cadastrados.</p>${button('Acessar com código', 'access', 'outline')}</div>`;
-    return shell('Acho que sou beneficiário', 'Deixe seus dados de contato. A resposta será sempre a mesma, por segurança.', content, 'publicBeneficiary');
+    const content = `<div class="card"><p class="card-subtitle">Se alguém indicou você em uma instrução de sucessão, o contato acontece pelos canais cadastrados por essa pessoa.</p><div class="notice"><span class="notice-icon">ⓘ</span><div>Não use dados pessoais reais: esta consulta é simulada, não armazena os dados e não envia mensagens. Em um serviço real, o contato usaria os canais do titular. Nunca confirme patrimônio a desconhecidos.</div></div><form data-form="publicBeneficiary" class="mt-20" novalidate><div class="form-grid"><div class="field full"><label for="publicName">Nome completo</label><input id="publicName" name="nome" type="text" required minlength="5" maxlength="180" autocomplete="name" placeholder="Digite seu nome completo" aria-describedby="publicNameHelp"><small id="publicNameHelp">Nome e sobrenome, só com letras.</small></div><div class="field"><label for="publicDob">Data de nascimento</label><input id="publicDob" name="data_nascimento" type="date" required min="1900-01-01" max="${todayIso()}" autocomplete="bday"></div><div class="field"><label for="publicEmail">E-mail de teste</label><input id="publicEmail" name="email" type="email" required maxlength="160" placeholder="maria@cartorio.test" aria-describedby="publicEmailHelp"><small id="publicEmailHelp">Exemplo para cadastro: maria@cartorio.test</small></div></div><p class="form-error" id="publicError" role="alert" hidden></p><div class="form-actions"><button class="button button-dark" type="submit">Enviar contato</button></div></form></div><div class="card"><h2>Já recebeu um código?</h2><p class="muted small">Acesse o portal com o código enviado pelo titular pelos canais cadastrados.</p>${button('Acessar com código', 'access', 'outline')}</div>`;
+    return shell('Acho que sou beneficiário', 'Simule a solicitação usando apenas dados fictícios. A resposta será sempre a mesma, por segurança.', content, 'publicBeneficiary');
   }
 
   function messageCodeButton(m) {
@@ -673,11 +666,11 @@
     }
     const statusKind = {cumprido:'success',faltando:'warning',aviso:'info',bloqueio:'danger',negado:'danger'};
     const parecer = q.parecer ? `<div class="card"><div class="card-head"><div><h2>Parecer do quinhão</h2><p>O que o motor de regras conferiu, item por item, e de qual regra vem cada exigência.</p></div>${badge(rotulo('resultados_parecer', q.parecer.resultado), q.parecer.resultado === 'APROVA' ? 'success' : 'warning')}</div>${q.parecer.explicacao ? `<p>${esc(q.parecer.explicacao)}</p>` : ''}<div class="data-list">${(q.parecer.itens || []).map(item => `<div class="data-row"><span>${esc(item.mensagem || rotulo('itens_parecer', item.codigo))}${item.fontes?.length ? `<small class="data-detail">Regra de ${esc(fontesText(item.fontes))}</small>` : ''}</span><strong>${badge(rotulo('status_item_parecer', item.status), statusKind[item.status] || 'muted')}</strong></div>`).join('')}</div>${q.instrucao_do_titular ? `<div class="notice mt-16"><span class="notice-icon">♡</span><div><strong>Recado do titular</strong><br>${esc(q.instrucao_do_titular)}</div></div>` : ''}</div>` : '';
-    const open = !q.execucao && !['EXECUTADO','REVOGADO','NEGADO','ARQUIVADO'].includes(q.estado);
+    const open = !q.execucao && ['PRAZO_CONTESTACAO','PRONTO'].includes(q.estado);
     let selection = '';
     if (q.parecer?.resultado === 'APROVA' && open) {
       selection = q.saida_escolhida
-        ? `<div class="card choice-done"><div class="card-head"><div><h2>Sua escolha: ${esc(rotulo('saidas', q.saida_escolhida))}</h2><p>${q.saida_escolhida === 'venda_secundario' ? 'O cartório pôs o seu quinhão à venda no mercado secundário. Aceite uma proposta abaixo; a venda só liquida quando o executor executar o quinhão, depois do prazo de contestação.' : 'A execução acontece depois do prazo de contestação, quando todas as condições estiverem cumpridas.'}</p></div>${badge('Escolha registrada', 'success')}</div></div>`
+        ? `<div class="card choice-done"><div class="card-head"><div><h2>Sua escolha: ${esc(rotulo('saidas', q.saida_escolhida))}</h2><p>${q.saida_escolhida === 'venda_secundario' ? 'O cartório pôs o seu quinhão à venda no mercado secundário. Aceite uma proposta abaixo; a venda só liquida quando o executor executar o quinhão, depois do prazo de contestação.' : 'A execução acontece depois do prazo de contestação, quando todas as condições estiverem cumpridas.'}</p></div>${badge('Escolha registrada', 'success')}</div>${button('Rever escolha', `loadSimulation:${id}`, 'outline')}</div>`
         : `<div class="card"><div class="card-head"><div><h2>Escolha como receber</h2><p>As opções são as permitidas pelas regras aplicáveis ao seu caso.</p></div></div>${button('Comparar as opções de recebimento', `loadSimulation:${id}`, 'dark')}</div>`;
     }
     const execution = q.execucao ? renderReceipt(q.execucao) : '';
@@ -685,10 +678,16 @@
     const offer = q.oferta_no_mercado && !q.execucao ? renderOffer(q.oferta_no_mercado, myWallet, true) : '';
     const prazo = q.prazo_fim ? fmtDate(q.prazo_fim) : 'Começa quando o parecer aprovar';
     const content = `<div class="card"><div class="card-head"><div><h2>${esc(shareTitle(q))}</h2><p>Protocolo ${esc(q.protocolo || '—')} · quinhão ${esc(q.id)}${q.titular ? '' : ' · o nome do titular aparece depois da verificação de identidade'}</p></div>${badge(est('quinhao', q.estado), 'info')}</div>${details}<div class="data-row"><span>Etapa atual</span><strong>${esc(est('quinhao', q.estado))}</strong></div><div class="data-row"><span>Prazo de contestação</span><strong>${esc(prazo)}</strong></div></div>
-      ${identityPanel}${parecer}${selection}${execution}${offer}<div class="card"><h2>Andamento do quinhão</h2><div class="mt-16">${shareTimeline(q)}</div></div><div class="form-actions">${button('Voltar para meus quinhões', 'myShares', 'outline')}</div>`;
+      ${identityPanel}${parecer}${selection}${execution}${offer}<div class="card"><h2>Andamento do quinhão</h2><div class="mt-16">${shareTimeline(q)}</div></div>${q.identidade_verificada&&q.comprovante?renderDossier(q):''}<div class="form-actions">${button('Voltar para meus quinhões', 'myShares', 'outline')}</div>`;
     return shell('Detalhes do quinhão', 'Consulte as etapas, envie documentos e acompanhe o parecer da sua solicitação.', content, 'myShares');
   }
 
+  function renderDossier(q){
+    const d=q.comprovante||{}, p=q.parecer||{};
+    const versions=Object.entries(p.versoes_regras||{}).map(([k,v])=>k+' · '+v).join(' / ')||'Ainda sem parecer';
+    const rows=[['Protocolo',q.protocolo],['Quinhão',q.id],['Estado',est('quinhao',q.estado)],['Instrução congelada','v'+d.instrucao_versao],['Versões normativas',versions],['Gerado em',fmtDate(d.gerado_em)],['Hash da instrução',d.instrucao_hash],['Último evento do quinhão',d.ultimo_evento?'#'+d.ultimo_evento.seq:'—'],['Hash do evento',d.ultimo_evento?.hash]];
+    return '<section class="card dossier"><h2>Comprovante do processo</h2><p>Resumo demonstrativo, não é certidão, título de propriedade ou autorização jurídica. Os hashes identificam registros, não comprovam sozinhos a integridade da cadeia.</p><div class="data-list">'+rows.map(([k,v])=>'<div class="data-row"><span>'+k+'</span><strong class="hash">'+esc(v??'—')+'</strong></div>').join('')+'</div>'+button('Imprimir / salvar em PDF','printDossier','outline')+'</section>';
+  }
   async function renderIdentityForm(id) {
     const docs = await api('/demo/documentos'); state.docs = docs;
     const identityDocs = docs.map((d,i) => ({d,i})).filter(x => x.d.tipo === 'identidade');
@@ -701,16 +700,17 @@
   }
 
   async function renderSimulation(id) {
-    const sim = await api(`/quinhoes/${id}/simulacao`);
+    const [q, sim] = await Promise.all([api(`/quinhoes/${id}`), api(`/quinhoes/${id}/simulacao`)]);
+    const canChoose = q.parecer?.resultado === 'APROVA' && ['PRAZO_CONTESTACAO','PRONTO'].includes(q.estado) && !q.execucao;
     const optionList = Array.isArray(sim) ? sim : (sim.saidas || sim.opcoes || sim.saidas_permitidas || []);
-    const rows = optionList.map((item, i) => {
+    const rows = optionList.map(item => {
       const k = typeof item === 'string' ? item : item.saida || item.tipo || item.chave;
       const amount = typeof item === 'object' ? (item.valor_hoje_usd ?? item.liquido_usd ?? item.bruto_usd) : null;
       const explanation = typeof item === 'object' ? item.explicacao : 'Opção apresentada pelo motor de regras.';
       const recebe = typeof item === 'object' && item.recebe === 'cotas' ? 'em cotas, valor de hoje' : 'valor de referência';
-      return `<label class="choice-option"><input type="radio" name="saida" value="${esc(k)}" ${i===0?'checked':''}><span><strong>${esc(rotulo('saidas', k))}</strong><small>${esc(explanation)}</small></span><span class="choice-price">${amount == null ? '' : fmtUsd(amount)}<small>${amount == null ? '' : recebe}</small></span></label>`;
+      return `<label class="choice-option"><input type="radio" name="saida" value="${esc(k)}" ${k===q.saida_escolhida?'checked':''} ${canChoose?'required':'disabled'}><span><strong>${esc(rotulo('saidas', k))}</strong><small>${esc(explanation)}</small></span><span class="choice-price">${amount == null ? '' : fmtUsd(amount)}<small>${amount == null ? '' : recebe}</small></span></label>`;
     }).join('');
-    const content = `<div class="card"><div class="card-head"><div><h2>Simulação de opções</h2><p>Compare as alternativas liberadas pelo motor para este quinhão.</p></div>${badge(`${optionList.length} ${optionList.length === 1 ? 'opção' : 'opções'}`, 'info')}</div><form data-form="choice" data-id="${id}"><div class="service-list">${rows || '<p class="muted">Nenhuma forma de recebimento permitida no estado atual.</p>'}</div><div class="form-actions"><button class="button button-dark" type="submit" ${!rows?'disabled':''}>Confirmar escolha</button>${button('Voltar ao quinhão', 'openQuinhao:' + id, 'outline')}</div></form><p class="help-text mt-12">O resultado é demonstrativo. A escolha registrada não executa a transferência automaticamente.</p></div>`;
+    const content = `<div class="card"><div class="card-head"><div><h2>Simulação de opções</h2><p>Compare as alternativas liberadas pelo motor para este quinhão.</p></div>${badge(`${optionList.length} ${optionList.length === 1 ? 'opção' : 'opções'}`, 'info')}</div><form data-form="choice" data-id="${id}"><div class="service-list">${rows || '<p class="muted">Nenhuma forma de recebimento permitida no estado atual.</p>'}</div><div class="form-actions"><button class="button button-dark" type="submit" ${!rows||!canChoose?'disabled':''}>${q.saida_escolhida?'Atualizar escolha':'Confirmar escolha'}</button>${button('Voltar ao quinhão', 'openQuinhao:' + id, 'outline')}</div></form><p class="help-text mt-12">${canChoose?(q.saida_escolhida?'A opção marcada é sua escolha registrada.':'Selecione explicitamente a forma de recebimento desejada.'):'A escolha não pode ser alterada nesta etapa.'} O resultado é demonstrativo. A escolha registrada não executa a transferência automaticamente.</p></div>`;
     return shell('O que fazer com suas cotas', 'A escolha só é registrada após a análise e deve respeitar as regras da jurisdição.', content, 'myShares');
   }
 
@@ -770,12 +770,12 @@
     }
     const me = personaInfo(state.persona);
     const sameFamily = p => !me.familia || personaInfo(p.chave).familia === me.familia;
-    const candidates = state.personas.filter(p => p.tipo === 'cliente' && p.chave !== state.persona && !OWNERS.includes(p.chave) && sameFamily(p));
+    const candidates = state.personas.filter(p => p.tipo === 'cliente' && p.chave !== state.persona).sort((x,y)=>Number(sameFamily(y))-Number(sameFamily(x)));
     const frozen = data.instrucao_congelada;
     const creating = !current;
     const guardOptions = candidates.filter(p => p.idade >= 18).map(p => `<label class="guard-option"><input type="checkbox" name="guardioes" value="${esc(p.chave)}" ${selectedGuards.includes(p.chave)?'checked':''}><span><strong>${esc(cleanName(p.nome))}</strong><small>${esc(shortRole(p.chave))}</small></span></label>`).join('');
-    const content = `${alert}<div class="stat-grid mt-16"><div class="stat"><span>Posição de cotas</span><strong>${fmtNum(data.posicao.cotas)}</strong></div><div class="stat"><span>Valor da posição</span><strong>${fmtUsd(data.posicao.valor_usd)}</strong></div><div class="stat"><span>Instrução vigente</span><strong>${current ? 'v' + current.versao : 'Nenhuma'}</strong></div></div>
-      <div class="card"><div class="card-head"><div><h2>Sua sucessão hoje</h2><p>${current ? `Versão ${current.versao} · soma ${fmtNum(indications.reduce((a,i)=>a+Number(i.percentual),0))}%` : 'Você não tem uma instrução de sucessão vigente. Ninguém recebe nada por ela até você criar uma.'}</p></div>${badge(current ? est('instrucao', current.estado) : 'Sem sucessão', current ? 'success' : 'warning')}</div>${indications.map(i => `<div class="data-row"><span>${esc(cleanName(personName(i.beneficiario)))}${i.representante ? `<small class="representative-summary">Representante: ${esc(cleanName(personName(i.representante)))}</small>` : ''}</span><strong>${fmtNum(i.percentual)}%</strong></div>`).join('')}${current ? `<div class="data-row"><span>Guardiões</span><strong>${(current.guardioes || []).map(personName).map(cleanName).map(esc).join(', ')}</strong></div>` : ''}${current && !frozen ? `<div class="form-actions">${button('Cancelar sucessão', 'revokeInstruction', 'danger')}</div><p class="help-text">Cancelar revoga a instrução vigente. O histórico continua guardado e você pode criar outra quando quiser.</p>` : ''}</div>
+    const content = `${alert}<div class="stat-grid mt-16"><div class="stat"><span>Posição de cotas</span><strong>${fmtNum(data.posicao.cotas)}</strong></div><div class="stat"><span>Valor da posição</span><strong>${fmtUsd(data.posicao.valor_usd)}</strong><small>≈ ${brlEstimate(data.posicao.valor_usd)} · câmbio fictício de R$ ${fmtNum(demoBrlPerUsd)} por US$ 1</small></div><div class="stat"><span>Instrução vigente</span><strong>${current ? 'v' + current.versao : 'Nenhuma'}</strong></div></div>
+      <div class="card"><div class="card-head"><div><h2>Sua sucessão hoje</h2><p>${current ? `Versão ${current.versao} · soma ${fmtNum(indications.reduce((a,i)=>a+Number(i.percentual),0))}%` : 'Você não tem uma instrução de sucessão vigente. Ninguém recebe nada por ela até você criar uma.'}</p></div>${badge(current ? est('instrucao', current.estado) : 'Sem sucessão', current ? 'success' : 'warning')}</div>${indications.map(i => `<div class="data-row"><span>${esc(cleanName(personName(i.beneficiario)))}${i.representante ? `<small class="representative-summary">Representante: ${esc(cleanName(personName(i.representante)))}</small>` : ''}</span><strong>${fmtNum(i.percentual)}% <small class="data-detail">≈ ${brlEstimate(data.posicao.valor_usd * i.percentual / 100)}</small></strong></div>`).join('')}${current ? `<div class="data-row"><span>Guardiões</span><strong>${(current.guardioes || []).map(personName).map(cleanName).map(esc).join(', ')}</strong></div>` : ''}${current && !frozen ? `<div class="form-actions">${button('Cancelar sucessão', 'revokeInstruction', 'danger')}</div><p class="help-text">Cancelar revoga a instrução vigente. O histórico continua guardado e você pode criar outra quando quiser.</p>` : ''}</div>
       <div class="card"><div class="card-head"><div><h2>Histórico de versões</h2><p>As versões anteriores permanecem disponíveis para consulta.</p></div></div>${versions || '<p class="muted small">Nenhuma versão publicada.</p>'}</div>
       <div class="card" id="instructionCard"><div class="card-head"><div><h2>${creating ? 'Criar sucessão' : 'Alterar sucessão (nova versão)'}</h2><p>${creating ? 'Indique quem recebe e quanto, e escolha três pessoas de confiança para confirmar o evento.' : 'A versão atual continua no histórico; a nova passa a valer quando você salvar.'}</p></div></div>${frozen ? `<div class="notice warning"><span class="notice-icon">!</span><div><strong>Instrução congelada.</strong> Há um caso aberto: a versão vigente no evento é a que vale, e nenhuma alteração entra até o caso terminar.</div></div>` : ''}<form data-form="newInstruction"><fieldset class="instruction-fields" ${frozen?'disabled':''}><legend class="form-step">1. Quem recebe</legend><div id="beneficiaryRows">${draft.map(item=>beneficiaryRow(item)).join('')}</div><button type="button" class="button button-outline mt-12" data-action="addBeneficiary">+ Adicionar beneficiário</button><div class="notice mt-16" id="percentNotice" role="status">Soma dos percentuais: ${fmtNum(draft.reduce((n,i)=>n+Number(i.percentual),0))}%.</div></fieldset>
       <fieldset class="instruction-fields mt-16" ${frozen?'disabled':''}><legend class="form-step">2. Pessoas de confiança (guardiões)</legend><p class="muted small">Escolha <strong>três</strong>. Elas confirmam o falecimento (2 de 3 bastam em Aurora e Bruma) e não podem ser beneficiárias. Aparecem só pessoas do seu círculo (${esc(familyName(me.familia))}).</p><div class="guard-grid" id="guardGrid">${guardOptions}</div><p class="help-text" id="guardCount" role="status"></p></fieldset>
@@ -787,7 +787,7 @@
 
   function beneficiaryOptions(selected, adultOnly = false) {
     const me = personaInfo(state.persona);
-    const people = state.personas.filter(p=>p.tipo==='cliente' && p.chave!==state.persona && !OWNERS.includes(p.chave) && (!me.familia || personaInfo(p.chave).familia===me.familia) && (!adultOnly || p.idade>=18));
+    const people = state.personas.filter(p=>p.tipo==='cliente' && p.chave!==state.persona && (!adultOnly || p.idade>=18)).sort((x,y)=>Number(personaInfo(y.chave).familia===me.familia)-Number(personaInfo(x.chave).familia===me.familia));
     return '<option value="">Selecione uma pessoa</option>'+people.map(p=>`<option value="${esc(p.chave)}" ${p.chave===selected?'selected':''}>${esc(cleanName(p.nome))}${!adultOnly && p.idade<18?' (menor de idade)':''}</option>`).join('');
   }
   function beneficiaryRow(item = {}) {
@@ -832,6 +832,7 @@
     if (indications.some(i=>!Number.isFinite(i.percentual)||i.percentual<=0||Math.abs(i.percentual*100-Math.round(i.percentual*100))>1e-6)||indications.reduce((n,i)=>n+Math.round(i.percentual*100),0)!==10000) throw new Error('Os percentuais positivos devem somar exatamente 100%.');
     if (guards.length!==3 || new Set(guards).size!==3) throw new Error('Selecione três guardiões distintos.');
     if (guards.some(g=>keys.includes(g))) throw new Error('Guardiões não podem ser beneficiários da mesma instrução.');
+    if (guards.some(g=>people.find(p=>p.chave===g)?.idade<18)) throw new Error('Guardiões devem ser maiores de idade.');
     for(const i of indications) {
       const b=people.find(p=>p.chave===i.beneficiario), r=people.find(p=>p.chave===i.representante);
       if(b?.idade<18 && !i.representante) throw new Error('Indique um representante legal para '+b.nome+'.');
@@ -950,7 +951,7 @@
     const head = `<tr><th scope="col">Pessoa</th>${c.versoes.map(v => `<th scope="col">v${v.versao}${v.versao === c.versao_congelada ? ' <span class="pill info">vigente no evento</span>' : ''}</th>`).join('')}</tr>`;
     const rows = people.map(k => { const cells = c.versoes.map(v => { const i = v.indicacoes.find(x => x.beneficiario === k); return i ? `${fmtNum(i.percentual)}%${i.representante ? ` <small>(rep. ${esc(cleanName(personName(i.representante)))})</small>` : ''}` : '—'; }); const changed = new Set(cells).size > 1; return `<tr class="${changed ? 'changed' : ''}${k === c.autor ? ' author' : ''}"><th scope="row">${esc(cleanName(personName(k)))}${k === c.autor ? ' <small>(quem contesta)</small>' : ''}</th>${cells.map(x => `<td>${x}</td>`).join('')}</tr>`; }).join('');
     const guards = `<tr><th scope="row">Guardiões</th>${c.versoes.map(v => `<td>${v.guardioes.map(personName).map(cleanName).map(esc).join(', ')}</td>`).join('')}</tr>`;
-    return `<div class="table-wrap mt-12"><table class="diff-table"><thead>${head}</thead><tbody>${rows}${guards}</tbody></table></div>`;
+    return `<div class="table-wrap mt-12" tabindex="0" role="region" aria-label="Comparação das versões da instrução"><table class="diff-table"><thead>${head}</thead><tbody>${rows}${guards}</tbody></table></div>`;
   }
   async function renderAnalyst() {
     const data = await api('/analista/fila');
@@ -994,7 +995,7 @@
       <div class="card"><div class="flex-between"><h2>Verificações</h2>${button('Atualizar verificações', 'refresh', 'outline', 'data-page="audit"')}</div><div class="form-actions">${button('Verificar integridade', 'verifyAudit', 'dark')}${button('Simular adulteração', 'tamperAudit', 'danger')}</div><p class="help-text mt-12">A adulteração é uma ação de demonstração: simula alguém com acesso ao banco alterando uma linha antiga. Depois, verifique a integridade.</p></div>
       <div class="card"><div class="card-head"><div><h2>Invariantes do sistema</h2><p>Regras de consistência conferidas independentemente.</p></div>${badge(inv.ok ? 'Todas válidas' : `${violated.size} com violação`, inv.ok ? 'success' : 'danger')}</div><div class="step-list">${invariants}</div></div>
       <div class="card"><div class="card-head"><div><h2>Âncora pública</h2><p>Rede de teste Sepolia · ${anchor.ativa ? 'configurada' : 'não configurada'}</p></div>${badge(anchor.ativa ? 'Ativa' : 'Desativada', anchor.ativa ? 'success' : 'warning')}</div><p class="muted small">${anchor.ativa ? 'O hash da trilha pode ser publicado na rede de teste.' : 'Sem configuração de rede, a tela informa a indisponibilidade sem interromper o sistema.'}</p>${button('Ancorar hash agora', 'anchorAudit', 'outline', anchor.ativa ? '' : 'disabled')}</div>
-      <div class="card"><div class="card-head"><div><h2>Eventos da trilha</h2><p>Até 500 registros, mais recentes primeiro, sem dados pessoais.</p></div>${badge(`${fmtNum(events.length)} registros`, 'info')}</div><form data-form="auditFilter" class="form-actions"><label for="auditCase">Filtrar por número do caso</label><input id="auditCase" type="number" min="1" step="1" name="caseId" value="${esc(state.auditCase)}" placeholder="Todos"><button class="button button-outline" type="submit">Filtrar</button></form><div class="table-wrap"><table><thead><tr><th>#</th><th>Data</th><th>Papel</th><th>Evento</th><th>De → para</th><th>Hash</th></tr></thead><tbody>${rows || '<tr><td colspan="6">Nenhum registro.</td></tr>'}</tbody></table></div></div>`;
+      <div class="card"><div class="card-head"><div><h2>Eventos da trilha</h2><p>Até 500 registros, mais recentes primeiro, sem dados pessoais.</p></div>${badge(`${fmtNum(events.length)} registros`, 'info')}</div><form data-form="auditFilter" class="form-actions"><label for="auditCase">Filtrar por número do caso</label><input id="auditCase" type="number" min="1" step="1" name="caseId" value="${esc(state.auditCase)}" placeholder="Todos"><button class="button button-outline" type="submit">Filtrar</button></form><div class="table-wrap" tabindex="0" role="region" aria-label="Tabela de eventos da auditoria"><table><thead><tr><th>#</th><th>Data</th><th>Papel</th><th>Evento</th><th>De → para</th><th>Hash</th></tr></thead><tbody>${rows || '<tr><td colspan="6">Nenhum registro.</td></tr>'}</tbody></table></div></div>`;
     return shell('Auditoria e integridade', 'Consulte a trilha só-inserção, verifique a cadeia de hash e confira as invariantes.', content, 'audit', 'Transparência');
   }
 
@@ -1057,13 +1058,13 @@
       const parada = p?.parada_em;
       const active = state.tour?.jornada === j.id && state.sandbox === state.tourSandboxes?.[j.id];
       const steps = j.passos.map((s,i)=>`<li class="${i < done ? 'done' : i === done ? 'next' : ''}"><strong>${i+1}. ${esc(s.persona?cleanName(personName(s.persona)):'Sistema')}</strong><p>${esc(s.descricao)}</p><small>${s.espera?.status >= 400 ? 'A regra deve recusar (resposta esperada ' + s.espera.status + ')' : 'Deve dar certo'}</small></li>`).join('');
-      return `<article class="journey-run ${active ? 'is-active' : ''}"><div class="journey-run-head"><h3>${esc(j.titulo)}</h3>${badge(p?.concluida ? 'Concluída' : p ? `Passo ${done} de ${j.passos.length}` : 'Não iniciada', p?.concluida ? 'success' : p ? 'info' : 'muted')}</div><p class="small muted">${esc(j.resumo)}</p><div class="progress-track" role="progressbar" aria-label="Passos concluídos de ${esc(j.titulo)}" aria-valuemin="0" aria-valuemax="${j.passos.length}" aria-valuenow="${done}"><span style="width:${done/Math.max(1,j.passos.length)*100}%"></span></div>${parada ? `<div class="notice warning mt-12"><div>O passo ${parada.n} não saiu como o roteiro espera. Tente de novo ou recomece a jornada.</div></div>` : ''}${p?.concluida ? '<p class="help-text">Jornada concluída. Explore as telas ou recomece.</p>' : next ? `<p class="journey-next"><span>Próximo passo</span>${esc(next.descricao || '')}${next.persona_nome ? ` <small>· ${esc(cleanName(next.persona_nome))}</small>` : ''}</p>` : ''}<div class="form-actions">${p?.concluida ? '' : button(`${glyph('play')} ${p ? 'Executar próximo passo' : 'Começar'}`, 'tourNext:' + j.id, 'dark')}${p ? button('Recomeçar', 'tourRestart:' + j.id, 'outline') : ''}</div><details><summary>Ver roteiro completo (${j.passos.length} passos)</summary><ol class="tour-list">${steps}</ol></details></article>`;
+      return `<article class="journey-run ${active ? 'is-active' : ''}"><div class="journey-run-head"><h3>${esc(j.titulo)}</h3>${badge(p?.concluida ? 'Concluída' : p ? `Passo ${done} de ${j.passos.length}` : 'Não iniciada', p?.concluida ? 'success' : p ? 'info' : 'muted')}</div><div class="progress-track" role="progressbar" aria-label="Passos concluídos de ${esc(j.titulo)}" aria-valuemin="0" aria-valuemax="${j.passos.length}" aria-valuenow="${done}"><span style="width:${done/Math.max(1,j.passos.length)*100}%"></span></div>${parada ? `<div class="notice warning mt-12"><div>O passo ${parada.n} não saiu como o roteiro espera. Recomece a jornada em uma nova sandbox.</div></div>` : ''}${p?.concluida ? '<p class="help-text">Jornada concluída. Explore as telas ou recomece.</p>' : p && next ? `<p class="journey-next"><span>Próximo passo</span>${esc(next.descricao || '')}${next.persona_nome ? ` <small>· ${esc(cleanName(next.persona_nome))}</small>` : ''}</p>` : ''}<div class="form-actions">${p?.concluida ? '' : button(`${glyph('play')} ${p ? 'Executar próximo passo' : 'Começar'}`, 'tourNext:' + j.id, 'dark')}${p ? button('Recomeçar', 'tourRestart:' + j.id, 'outline') : ''}</div><details><summary>Ver roteiro completo (${j.passos.length} passos)</summary><p>${esc(j.resumo)}</p><ol class="tour-list">${steps}</ol></details></article>`;
     }).join('');
-    const people = byFamily(state.personas.map(p => p.chave)).map(([f, ks]) => `<div class="persona-family"><h3>${esc(familyName(f))}</h3><div class="persona-grid">${ks.map(k => `<button class="persona-tile ${state.persona === k ? 'is-current' : ''}" data-action="switchPersona:${k}">${avatar(k)}<span><strong>${esc(cleanName(personName(k)))}</strong><small>${esc(personaInfo(k).papel)}</small></span></button>`).join('')}</div></div>`).join('');
-    const content = `<div class="card start-card" id="comeceAqui"><div class="card-head"><div><div class="section-kicker">Comece aqui</div><h2>Assista à demonstração contar a história</h2><p>Cada clique executa um passo de verdade no servidor, com as mesmas regras e permissões de uma chamada normal. A tela troca sozinha para a pessoa e a página do passo, e o painel mostra o que aconteceu, inclusive as recusas esperadas.</p></div></div><div class="journey-runs">${cards}</div></div>
-      <div class="card"><div class="card-head"><div><h2>Ou explore por conta própria</h2><p>Escolha quem você quer ser. Cada pessoa abre na tela em que age na história.</p></div></div>${people}</div>
+    const content = `<div class="card"><h2>Entrar com conta de teste</h2><label for="demoAccount">Pessoa fictícia</label><form data-form="demoAccount" class="form-actions"><select id="demoAccount" name="persona">${personaOptions()}</select><button class="button button-dark">Acessar conta</button></form></div>
+      <div class="card start-card" id="comeceAqui"><h2>Jornadas guiadas</h2><div class="journey-runs">${cards}</div></div>
+      <details class="card advanced"><summary>Ferramentas do sandbox</summary>
       <div class="card"><div class="card-head"><div><h2>Relógio da demonstração</h2><p>Horário de Brasília · permite avançar prazos sem esperar.</p></div>${badge(`${fmtNum(clock.adiantado_em_dias || 0)} dias adiantados`, 'info')}</div><div class="data-row"><span>Agora (Brasília)</span><strong>${fmtDate(clock.agora_brasilia)}</strong></div><div class="form-actions">${button('+1 dia', 'advanceClock:1', 'outline')}${button('+7 dias', 'advanceClock:7', 'outline')}${button('+30 dias', 'advanceClock:30', 'outline')}${button('Voltar ao presente', 'resetClock', 'light')}</div></div>
-      <div class="card"><div class="card-head"><div><h2>Rotinas do sistema</h2><p>Tarefas que rodam sozinhas num sistema real; aqui você dispara quando quiser.</p></div></div><div class="form-actions">${button('Verificar inatividade', 'checkInactivity', 'outline')}${button('Abrir busca ativa', 'runActiveSearch', 'outline')}</div></div>
+      <div class="card"><div class="card-head"><div><h2>Rotinas do sistema</h2><p>Tarefas que rodam sozinhas num sistema real; aqui você dispara quando quiser.</p></div></div><div class="form-actions">${button('Verificar inatividade', 'checkInactivity', 'outline')}${button('Abrir busca ativa', 'runActiveSearch', 'outline')}</div></div></details>
       <details class="card advanced"><summary>Avançado</summary><div class="data-row"><span>Identificador da sandbox</span><strong class="hash">${esc(state.sandbox)}</strong></div><div class="data-row"><span>Expira em</span><strong>${state.expiresAt?esc(fmtDate(state.expiresAt)):'Data não informada pela API'}</strong></div><div class="form-actions">${button('Criar nova sandbox', 'createSandbox', 'outline')}${button('Limpar sandboxes expiradas', 'cleanSandboxes', 'outline')}</div><p class="help-text">A limpeza também roda sozinha no servidor a cada 30 minutos.</p></details>
       <div class="notice warning mt-16"><span class="notice-icon">!</span><div>O ambiente de demonstração não deve receber documentos verdadeiros, dados pessoais, chaves ou informações financeiras reais.</div></div>`;
     return shell('Ambiente de demonstração', 'Assista às jornadas passo a passo ou explore com qualquer pessoa da história.', content, 'demo', 'Demonstração');
@@ -1073,7 +1074,7 @@
   function tourResultLine(t) {
     if (!t?.ultimo) return '';
     const u = t.ultimo;
-    if (!u.confere) return `<div class="tour-result warn"><strong>⚠ O resultado não é o que o roteiro espera.</strong><p>${esc(u.mensagem || '')}</p>${u.divergencias?.length ? `<ul>${u.divergencias.map(d => `<li>${esc(d)}</li>`).join('')}</ul>` : ''}<p>A jornada não avançou. Tente o passo de novo ou recomece.</p></div>`;
+    if (!u.confere) return `<div class="tour-result warn"><strong>⚠ O resultado não é o que o roteiro espera.</strong><p>${esc(u.mensagem || '')}</p>${u.divergencias?.length ? `<ul>${u.divergencias.map(d => `<li>${esc(d)}</li>`).join('')}</ul>` : ''}<p>A jornada não avançou. Por segurança, recomece em uma nova sandbox; a tentativa anterior pode ter produzido efeitos.</p></div>`;
     if (u.status >= 400) return `<div class="tour-result refused"><strong>✋ Recusado, como a regra manda</strong><p>${esc(u.descricao)}</p>${u.mensagem ? `<p class="tour-why">“${esc(u.mensagem)}”</p>` : ''}</div>`;
     return `<div class="tour-result ok"><strong>✓ ${esc(u.descricao)}</strong>${u.resumo ? `<p>${esc(u.resumo)}</p>` : ''}</div>`;
   }
@@ -1092,7 +1093,7 @@
     host.classList.remove('is-mini');
     host.hidden = false;
     const pct = Math.round((t.feitos || 0) / Math.max(1, t.total) * 100);
-    host.innerHTML = `<div class="tour-panel-head"><div><span class="tour-kicker">Modo apresentação</span><strong>${esc(t.titulo)}</strong></div><button type="button" class="toast-close" data-action="tourHide" aria-label="Esconder painel do tour">×</button></div><div class="progress-track" role="progressbar" aria-label="Progresso da jornada" aria-valuemin="0" aria-valuemax="${t.total}" aria-valuenow="${t.feitos || 0}"><span style="width:${pct}%"></span></div><p class="tour-count">Passo ${t.feitos || 0} de ${t.total}${t.ultimo?.persona ? ` · agindo como ${esc(cleanName(personName(t.ultimo.persona)))}` : ''}</p>${tourResultLine(t)}${t.ultimo?.fala ? `<blockquote class="tour-fala">${esc(t.ultimo.fala)}</blockquote>` : ''}${t.concluida ? '<p class="tour-next"><strong>Jornada concluída.</strong></p>' : t.proximo_passo ? `<p class="tour-next"><span>Próximo:</span> ${esc(t.proximo_passo.descricao)}${t.proximo_passo.persona_nome ? ` <small>(${esc(cleanName(t.proximo_passo.persona_nome))})</small>` : ''}</p>` : ''}<div class="tour-actions">${t.concluida ? button('Ver as jornadas', 'demo', 'outline') : button(`${glyph('play')} ${t.ultimo && !t.ultimo.confere ? 'Tentar este passo de novo' : 'Executar próximo passo'}`, 'tourNext:' + t.jornada, 'dark', 'id="tourNextButton"')}${button('Recomeçar', 'tourRestart:' + t.jornada, 'light')}</div>`;
+    host.innerHTML = `<div class="tour-panel-head"><div><span class="tour-kicker">Modo apresentação</span><strong>${esc(t.titulo)}</strong></div><button type="button" class="toast-close" data-action="tourHide" aria-label="Esconder painel do tour">×</button></div><div class="progress-track" role="progressbar" aria-label="Progresso da jornada" aria-valuemin="0" aria-valuemax="${t.total}" aria-valuenow="${t.feitos || 0}"><span style="width:${pct}%"></span></div><p class="tour-count">Passo ${t.feitos || 0} de ${t.total}${t.ultimo?.persona ? ` · agindo como ${esc(cleanName(personName(t.ultimo.persona)))}` : ''}</p>${tourResultLine(t)}${t.ultimo?.fala ? `<blockquote class="tour-fala">${esc(t.ultimo.fala)}</blockquote>` : ''}${t.concluida ? '<p class="tour-next"><strong>Jornada concluída.</strong></p>' : t.proximo_passo ? `<p class="tour-next"><span>Próximo:</span> ${esc(t.proximo_passo.descricao)}${t.proximo_passo.persona_nome ? ` <small>(${esc(cleanName(t.proximo_passo.persona_nome))})</small>` : ''}</p>` : ''}<div class="tour-actions">${t.concluida ? button('Ver as jornadas', 'demo', 'outline') : t.ultimo && !t.ultimo.confere ? '' : button(`${glyph('play')} Executar próximo passo`, 'tourNext:' + t.jornada, 'dark', 'id="tourNextButton"')}${button('Recomeçar', 'tourRestart:' + t.jornada, 'light')}</div>`;
   }
   function stepSummary(r) {
     const corpo = r.resposta?.corpo || {};
@@ -1119,7 +1120,7 @@
       let sb = restart ? null : state.tourSandboxes?.[jornadaId];
       let n = 1;
       if (sb) {
-        try { const p = await api(`/demo/roteiro/${jornadaId}/progresso`, { noPersona: true, headers: { 'X-Sandbox': sb } }); n = p.iniciada ? p.proximo : 1; if (n == null) { toast('Esta jornada já terminou. Use “Recomeçar” para ver de novo.', 'info'); return; } }
+        try { const p = await api(`/demo/roteiro/${jornadaId}/progresso`, { noPersona: true, headers: { 'X-Sandbox': sb } }); n = p.iniciada ? p.proximo : 1; if (p.em_execucao != null) { toast('Há uma tentativa reservada. Recomece em uma nova sandbox para evitar repetição.', 'error'); return; } if (n == null) { toast('Esta jornada já terminou. Use “Recomeçar” para ver de novo.', 'info'); return; } }
         catch (e) { if ([404, 410].includes(e.status)) { sb = null; n = 1; } else throw e; }
       }
       const r = await api(`/demo/roteiro/${jornadaId}/passos/${n}`, { method: 'POST', noPersona: true, noSandbox: n === 1, headers: n === 1 ? {} : { 'X-Sandbox': sb }, timeout: 60000 });
@@ -1133,12 +1134,13 @@
       const v = r.variaveis || {};
       if (v.caso_id) state.caseId = Number(v.caso_id);
       const q = v.quinhao || v.quinhao_luca; if (q) state.quinhaoId = Number(q);
+      const rotaQuinhao = String(r.rota_chamada||'').match(/\/quinhoes\/(\d+)/); if(rotaQuinhao)state.quinhaoId=Number(rotaQuinhao[1]);
       if (r.passo?.persona) state.persona = r.passo.persona;
       const corpo = r.resposta?.corpo || {};
       state.tour = { jornada: jornadaId, titulo: r.titulo, sandbox: r.sandbox, total: r.total, feitos: r.confere ? r.n : r.n - 1, concluida: r.concluida, proximo_passo: r.proximo_passo, oculto: false,
         ultimo: { n: r.n, confere: r.confere, status: r.resposta?.status, descricao: r.passo?.descricao, persona: r.passo?.persona, fala: r.passo?.fala, mensagem: corpo.mensagem || '', divergencias: r.divergencias, resumo: stepSummary(r) } };
       state.refusal = null;
-      let tela = r.passo?.tela || 'demo';
+      let tela = r.confere ? r.passo?.tela || 'demo' : 'demo';
       // Depois de uma ação que deu certo, a tela mostra o RESULTADO (o protocolo criado, a escolha feita, o recibo).
       const deuCerto = r.confere && r.resposta?.status < 400 && r.passo?.metodo === 'POST';
       if (deuCerto) tela = ({ reportDeath: 'protocol', access: 'quinhao', simulation: 'quinhao', executor: 'quinhao' })[tela] || tela;
@@ -1180,48 +1182,6 @@
 
   // ------------------------------------------------------------------ máquinas de estados como diagrama
   const MACHINE_TITLES = { instrucao: 'Instrução do titular', caso: 'Caso (comunicado de falecimento)', quinhao: 'Quinhão de cada beneficiário' };
-  const MACHINE_LAYOUT = {
-    instrucao: { cols: 3, rows: 2, pos: { RASCUNHO: [0,0], VIGENTE: [1,0], SUBSTITUIDA: [2,0], REVOGADA: [2,1] } },
-    caso: { cols: 5, rows: 2, pos: { COMUNICADO:[0,0], AGUARDANDO_CONFIRMACOES:[1,0], EVENTO_CONFIRMADO:[2,0], EM_PARTILHA:[3,0], ENCERRADO:[4,0], ANALISE_HUMANA:[1,1], ARQUIVADO:[2,1], SUSPENSO:[3,1], REVOGADO:[4,1] } },
-    quinhao: { cols: 6, rows: 3, pos: { LOCALIZANDO:[0,0], NOTIFICADO:[1,0], EM_VERIFICACAO:[2,0], EM_ANALISE:[3,0], PRAZO_CONTESTACAO:[4,0], PRONTO:[5,0], PEDE_DOCUMENTOS:[2,1], EM_REVISAO:[3,1], NEGADO:[4,1], EXECUTADO:[5,1], CONTESTADO:[1,2], REVOGADO:[5,2] } },
-  };
-  const SHORT_ACTION = { publicar:'publicar', substituir:'nova versão', revogar:'revogar', aceitar_documentos_evento:'docs aceitos', confirmar_evento:'k confirmações', impasse:'impasse', arquivar:'arquivar', abrir_partilha:'abre partilha', encerrar:'todos finais', suspender:'contestação', retomar:'decisão', notificar:'avisar', verificar_identidade:'identidade', analisar:'analisar', emitir_parecer:'parecer', concluir_revisao:'revisão', dispensar_revisao:'dispensa', negar:'negar', expirar_prazo:'prazo venceu', executar:'executar', decidir_procedente:'procedente', retomar_analise:'improcedente', retomar_notificacao:'improcedente', contestar:'contestar' };
-  const FINAL_STATES = new Set(['SUBSTITUIDA','REVOGADA','ENCERRADO','REVOGADO','ARQUIVADO','EXECUTADO','NEGADO']);
-  // As transições "revogar" (prova de vida) e "contestar" saem de quase todo estado: viram uma nota, não setas.
-  const NOTE_ACTIONS = { caso: ['revogar'], quinhao: ['revogar', 'contestar'] };
-  function machineSvg(name, rows, current) {
-    const lay = MACHINE_LAYOUT[name];
-    const states = [...new Set(rows.flatMap(r => [r.de, ...(r.para || [])]))];
-    const pos = {};
-    let extra = 0;
-    states.forEach(s => { pos[s] = lay?.pos[s] || [extra % 4, (lay?.rows || 1) + Math.floor(extra++ / 4)]; });
-    const cols = Math.max(lay?.cols || 1, ...Object.values(pos).map(p => p[0] + 1));
-    const nrows = Math.max(lay?.rows || 1, ...Object.values(pos).map(p => p[1] + 1));
-    const W = 178, H = 112, nw = 128, nh = 48, padX = 16, padY = 18;
-    const cx = s => padX + pos[s][0] * W + nw / 2, cy = s => padY + pos[s][1] * H + nh / 2;
-    const noted = NOTE_ACTIONS[name] || [];
-    const edges = [];
-    rows.forEach(r => (r.para || []).forEach(to => { if (!noted.includes(r.acao)) edges.push({ de: r.de, para: to, acao: r.acao }); }));
-    const pairs = new Set(edges.map(e => e.de + '>' + e.para));
-    const labels = [];
-    const edgeSvg = edges.map(e => {
-      const x1 = cx(e.de), y1 = cy(e.de), x2 = cx(e.para), y2 = cy(e.para);
-      const back = pairs.has(e.para + '>' + e.de);
-      const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
-      const off = back ? 10 : 0, nx = -dy / len * off, ny = dx / len * off;
-      // sai e chega na borda do retângulo
-      const clip = (x, y, tx, ty) => { const ux = tx - x, uy = ty - y; const t = Math.min(Math.abs((nw / 2) / (ux || 1e-9)), Math.abs((nh / 2) / (uy || 1e-9))); return [x + ux * t, y + uy * t]; };
-      const [sx, sy] = clip(x1 + nx, y1 + ny, x2 + nx, y2 + ny), [ex, ey] = clip(x2 + nx, y2 + ny, x1 + nx, y1 + ny);
-      const mx = (sx + ex) / 2 + nx * 1.6, my = (sy + ey) / 2 + ny * 1.6;
-      const label = SHORT_ACTION[e.acao] || humanize(e.acao).toLowerCase();
-      const active = current && e.de === current;
-      labels.push(`<text class="edge-label ${active ? 'edge-label-active' : ''}" x="${mx.toFixed(1)}" y="${(my + 3.5).toFixed(1)}" text-anchor="middle">${esc(label)}</text>`);
-      return `<g class="edge ${active ? 'edge-active' : ''}"><title>${esc(rotulo('acoes', e.acao))}: ${esc(est(name, e.de))} → ${esc(est(name, e.para))}</title><path d="M${sx.toFixed(1)},${sy.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}" marker-end="url(#arrow-${name})"/></g>`;
-    }).join('');
-    const nodeSvg = states.map(s => { const x = padX + pos[s][0] * W, y = padY + pos[s][1] * H; const nome = est(name, s).replace(/\s*\(.*\)$/, ''); const words = nome.split(' '); const lines = []; let line = ''; for (const w of words) { if ((line + ' ' + w).trim().length > 18) { lines.push(line.trim()); line = w; } else line += ' ' + w; } lines.push(line.trim()); return `<g class="node ${FINAL_STATES.has(s) ? 'node-final' : ''} ${s === current ? 'node-current' : ''}"><title>${esc(est(name, s))}</title><rect x="${x}" y="${y}" width="${nw}" height="${nh}" rx="10"/>${lines.slice(0, 2).map((l, i) => `<text x="${x + nw / 2}" y="${y + nh / 2 + (i - (Math.min(lines.length, 2) - 1) / 2) * 14 + 4}" text-anchor="middle">${esc(l)}</text>`).join('')}</g>`; }).join('');
-    const width = padX * 2 + (cols - 1) * W + nw, height = padY * 2 + (nrows - 1) * H + nh;
-    return `<svg class="machine-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Diagrama da máquina de estados: ${esc(MACHINE_TITLES[name] || humanize(name))}" style="max-width:${width}px;min-width:${Math.min(width, 640)}px"><defs><marker id="arrow-${name}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker></defs>${edgeSvg}${nodeSvg}${labels.join('')}</svg>`;
-  }
   async function renderMachines(){
     const data=await api('/maquinas',{noPersona:true});
     // Estado atual do caso/quinhão selecionado nesta sessão, para destacar no diagrama.
@@ -1231,9 +1191,11 @@
       if (state.caseId) { try { current.caso = (await api('/casos/' + state.caseId, who)).estado; } catch { /* sem acesso: sem destaque */ } }
       if (state.quinhaoId) { try { current.quinhao = (await api('/quinhoes/' + state.quinhaoId, who)).estado; } catch { /* idem */ } }
     }
-    const notes = { caso: 'De qualquer estado ativo, a prova de vida do titular leva a “Revogado”.', quinhao: 'Até “Pronto”, uma contestação leva a “Contestado”; a prova de vida leva a “Revogado”.' };
-    const cards=Object.entries(data).map(([name,rows])=>`<div class="card"><div class="card-head"><div><h2>${esc(MACHINE_TITLES[name] || humanize(name))}</h2>${current[name] ? `<p>Destacado: estado atual do ${name === 'caso' ? 'caso' : 'quinhão'} desta sessão (${esc(est(name, current[name]))}).</p>` : ''}</div></div><div class="machine-scroll">${machineSvg(name, rows, current[name])}</div>${notes[name] ? `<p class="help-text">${esc(notes[name])}</p>` : ''}<details><summary>Ver como lista (${rows.length} transições)</summary><div class="machine-list">${rows.map(r=>`<div class="machine-row"><span>${esc(est(name, r.de))}</span><small>${esc(rotulo('acoes', r.acao))} →</small><span>${esc((r.para||[]).map(x=>est(name, x)).join(' / '))}</span></div>`).join('')}</div></details></div>`).join('');
-    return shell('Máquinas de estados','Transições permitidas pelas regras do sistema. Nada muda de estado fora delas.',`<div class="machine-legend"><span class="legend-item"><i class="lg-node"></i>Estado</span><span class="legend-item"><i class="lg-final"></i>Estado final</span><span class="legend-item"><i class="lg-current"></i>Estado atual</span></div>${cards}`,'machines','Transparência');
+    const cards = Object.entries(data).map(([name, rows]) => {
+      const transitions = rows.map(row => `<tr><td>${esc(est(name, row.de))}</td><td>${esc(rotulo('acoes', row.acao))}</td><td>${esc(row.para.map(to => est(name, to)).join(' / '))}</td></tr>`).join('');
+      return `<details class="card advanced" ${name === 'instrucao' ? 'open' : ''}><summary>${esc(MACHINE_TITLES[name] || humanize(name))} · ${rows.length} transições</summary>${current[name] ? `<p>Estado atual: ${esc(est(name, current[name]))}</p>` : ''}<table class="transition-table"><thead><tr><th>Estado inicial</th><th>Ação</th><th>Estado seguinte</th></tr></thead><tbody>${transitions}</tbody></table></details>`;
+    }).join('');
+    return shell('Máquinas de estados', 'Selecione um registro para consultar as transições permitidas.', cards, 'machines', 'Transparência');
   }
   async function renderCases(){
     const rows=await api('/casos');
@@ -1259,7 +1221,7 @@
     if (!allowedPage(state.page) || (!state.sandbox && !isPublicPage(state.page))) state.page = profileHome();
     switch (state.page) {
       case 'home': return renderLanding();
-      case 'login': return renderLogin();
+      case 'login': return state.mode === 'sandbox' ? renderDemo() : renderLogin();
       case 'services': return renderServices();
       case 'faq': return renderFaq();
       case 'reportDeath': return renderReportDeath();
@@ -1340,35 +1302,35 @@
     }
   }
 
-  async function testLogin(role, key) {
-    if (!roleInfo[role] || !roleInfo[role].keys.includes(key)) throw new Error('Conta de teste indisponível para este perfil.');
-    if (!state.sandbox && !await createSandbox(true, 'home', false)) return;
-    if (!state.personas.some(p => p.chave === key)) throw new Error('Pessoa indisponível nesta sessão.');
-    state.mode = 'portal'; state.role = role; state.persona = key; state.accountEmail = 'teste:' + key;
-    state.caseId = null; state.quinhaoId = null; state.docs = []; state.tour = null;
-    const r = roleInfo[role];
-    state.page = r.pages.includes(state.loginTarget) ? state.loginTarget : r.home;
-    state.loginTarget = '';
-    toast(`Você entrou como ${cleanName(personName(key))} (conta de teste).`, 'success');
-  }
-
   async function doAction(action, element) {
     const [name, ...parts] = action.split(':');
     try {
+      if (name === 'enterArea') {
+        const role = roleInfo[parts[0]];
+        const account = readAccounts()[state.accountEmail];
+        if (state.mode !== 'portal' || !activeRole() || !account || account.key !== state.persona || !role?.keys.includes(account.key)) return;
+        state.role = parts[0];
+        return openPage(role.home);
+      }
       if (name === 'login') return openLogin(parts[0], parts[1] || '');
       if (name === 'authView') { state.authView=parts[0]==='register'?'register':'login'; return render(); }
       if (name === 'closeRefusal') { state.refusal = null; const slot = $('#refusalSlot'); if (slot) slot.innerHTML = ''; return; }
       if (name === 'copy') { const value = parts.join(':'); try { await navigator.clipboard.writeText(value); toast('Copiado.', 'success'); } catch { toast(value, 'info'); } return; }
       if (name === 'addBeneficiary' && state.page==='owner') { $('#beneficiaryRows').insertAdjacentHTML('beforeend',beneficiaryRow()); updateBeneficiaryRows(); return; }
       if (name === 'removeBeneficiary' && state.page==='owner') { const rows=$$('[data-beneficiary-row]'); if(rows.length>1) element.closest('[data-beneficiary-row]').remove(); updateBeneficiaryRows(); return; }
-      if (name === 'exitPortal') { state.mode = 'portal'; state.role = ''; state.accountEmail=''; state.page = 'home'; state.caseId = null; state.quinhaoId = null; state.tour = null; saveState(); return render(); }
+      if (name === 'exitPortal') {
+        if (state.mode === 'sandbox') {
+          storage.setItem('cd.demoSandbox', state.sandbox || '');
+          adoptSandbox(storage.getItem('cd.portalSandbox') || '', []);
+        }
+        state.mode = 'portal'; state.role = ''; state.accountEmail=''; state.page = 'home'; state.caseId = null; state.quinhaoId = null; state.tour = null; saveState(); return render(); }
       if (name === 'demo') return enterDemo();
-      if (name === 'startDemo') { await enterDemo(); const anchor = $('#comeceAqui'); anchor?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); return; }
-      if (name === 'tourStart' || name === 'tourRestart') return runTourStep(parts[0], true);
+      if (name === 'startDemo') return enterDemo();
+      if (name.startsWith('tour') && state.mode !== 'sandbox') return;
+      if (name === 'tourRestart') return runTourStep(parts[0], true);
       if (name === 'tourNext') return runTourStep(parts[0], false);
       if (name === 'tourHide') { if (state.tour) state.tour.oculto = true; saveState(); renderTourPanel(); return; }
       if (name === 'tourShow') { if (state.tour) state.tour.oculto = false; saveState(); renderTourPanel(); return; }
-      if (name === 'testLogin') { await testLogin(parts[0], parts[1]); saveState(); return render(); }
       if (pages.some(p => p.id === name) && !allowedPage(name)) return openPage(name);
       if (state.mode !== 'sandbox' && ['createSandbox','switchPersona','caseAssessor','advanceClock','resetClock','checkInactivity','runActiveSearch','cleanSandboxes','verifyAudit','tamperAudit','anchorAudit','ownerAs'].includes(name)) throw new Error('Ação disponível apenas no sandbox.');
       switch (name) {
@@ -1434,7 +1396,8 @@
           const yes = window.confirm('Simular adulteração na trilha desta sandbox? Esta ação é intencional e altera um registro fictício.'); if (!yes) return;
           await api('/demo/simular-adulteracao', { method: 'POST', body: {}, noPersona: true }); toast('Adulteração simulada. Clique em “Verificar integridade” para ver a falha.', 'info'); state.page = 'audit'; break;
         }
-        case 'anchorAudit': await api('/auditoria/ancorar', { method: 'POST', body: {} }); toast('Solicitação de ancoragem concluída.', 'success'); state.page = 'audit'; break;
+        case 'printDossier': window.print(); return;
+        case 'anchorAudit': await api('/auditoria/ancorar', { method: 'POST', body: {} }); toast('Transação enviada à Sepolia. A confirmação na rede ainda está pendente.', 'info'); state.page = 'audit'; break;
         case 'useCode': {
           const code=parts[0];state.page='access';await render();const field=$('#accessCode');if(field){field.value=code;field.focus();}return;
         }
@@ -1452,7 +1415,7 @@
         case 'marketCodes':{const rows=await api('/mercado/codigos',{noPersona:true});$('#marketCodes').innerHTML='<div class="data-list mt-12">'+rows.map(r=>'<div class="data-row"><span><strong>'+esc(r.codigo)+' · '+esc(MERCADO_REGRAS[r.nome]||humanize(r.nome))+'</strong><small class="data-detail">'+esc(r.motivo)+'</small></span></div>').join('')+'</div>';return;}
         case 'loadWallets': {
           const wallets = await api('/mercado/carteiras', { noPersona: true });
-          const host = $('#walletList'); if (host) host.innerHTML = `<div class="table-wrap mt-12"><table><thead><tr><th>Carteira</th><th>Aprovação</th></tr></thead><tbody>${wallets.map((w, i) => `<tr><td>${copyChip(w.endereco)}</td><td>${badge(w.aprovada?'Aprovada':'Não aprovada',w.aprovada?'success':'warning')}${state.mode==='sandbox'&&state.personas.find(p=>p.chave===state.persona)?.tipo==='analista'?`<form data-form="walletApproval" data-address="${esc(w.endereco)}"><label class="sr-only" for="motivo-${i}">Motivo</label><input id="motivo-${i}" name="motivo" required placeholder="Motivo (ex.: cadastro_concluido)"><button type="submit" value="${w.aprovada?'false':'true'}" class="button button-outline">${w.aprovada?'Reprovar':'Aprovar'}</button></form>`:''}</td></tr>`).join('')}</tbody></table></div>`;
+          const host = $('#walletList'); if (host) host.innerHTML = `<div class="table-wrap mt-12" tabindex="0" role="region" aria-label="Tabela de carteiras"><table><thead><tr><th>Carteira</th><th>Aprovação</th></tr></thead><tbody>${wallets.map((w, i) => `<tr><td>${copyChip(w.endereco)}</td><td>${badge(w.aprovada?'Aprovada':'Não aprovada',w.aprovada?'success':'warning')}${state.mode==='sandbox'&&state.personas.find(p=>p.chave===state.persona)?.tipo==='analista'?`<form data-form="walletApproval" data-address="${esc(w.endereco)}"><label class="sr-only" for="motivo-${i}">Motivo</label><input id="motivo-${i}" name="motivo" required placeholder="Motivo (ex.: cadastro_concluido)"><button type="submit" value="${w.aprovada?'false':'true'}" class="button button-outline">${w.aprovada?'Reprovar':'Aprovar'}</button></form>`:''}</td></tr>`).join('')}</tbody></table></div>`;
           return;
         }
         default: if (pages.some(p => p.id === name)) state.page = name; else return;
@@ -1481,18 +1444,21 @@
     const get = key => fd.get(key);
     try {
       switch (form.dataset.form) {
+        case 'demoAccount':
+          if (state.mode !== 'sandbox' || !state.personas.some(p => p.chave === get('persona'))) return;
+          return doAction('switchPersona:' + get('persona'));
         case 'portalRegister':
         case 'portalLogin': {
           const email=normalizeEmail(get('email')), password=String(get('password')||'');
-          const role=roleInfo[state.loginRole];
+          const [inviteRole, inviteKey] = String(get('invite') || '').split(':');
           const account=form.dataset.form==='portalRegister'
-            ? await registerAccount(email,password,String(get('confirmation')||''),get('persona'),state.loginRole)
-            : await authenticateAccount(email,password,state.loginRole);
+            ? await registerAccount(email,password,String(get('confirmation')||''),inviteKey,inviteRole)
+            : await authenticateAccount(email,password);
           if (!state.sandbox && !await createSandbox(true, 'home', false)) return;
           if (!state.personas.some(p => p.chave === account.key)) throw new Error('Vínculo indisponível nesta sessão.');
           state.mode = 'portal'; state.role = account.role; state.persona = account.key; state.accountEmail=email;
           state.caseId = null; state.quinhaoId = null; state.docs = [];
-          state.page = role.pages.includes(state.loginTarget) ? state.loginTarget : role.home;
+          state.page = roleInfo[account.role].pages.includes(state.loginTarget) ? state.loginTarget : 'home';
           state.loginTarget = ''; toast(form.dataset.form==='portalRegister'?'Conta criada. Bem-vindo ao portal!':'Acesso autorizado.','success'); break;
         }
         case 'reportDeath': {
@@ -1508,7 +1474,8 @@
           state.caseId = result.caso_id; saveState(); toast(`Comunicado registrado. Protocolo ${result.protocolo}.`, 'success'); state.page = 'protocol'; break;
         }
         case 'publicBeneficiary': {
-          const problem = validatePublicContact(get('nome'), get('data_nascimento'));
+          const email = normalizeEmail(get('email'));
+          const problem = validatePublicContact(get('nome'), get('data_nascimento')) || (!testEmail(email) && ['email', 'Informe um e-mail de teste, como maria@cartorio.test.']);
           const error = $('#publicError');
           if (problem) {
             const [field, message] = problem;
@@ -1518,7 +1485,7 @@
           }
           if (error) { error.hidden = true; error.textContent = ''; }
           $$('[aria-invalid]', form).forEach(el => el.removeAttribute('aria-invalid'));
-          const result = await api('/publico/sou-beneficiario', { method: 'POST', body: { nome: String(get('nome')).trim().replace(/\s+/g, ' '), data_nascimento: get('data_nascimento') }, noSandbox: true, noPersona: true });
+          const result = await api('/publico/sou-beneficiario', { method: 'POST', body: { nome: String(get('nome')).trim().replace(/\s+/g, ' '), data_nascimento: get('data_nascimento'), email }, noSandbox: true, noPersona: true });
           toast(result.mensagem, 'success'); form.reset(); return;
         }
         case 'access': {
@@ -1536,6 +1503,7 @@
         }
         case 'choice': {
           const id = Number(form.dataset.id); const saida = get('saida');
+          if (!saida) throw new Error('Selecione uma forma de recebimento antes de confirmar.');
           await api(`/quinhoes/${id}/escolha`, { method: 'POST', body: { saida } });
           toast('Escolha registrada. A execução depende das demais condições.', 'success'); state.quinhaoId = id; state.page = 'quinhao'; break;
         }

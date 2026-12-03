@@ -125,6 +125,8 @@ def test_venda_do_quinhao_da_sofia_de_ponta_a_ponta(demo):
     d = ex.detalhes
     assert d["preco_por_cota_usd"] == 9.75 and d["bruto_venda_usd"] == 29250.0
     assert d["spread_usd"] == 292.5 and d["tarifa_usd"] == 10.0 and d["liquido_usd"] == 28947.5
+    assert "US$ 9,75" in d["explicacao"] and "US$ 28.947,50" in d["explicacao"]
+    assert d["desagio_percentual"] == 2.5
     assert d["comprador"] == _carteira(demo, "ines")["endereco"]
     assert _carteira(demo, "sofia")["centavos"] == 2_894_750
     assert _carteira(demo, "ines")["cotas"] == 5000 and _carteira(demo, "ines")["centavos"] == 10_000_000 - 2_925_000

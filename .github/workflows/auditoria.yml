@@ -1,0 +1,231 @@
+name: Auditoria de compatibilidade
+on:
+  push:
+    branches: [main, auditoria-final]
+  pull_request:
+    branches: [main, auditoria-final]
+  schedule:
+    # Intervalos de 6–7 minutos, sem o pico do minuto zero.
+    - cron: '3,10,17,23,30,37,43,50,57 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: auditoria-compat-${{ github.event_name == 'pull_request' && github.ref || 'repositorio' }}
+  cancel-in-progress: false
+
+jobs:
+  compatibilidade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Baixar candidata sem credenciais persistentes
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/auditoria-final') && github.sha || 'front-integrado' }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Identificar versões e mudanças upstream
+        id: comparar
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENTO: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --no-recurse-submodules https://github.com/dugrossi/HackathonGlina.git +refs/heads/main:refs/remotes/upstream/main
+          candidato=$(git rev-parse HEAD)
+          oficial=$(git rev-parse refs/remotes/upstream/main)
+          base=$(git merge-base HEAD "$oficial")
+          echo "candidato=$candidato" >> "$GITHUB_OUTPUT"
+          echo "oficial=$oficial" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Compatibilidade entre versões"
+            echo "- Evento: $EVENTO"
+            echo "- Candidata: $candidato"
+            echo "- Oficial: $oficial"
+            echo "- Base comum: $base"
+            echo "### Alterações do oficial desde a base"
+            echo '~~~'
+            git diff --name-status "$base" "$oficial"
+            echo '~~~'
+            echo "### Alterações da candidata desde a base"
+            echo '~~~'
+            git diff --name-status "$base" "$candidato"
+            echo '~~~'
+            echo "### Branches oficiais (inventário)"
+            echo '~~~'
+            git ls-remote --heads https://github.com/dugrossi/HackathonGlina.git
+            echo '~~~'
+            echo "### Pull requests abertos no oficial (inventário, não executados)"
+            echo '~~~'
+            gh api --paginate 'repos/dugrossi/HackathonGlina/pulls?state=open&per_page=100' --jq '.[] | [.number, .head.sha, .base.ref] | @tsv' || echo 'Não foi possível consultar os PRs.'
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Inventariar contribuições do Luigi e verificar conflitos textuais
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --no-recurse-submodules https://github.com/LuigiBerzaghi/HackathonGlina-luigi.git '+refs/heads/*:refs/remotes/luigi/*'
+          {
+            echo '### Fork Luigi — inventário e compatibilidade textual'
+            echo '| Branch | SHA | Commits exclusivos do oficial | Integração textual com candidata |'
+            echo '|---|---|---|---|'
+            while IFS= read -r ref; do
+              sha=$(git rev-parse "$ref")
+              exclusivos=$(git rev-list --count "refs/remotes/upstream/main..$ref")
+              if git merge-base --is-ancestor "$ref" HEAD; then
+                resultado='Já contida'
+              elif git merge-tree --write-tree HEAD "$ref" > /tmp/cartorio-luigi-merge.txt 2>&1; then
+                resultado='Sem conflitos textuais'
+              else
+                resultado='Conflito ou falha de simulação; revisar'
+              fi
+              # Nomes de branches são dados externos; remover caracteres de formatação da tabela.
+              nome=$(printf '%s' "${ref#refs/remotes/luigi/}" | tr -cd 'a-zA-Z0-9._/-')
+              printf '| %s | %s | %s | %s |\n' "$nome" "$sha" "$exclusivos" "$resultado"
+            done < <(git for-each-ref --format='%(refname)' refs/remotes/luigi/)
+            echo 'PRs abertos no Luigi:'
+            echo '~~~'
+            gh api --paginate 'repos/LuigiBerzaghi/HackathonGlina-luigi/pulls?state=open&per_page=100' --jq '.[] | [.number, .head.sha, .base.ref] | @tsv' || echo 'Não foi possível consultar os PRs.'
+            echo '~~~'
+            echo 'Este inventário não executa código do Luigi nem certifica compatibilidade funcional. O CI abaixo valida a candidata com o main oficial.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Reutilizar apenas validação bem-sucedida do mesmo par
+        if: github.event_name == 'schedule'
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/cartorio-auditoria-ok
+          key: auditoria-v1-${{ github.workflow_sha }}-${{ steps.comparar.outputs.candidato }}-${{ steps.comparar.outputs.oficial }}
+
+      - name: Simular integração local sem publicar
+        id: integrar
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git merge-base --is-ancestor refs/remotes/upstream/main HEAD; then
+            echo 'A candidata já contém o main oficial.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            if ! git -c user.name='Auditoria CI' -c user.email='auditoria@example.invalid' merge --no-commit --no-ff refs/remotes/upstream/main; then
+              {
+                echo '### Conflito ou falha na integração simulada'
+                echo '~~~'
+                git status --short
+                git diff --name-only --diff-filter=U
+                echo '~~~'
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            echo 'Integração simulada sem conflitos textuais; iniciando testes.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          node-version: '22'
+      - uses: foundry-rs/foundry-toolchain@v1
+        if: steps.cache.outputs.cache-hit != 'true'
+
+      - name: Backend e transições
+        id: backend
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install -r requirements-dev.txt -r requirements-ancora.txt
+          python -m compileall -q app
+          python -m pytest -q
+
+      - name: Frontend e distribuição
+        id: frontend
+        if: "!cancelled() && steps.integrar.outcome == 'success'"
+        run: |
+          node --check frontend/src/app.js
+          node frontend/tests/startup.mjs
+          diff -r frontend/src frontend/dist
+
+      - name: Contratos e invariantes
+        id: contratos
+        if: "!cancelled() && steps.integrar.outcome == 'success'"
+        working-directory: contracts
+        run: forge test -vv
+
+      - name: Navegador com API real
+        id: navegador
+        if: "!cancelled() && steps.integrar.outcome == 'success' && steps.backend.outcome == 'success'"
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-package-lock --prefix frontend playwright@1.51.1 axe-core@4.10.3
+          frontend/node_modules/.bin/playwright install --with-deps chromium
+          DATABASE_URL=sqlite:///./audit-browser.db uvicorn app.main:app --host 127.0.0.1 --port 8765 > server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" || true' EXIT
+          ready=false
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/api/saude; then ready=true; break; fi
+            sleep 1
+          done
+          test "$ready" = true
+          node frontend/tests/browser.mjs
+
+      - name: Registrar sucesso para a mesma combinação de commits
+        if: success() && github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/cartorio-auditoria-ok"
+          printf '%s\n' "$GITHUB_RUN_ID" > "$RUNNER_TEMP/cartorio-auditoria-ok/run"
+      - uses: actions/cache/save@v4
+        if: success() && github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/cartorio-auditoria-ok
+          key: auditoria-v1-${{ github.workflow_sha }}-${{ steps.comparar.outputs.candidato }}-${{ steps.comparar.outputs.oficial }}
+
+      - name: Resumo da execução
+        if: always()
+        env:
+          CACHE: ${{ steps.cache.outputs.cache-hit }}
+          INTEGRACAO: ${{ steps.integrar.outcome }}
+          BACKEND: ${{ steps.backend.outcome }}
+          FRONTEND: ${{ steps.frontend.outcome }}
+          CONTRATOS: ${{ steps.contratos.outcome }}
+          NAVEGADOR: ${{ steps.navegador.outcome }}
+        run: |
+          {
+            echo '### Resultado'
+            if [ "$CACHE" = true ]; then
+              echo "Par de commits já aprovado na execução $(cat "$RUNNER_TEMP/cartorio-auditoria-ok/run"). Testes não repetidos."
+            else
+              echo '| Etapa | Resultado |'
+              echo '|---|---|'
+              echo "| Integração local | $INTEGRACAO |"
+              echo "| Backend | $BACKEND |"
+              echo "| Frontend | $FRONTEND |"
+              echo "| Contratos | $CONTRATOS |"
+              echo "| Navegador | $NAVEGADOR |"
+            fi
+            echo 'Nenhuma alteração publicada no código. Testes não substituem revisão humana.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: auditoria-diagnostico
+          path: |
+            server.log
+            frontend/tests/browser-failure.png
+            frontend/tests/accessibility-report.json
+          if-no-files-found: ignore
+          retention-days: 3
