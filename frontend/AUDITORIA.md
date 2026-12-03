@@ -20,18 +20,15 @@ Substitui a versão de 02/12. Reflete o front desta branch e a API da `main` do 
   (`passo.tela`; depois de uma ação que deu certo, a tela do resultado: protocolo, quinhão, recibo).
 - O painel "Modo apresentação" mostra o resultado de cada passo: ✓ quando dá certo, ✋ quando a regra recusa como o
   roteiro espera (com a mensagem e o cartão "Por que não deu" na tela) e ⚠ quando o resultado diverge.
-- **A jornada só avança quando o passo confere** (correção no servidor): uma divergência fica no histórico e o próximo
-  clique repete o mesmo passo.
-- **Trava de concorrência:** o servidor renova a trava do passo a cada 10 s enquanto ele roda (batimento). Um passo
-  lento não é executado duas vezes; só a trava sem batimento há mais de 60 s (servidor caiu) é liberada. No mesmo
-  processo, um segundo clique é recusado na hora.
+- O servidor registra o resultado divergente e interrompe a jornada. Use **Recomeçar** para executar uma nova cópia desde o primeiro passo.
+- A reserva persistida impede duas execuções do mesmo passo. Se houver interrupção e o resultado ficar incerto, consulte o progresso e recomece em uma nova cópia.
 
 ## Acesso de teste (checklist 9.2-A)
 
 - A página inicial dá acesso ao portal por e-mail. A escolha do perfil vinculado vem após o login.
 - “Experimentar agora no sandbox” abre as contas de teste e as três jornadas guiadas.
 - Autenticação: X-Persona é simulação; as contas do portal ficam só no navegador (PBKDF2 com sal). Em produção:
-  código de uso único, identidade verificada e autorização no servidor. A adulteração da trilha só existe no sandbox e
+  entrega do convite por canal verificado, identidade verificada e autorização no servidor. A adulteração da trilha só existe no sandbox e
   depende de `DEMO_MODE=1` no servidor. Não use dados reais.
 
 ## Conferido

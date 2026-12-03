@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: front-integrado
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Saúde e identidade dos arquivos públicos (somente GET)
         shell: bash

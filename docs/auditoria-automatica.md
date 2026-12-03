@@ -16,4 +16,4 @@ Cada execução, inclusive quando o cache da candidata é usado, consulta as bra
 
 ## Candidata integrada
 
-A partir desta revisão, o monitor agendado na `main` da fork verifica `front-integrado` (base Luigi + melhorias Davi) com o `main` oficial e inventaria as branches do Luigi. `auditoria-final` continua preservada como candidata anterior e tem seu próprio CI por push. A troca do alvo de monitoramento não equivale a aprovação, merge ou publicação da candidata.
+Nos pushes e pull requests, o checkout usa o SHA do evento. Na execução agendada do repositório oficial, usa o SHA da branch padrão. O monitor agendado na `main` da fork verifica `front-integrado` (base Luigi + melhorias Davi) com o `main` oficial e inventaria as branches do Luigi. `auditoria-final` continua preservada como candidata anterior e tem seu próprio CI por push. A troca do alvo de monitoramento não equivale a aprovação, merge ou publicação da candidata.

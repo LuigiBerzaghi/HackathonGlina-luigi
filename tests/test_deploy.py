@@ -53,4 +53,4 @@ def test_cache_nao_reutiliza_sessao_expirada(tmp_path):
     assert relogio.headers["cache-control"] == "no-store"
     assert api.get("/").headers["cache-control"] == "no-cache"
     assert api.get("/app.js").headers["cache-control"] == "no-cache"
-    assert "/app.js?v=20261203-sandbox-8" in api.get("/").text
+    assert "/app.js?v=20261203-convites-9" in api.get("/").text

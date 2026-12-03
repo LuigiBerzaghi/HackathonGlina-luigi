@@ -5,19 +5,22 @@ A permissão é conferida NO SERVIDOR, em cada ação, a partir da persona.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
+import secrets
 from datetime import date
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from app.api.erros_http import RESPOSTAS_ERRO, ErroOut
 from app.db import transacao
-from app.dominio import estados
-from app.dominio.erros import PermissaoNegada, RegraViolada
+from app.dominio import estados, rotulos
+from app.dominio.erros import PermissaoNegada, RegraViolada, SandboxExpirado
+from app.models import ConvitePortal, Pessoa
 from app.motor import parecer as motor_parecer
 from app.motor import regras as motor_regras
 from app.servicos import auditoria, cartorio, consultas, mercado, relogio, sandboxes, seeds
@@ -222,6 +225,48 @@ def criar_sandbox(request: Request):
         sandboxes.conferir_limite(s, origem)
         sb = seeds.criar_sandbox(s, origem_hash=origem)
         return {"sandbox": sb, **consultas.expiracao(s, sb), "personas": consultas.personas(s, sb)}
+
+
+class AceitarConviteIn(BaseModel):
+    codigo: str = Field(min_length=1, max_length=128)
+    email: str = Field(min_length=1, max_length=160)
+
+
+def _resumo_convite(codigo: str) -> str:
+    return hashlib.sha256(codigo.encode()).hexdigest()
+
+
+@r.post("/demo/convites", tags=["demo"], summary="Simula a entrega do convite individual à pessoa fictícia")
+def emitir_convite(request: Request, sb: str = SB, persona: str = PERSONA):
+    def emitir(s, ator):
+        if not demo_ativa() or ator.tipo != "cliente":
+            raise PermissaoNegada("Convites de teste estão disponíveis para clientes no sandbox.")
+        sandboxes.conferir_ativo(s, sb)
+        codigo = secrets.token_urlsafe(24)
+        s.merge(ConvitePortal(pessoa_id=ator.id, sandbox_id=sb, resumo=_resumo_convite(codigo)))
+        auditoria.registrar(s, sb, objeto="convite_portal", acao="emitir_convite", papel=ator.tipo, ator_id=ator.id)
+        return {"codigo": codigo, "email": ator.email}
+    return _acao(request, sb, persona, "emitir_convite", "convite_portal", emitir)
+
+
+@r.post("/portal/convites/aceitar", tags=["publico"], summary="Resolve o vínculo fictício de um convite de uso único")
+def aceitar_convite(corpo: AceitarConviteIn, request: Request):
+    with transacao(_f(request)) as s:
+        convite = s.scalar(select(ConvitePortal).where(ConvitePortal.resumo == _resumo_convite(corpo.codigo)))
+        pessoa = s.get(Pessoa, convite.pessoa_id) if convite else None
+        if not pessoa or corpo.email.strip().lower() != pessoa.email:
+            raise RegraViolada("Confira o e-mail e o código do convite. Se já foi usado, gere outro no sandbox.",
+                               regra="convite_invalido")
+        try:
+            sandboxes.conferir_ativo(s, convite.sandbox_id)
+        except SandboxExpirado as erro:
+            raise RegraViolada("O convite expirou. Gere outro no sandbox.", regra="convite_invalido") from erro
+        tela = rotulos.PERSONAS[pessoa.chave][1]
+        papel = "owner" if tela == "owner" else "guardian" if tela == "guardian" or pessoa.chave == "joana" else "citizen"
+        auditoria.registrar(s, convite.sandbox_id, objeto="convite_portal", acao="aceitar_convite",
+                            papel=pessoa.tipo, ator_id=pessoa.id)
+        s.delete(convite)
+        return {"key": pessoa.chave, "role": papel}
 
 
 @r.get("/demo/personas", tags=["demo"])

@@ -60,6 +60,8 @@ ESTADOS = {
 
 # Ações: as das máquinas de estados (transicionar) e as gravadas direto na trilha (auditoria.registrar).
 ACOES = {
+    "emitir_convite": "Convite de cadastro emitido",
+    "aceitar_convite": "Convite de cadastro utilizado",
     # instrução
     "publicar": "Instrução publicada",
     "substituir": "Instrução substituída por nova versão",
@@ -128,6 +130,7 @@ PREFIXOS_ACAO = {"recusado:": "Tentativa recusada: "}
 
 # Nomes das ações pedidas à API (os usados em "recusado:<acao>").
 ACOES_DA_API = {
+    "emitir_convite": "emitir convite de cadastro",
     "publicar_instrucao": "publicar instrução",
     "revogar_instrucao": "revogar instrução",
     "provar_vida": "provar que está vivo",

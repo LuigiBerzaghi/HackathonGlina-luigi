@@ -70,7 +70,7 @@ async function checkStartup(source) {
   const recurring = fixture({'cd.sandbox':'antigo','cd.mode':'sandbox','cd.page':'demo'},{...ready,'/api/demo/relogio':{httpStatus:410,mensagem:'Expirado'}});
   await recurring.app.loadSession();
   assert(!recurring.root.innerHTML.includes('page-loading')&&recurring.root.innerHTML.includes('Tentar novamente')&&recurring.calls.filter(p=>p==='/api/demo/sandbox').length===1,'410 repetido deixou carregamento infinito');
-  const fresh = fixture();
+  const fresh = fixture({}, {'/api/portal/convites/aceitar':{role:'owner',key:'antonio'}});
   await fresh.app.loadSession();
   assert(fresh.root.innerHTML.includes('Proteja o futuro.'),'Página inicial não renderizou');
   assert(fresh.calls.length === 0,'Página pública depende da API');
@@ -89,14 +89,14 @@ async function checkStartup(source) {
   let rejected=false;try{fresh.app.validateIndications([{...single[0],representante:null}],guards,people)}catch{rejected=true}assert(rejected,'Menor sem representante aceito');
   fresh.app.state.sandbox='teste';fresh.app.state.mode='sandbox';assert(fresh.app.renderLanding().includes('Início do sandbox'),'Início do sandbox incorreto');
   fresh.app.state.authView='register';assert(fresh.app.renderLogin().includes('Confirmar senha'),'Tela cadastro ausente');
-  const account=await fresh.app.registerAccount('novo@cartorio.test','senha-de-teste','senha-de-teste','antonio','owner');
+  const account=await fresh.app.registerAccount('novo@cartorio.test','senha-de-teste','senha-de-teste','convite-individual');
   assert(account.digest!=='senha-de-teste' && account.salt.length===32,'Credencial armazenada incorretamente');
   assert((await fresh.app.authenticateAccount('novo@cartorio.test','senha-de-teste','owner')).key==='antonio','Login falhou');
   for (const [password,role] of [['senha-incorreta','owner'],['senha-de-teste','citizen']]) {
     let denied=false;try{await fresh.app.authenticateAccount('novo@cartorio.test',password,role)}catch{denied=true}
     assert(denied,'Credenciais indevidas foram aceitas');
   }
-  let duplicate=false;try{await fresh.app.registerAccount('novo@cartorio.test','senha-de-teste','senha-de-teste','antonio','owner')}catch{duplicate=true}
+  let duplicate=false;try{await fresh.app.registerAccount('novo@cartorio.test','senha-de-teste','senha-de-teste','convite-individual')}catch{duplicate=true}
   assert(duplicate,'Cadastro duplicado aceito');
 
   const offer={id:4,estado:'ABERTA',disponivel:true,sucessao:true,vendedor:'0xA',recebedor:'0xB',quantidade:3000,faixa:{piso_usd:9.50,referencia_usd:9.75,cotacao_tela_usd:10},historico:[{proposta_id:8,comprador:'0xC',preco_por_cota_usd:9.75,estado:'PENDENTE'}]};
