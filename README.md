@@ -331,6 +331,8 @@ Cada evento registra: caso, ator, papel, ação, instante, estado anterior e nov
 
 **Dados pessoais ficam fora da trilha:** só IDs, códigos de ação, estados, versões e hashes. Nunca documentos, textos livres (motivos, notas, instruções individuais), IPs ou tokens (OWASP Logging Cheat Sheet).
 
+**Implantação em Sepolia:** o [roteiro de deploy](contracts/demo/implantar-sepolia.sh) e as [instruções de implantação](docs/implantacao-sepolia.md) preparam a publicação dos cinco contratos, conferem os recibos e geram links do Etherscan. A publicação efetiva depende de carteira de teste financiada e configuração segura; os endereços ainda não foram gerados.
+
 **Âncora na Sepolia (opcional):** o contrato `AncoraAuditoria` ([`contracts/`](contracts/README.md)) emite `Ancorado(bytes32 hash, string sandbox)`. `POST /api/auditoria/ancorar` publica o último hash da trilha do sandbox. A âncora só liga com três variáveis de ambiente, só assina em rede de teste (chainId 11155111) e recusa trilha adulterada. Sem configuração, responde "âncora desativada". Nenhum dado pessoal vai para a rede.
 
 ---
@@ -690,7 +692,7 @@ Antes da submissão, a equipe deverá confirmar se houve uso de outras ferrament
 | **Davi Henrique Vianna Braum** | Frontend — desenvolvimento da interface, experiência do usuário, responsividade, acessibilidade e identidade visual. |
 | **Eduardo Grossi Prequero** | Testes e colaboração transversal — validação dos fluxos, identificação de falhas e apoio às demais etapas do desenvolvimento. |
 
-**Hacklab Glina 2026 — Desafio 06: Cartório Digital.** A equipe confirma a obtenção do bônus de 10 pontos relativo ao check-in da live de 27/11/2026.
+**Hacklab Glina 2026 — Desafio 06: Cartório Digital.** A equipe confirma que está definitivamente formada na plataforma e que obteve o bônus de 10 pontos relativo ao check-in da live de 27/11/2026.
 
 **Referências:**
 - [OWASP Authorization Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)
