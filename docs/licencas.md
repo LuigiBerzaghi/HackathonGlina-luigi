@@ -99,3 +99,7 @@ As bibliotecas dos contratos estão **copiadas** em `contracts/lib/`, só os arq
 | Foundry (ferramenta, não vai junto) | 1.5.1 | MIT ou Apache-2.0 | https://github.com/foundry-rs/foundry |
 
 Nada copyleft. Os contratos do projeto são MIT (`// SPDX-License-Identifier: MIT`).
+
+## Tipografia do portal
+
+Open Sans Regular e Bold, edição Apache-2.0 do pacote Debian fonts-open-sans. Dados tipográficos © 2010–2011 Google Corporation. Os arquivos locais foram convertidos para WOFF com subconjunto latino. A atribuição e a licença acompanham os arquivos em frontend/src/fonts.

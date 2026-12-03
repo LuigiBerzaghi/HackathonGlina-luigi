@@ -64,3 +64,18 @@ def test_cache_nao_reutiliza_sessao_expirada(tmp_path):
     assert javascript.status_code == 200
     assert javascript.headers["cache-control"] == "no-cache"
     assert javascript.text == (RAIZ / "frontend" / "src" / "app.js").read_text(encoding="utf-8")
+
+
+def test_titular_do_portal_tem_posicao_propria(tmp_path):
+    api = TestClient(criar_app(f"sqlite:///{tmp_path / 'titular.db'}"))
+    pedido = {"nome": "Maria Exemplo", "jurisdicao": "B", "chave_pedido": "a" * 32}
+    resposta = api.post("/api/portal/titulares", json=pedido)
+    assert resposta.status_code == 200, resposta.text
+    dados = resposta.json()
+    assert [p["nome"] for p in dados["personas"]] == ["Maria Exemplo"]
+    assert api.post("/api/portal/titulares", json=pedido).json()["sandbox"] == dados["sandbox"]
+    outro = api.post("/api/portal/titulares", json={**pedido, "chave_pedido": "b" * 32}).json()
+    assert outro["sandbox"] != dados["sandbox"]
+    headers = {"X-Sandbox": dados["sandbox"], "X-Persona": "titular-portal"}
+    sucessao = api.get("/api/titular/sucessao", headers=headers).json()
+    assert sucessao["historico"] == [] and sucessao["posicao"]["cotas"] == 0
