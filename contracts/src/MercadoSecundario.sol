@@ -193,7 +193,16 @@ contract MercadoSecundario is AccessControl, ReentrancyGuard {
     /// @notice Qualquer carteira aprovada põe cotas à venda. As cotas ficam reservadas até cancelar ou liquidar.
     function ofertar(uint256 quantidade) external returns (uint256 id) {
         cota.reservar(msg.sender, quantidade, false);
+        _exigirVendaCobreCustos(msg.sender, quantidade);
         id = _novaOferta(msg.sender, msg.sender, quantidade, false, bytes32(0));
+    }
+
+    /// @dev Oferta comum: se nem no piso da faixa o valor cobre spread e tarifa, nenhuma proposta válida seria
+    ///      possível (código 27 na proposta). Recusa já na oferta. Não vale para a oferta de sucessão.
+    function _exigirVendaCobreCustos(address vendedor, uint256 quantidade) internal view {
+        (uint256 piso,,) = faixaDePreco(vendedor);
+        (,,, uint256 liquido) = simularLiquidacao(piso, quantidade);
+        if (liquido == 0) Bloqueios.bloquear(Bloqueios.VALOR_MENOR_QUE_CUSTOS);
     }
 
     /// @notice O cartório põe à venda o quinhão de um beneficiário que escolheu vender no secundário.

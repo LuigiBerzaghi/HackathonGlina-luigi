@@ -180,6 +180,15 @@ def test_mercado_comum_oferta_proposta_aceite_liquidacao_com_historico(demo):
     assert [h["proposta_id"] for h in hist] == [p1, p2] and hist[1]["estado"] == "LIQUIDADA"
 
 
+def test_oferta_comum_abaixo_do_minimo_e_recusada_na_oferta(demo):
+    # Inês já passou da carência: piso = tela (US$ 10,00); com spread de 1 % e tarifa de US$ 10,00 o mínimo é 2 cotas
+    assert demo.a("ines", lambda s, a: mercado.minha_carteira(s, demo.sb, a))["oferta_minima_cotas"] == 2
+    e = _bloqueio(demo, "ines", lambda s, a: mercado.ofertar(s, demo.sb, a, 1), m.VALOR_MENOR_QUE_CUSTOS)
+    assert e.contexto.get("minimo_cotas") == 2
+    assert demo.a("ines", lambda s, a: mercado.minha_carteira(s, demo.sb, a))["reservado_em_ofertas"] == 0  # nada ficou reservado
+    demo.a("ines", lambda s, a: mercado.ofertar(s, demo.sb, a, 2))
+
+
 def test_mercado_comum_sem_dolares_nao_propoe(demo):
     _aprovar(demo, "otto")
     oid = demo.a("ines", lambda s, a: mercado.ofertar(s, demo.sb, a, 500)).id

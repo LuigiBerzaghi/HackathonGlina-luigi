@@ -367,6 +367,18 @@ contract MercadoSecundarioTest is Base {
 
     // ================================================================= mercado comum entre clientes
 
+    function test_oferta_comum_que_nao_cobre_os_custos_e_recusada_ja_na_oferta() public {
+        // 1 cota a US$ 10,00 (ou menos) não cobre 1 % de spread + tarifa de US$ 10,00: nenhuma proposta valida seria possível
+        _exigeBloqueio(
+            ines,
+            address(mercado),
+            abi.encodeCall(MercadoSecundario.ofertar, (1)),
+            Bloqueios.VALOR_MENOR_QUE_CUSTOS
+        );
+        vm.prank(ines);
+        mercado.ofertar(2);
+    }
+
     function test_mercado_comum_oferta_proposta_aceite_liquidacao_com_historico() public {
         vm.prank(ines);
         uint256 ofertaId = mercado.ofertar(500);

@@ -69,6 +69,14 @@ def test_mesma_ordem_de_checagem_na_transferencia():
     assert [x for x in ordem_sol if x != "OK"] == ordem_py
 
 
+def test_cotas_minimas_cobrem_spread_e_tarifa():
+    """Com piso de US$ 10,00, spread de 1 % e tarifa de US$ 10,00: 1 cota não cobre, 2 cotas cobrem."""
+    assert m.cotas_minimas(1000, 100, 1000) == 2
+    assert m.cotas_minimas(920, 100, 1000) == 2
+    assert m.liquidacao(1000, 1, 100, 1000)[3] == 0 and m.liquidacao(1000, 2, 100, 1000)[3] > 0
+    assert m.cotas_minimas(0, 100, 1000) == 0
+
+
 def test_mesmas_contas_do_exemplo_numerico():
     """Os números que o teste Foundry confere (MercadoSecundario.t.sol) saem iguais daqui."""
     assert m.penalidade_residual_bps(15, 24, 800) == 500

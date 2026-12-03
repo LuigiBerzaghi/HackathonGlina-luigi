@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 # ------------------------------------------------------------------ códigos (iguais a Bloqueios.sol)
+# Dois blocos: 1 a 11 = transferência de cotas; 20 a 28 = mercado secundário. De 12 a 19 não há códigos.
 OK = 0
 REMETENTE_NAO_APROVADO = 1
 DESTINATARIO_NAO_APROVADO = 2
@@ -213,6 +214,17 @@ def liquidacao(preco_centavos: int, quantidade: int, spread_bps: int, tarifa_cen
     spread = bruto * spread_bps // 10_000
     liquido = bruto - spread - tarifa_centavos if bruto > spread + tarifa_centavos else 0
     return bruto, spread, tarifa_centavos, liquido
+
+
+def cotas_minimas(preco_centavos: int, spread_bps: int, tarifa_centavos: int, limite: int = 1_000_000) -> int:
+    """Menor quantidade de cotas cujo valor, a esse preço por cota, cobre spread e tarifa (líquido > 0).
+    Devolve 0 se nem `limite` cotas bastam (preço zero, por exemplo)."""
+    if preco_centavos <= 0:
+        return 0
+    for q in range(1, limite + 1):
+        if liquidacao(preco_centavos, q, spread_bps, tarifa_centavos)[3] > 0:
+            return q
+    return 0
 
 
 def checar_preco(preco_centavos: int, piso: int, teto: int) -> Bloqueio | None:

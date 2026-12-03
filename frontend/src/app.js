@@ -700,7 +700,7 @@
     return null;
   }
   async function renderPublicBeneficiary() {
-    const content = `<div class="card"><p class="card-subtitle">Se alguém indicou você em uma instrução de sucessão, o contato acontece pelos canais cadastrados por essa pessoa.</p><div class="notice"><span class="notice-icon">ⓘ</span><div>Não use dados pessoais reais: esta consulta é simulada, não armazena os dados e não envia mensagens. Em um serviço real, o contato usaria os canais do titular. Nunca confirme patrimônio a desconhecidos.</div></div><form data-form="publicBeneficiary" class="mt-20" novalidate><div class="form-grid"><div class="field full"><label for="publicName">Nome completo</label><input id="publicName" name="nome" type="text" required minlength="5" maxlength="180" autocomplete="name" placeholder="Digite seu nome completo" aria-describedby="publicNameHelp"><small id="publicNameHelp">Nome e sobrenome, só com letras.</small></div><div class="field"><label for="publicDob">Data de nascimento</label><input id="publicDob" name="data_nascimento" type="date" required min="1900-01-01" max="${todayIso()}" autocomplete="bday"></div><div class="field"><label for="publicEmail">E-mail de teste</label><input id="publicEmail" name="email" type="email" required maxlength="160" placeholder="maria@cartorio.test" aria-describedby="publicEmailHelp"><small id="publicEmailHelp">Exemplo para cadastro: maria@cartorio.test</small></div></div><p class="form-error" id="publicError" role="alert" hidden></p><div class="form-actions"><button class="button button-dark" type="submit">Enviar contato</button></div></form></div><div class="card"><h2>Já recebeu um código?</h2><p class="muted small">Acesse o portal com o código enviado pelo titular pelos canais cadastrados.</p>${button('Acessar com código', 'access', 'outline')}</div>`;
+    const content = `<div class="card"><p class="card-subtitle">Se alguém indicou você em uma instrução de sucessão, o contato acontece pelos canais cadastrados por essa pessoa.</p><div class="notice"><span class="notice-icon">ⓘ</span><div>Não use dados pessoais reais: esta consulta é simulada, não armazena os dados e não envia mensagens. Em um serviço real, o contato usaria os canais do titular. Nunca confirme patrimônio a desconhecidos.</div></div><form data-form="publicBeneficiary" class="mt-20" novalidate><div class="form-grid"><div class="field full"><label for="publicName">Nome completo</label><input id="publicName" name="nome" type="text" required minlength="5" maxlength="180" autocomplete="name" placeholder="Digite seu nome completo" aria-describedby="publicNameHelp"><small id="publicNameHelp">Nome e sobrenome, só com letras.</small></div><div class="field"><label for="publicDob">Data de nascimento</label><input id="publicDob" name="data_nascimento" type="date" required min="1900-01-01" max="${todayIso()}" autocomplete="bday"></div><div class="field"><label for="publicEmail">E-mail</label><input id="publicEmail" name="email" type="email" required maxlength="160" placeholder="maria@cartorio.test" aria-describedby="publicEmailHelp"><small id="publicEmailHelp">Exemplo para cadastro: maria@cartorio.test</small></div></div><p class="form-error" id="publicError" role="alert" hidden></p><div class="form-actions"><button class="button button-dark" type="submit">Enviar contato</button></div></form></div><div class="card"><h2>Já recebeu um código?</h2><p class="muted small">Acesse o portal com o código enviado pelo titular pelos canais cadastrados.</p>${button('Acessar com código', 'access', 'outline')}</div>`;
     return shell('Acho que sou beneficiário', 'Simule a solicitação usando apenas dados fictícios. A resposta será sempre a mesma, por segurança.', content, 'publicBeneficiary');
   }
 
@@ -901,10 +901,35 @@
       <label class="field">Número do documento<input name="documento" required maxlength="24"></label>
       <label class="field">Data de nascimento<input name="data_nascimento" type="date" required></label>
       <label class="field">Jurisdição de residência<select name="jurisdicao" required><option value="">Selecione</option>${options}</select></label>
-      <p class="help-text full">Informe pelo menos um contato fictício.</p>
-      <label class="field">E-mail<input type="email" name="email" maxlength="120"></label>
-      <label class="field">Telefone com DDD<input type="tel" name="telefone" maxlength="40"></label>
+      <div class="field full contact-picker" data-contact>
+        <span class="field-label" id="contact-label-${role}">Como avisar esta pessoa (contato fictício)</span>
+        <div class="contact-tabs" role="group" aria-labelledby="contact-label-${role}">
+          <button type="button" class="contact-tab" data-action="contactChannel:sms" data-contact-tab="sms" aria-pressed="false">SMS</button>
+          <button type="button" class="contact-tab" data-action="contactChannel:whatsapp" data-contact-tab="whatsapp" aria-pressed="false">WhatsApp</button>
+          <button type="button" class="contact-tab" data-action="contactChannel:email" data-contact-tab="email" aria-pressed="false">E-mail</button>
+        </div>
+        <label class="field" data-contact-field="email" hidden><span data-contact-label>E-mail</span><input type="email" name="email" maxlength="120" placeholder="nome@exemplo.com" disabled></label>
+        <label class="field" data-contact-field="telefone" hidden><span data-contact-label>Telefone com DDD</span><input type="tel" name="telefone" maxlength="40" inputmode="tel" placeholder="(11) 90000-0000" disabled></label>
+      </div>
     </div>`;
+  }
+  function setContactChannel(section, canal) {
+    const kind = canal === 'email' ? 'email' : 'telefone';
+    section.querySelectorAll('[data-contact-tab]').forEach(b => {
+      const on = b.dataset.contactTab === canal;
+      b.setAttribute('aria-pressed', String(on));
+      b.classList.toggle('selected', on);
+    });
+    section.querySelectorAll('[data-contact-field]').forEach(f => {
+      const on = f.dataset.contactField === kind, input = f.querySelector('input');
+      f.hidden = !on;
+      input.disabled = !on;
+      input.required = on;
+      if (!on) input.value = '';
+    });
+    const label = section.querySelector('[data-contact-field="telefone"] [data-contact-label]');
+    if (label) label.textContent = canal === 'whatsapp' ? 'WhatsApp com DDD' : 'Celular com DDD (SMS)';
+    section.querySelector(`[data-contact-field="${kind}"] input`).focus();
   }
 
   function readIndicatedPerson(container, role) {
@@ -912,8 +937,8 @@
     if (section.dataset.key) return section.dataset.key;
     const person = Object.fromEntries(Array.from(section.querySelectorAll('[name]'), el=>[el.name,el.value.trim()]));
     if (!person.email && !person.telefone) {
-      section.querySelector('[name=email]').focus();
-      throw new Error('Informe um e-mail ou telefone para ' + person.nome + '.');
+      section.querySelector('[data-contact-tab]').focus();
+      throw new Error('Escolha SMS, WhatsApp ou e-mail e informe o contato de ' + (person.nome || 'cada pessoa') + '.');
     }
     return person;
   }
@@ -1290,6 +1315,25 @@
     const f=o.faixa||{};
     return `<div class="card market-offer"><div class="card-head"><div><h2>${o.sucessao?'Quinhão à venda':'Oferta'} #${o.id} · ${fmtNum(o.quantidade)} cotas</h2><p>${o.sucessao?'Oferta de sucessão, feita pelo cartório':'Oferta comum'} · ${esc(o.disponivel?'Disponível para propostas':'Não disponível para novas propostas')}</p></div>${badge(est('oferta', o.estado),'info')}</div><div class="stat-grid"><div class="stat"><span>Piso (resgate hoje)</span><strong>${fmtUsd(f.piso_usd)}</strong></div><div class="stat"><span>Referência</span><strong>${fmtUsd(f.referencia_usd)}</strong></div><div class="stat"><span>Teto (cotação de tela)</span><strong>${fmtUsd(f.cotacao_tela_usd)}</strong></div></div><h3>Propostas</h3>${proposals||'<p class="muted small">Nenhuma proposta ainda.</p>'}${!fromShare&&o.estado==='ABERTA'&&o.disponivel&&address&&!mine&&!recipient?`<form data-form="marketPropose" data-id="${o.id}"><div class="field"><label for="price-${o.id}">Preço por cota (USD)</label><input id="price-${o.id}" name="price" type="number" min=".01" step=".01" required value="${esc(f.referencia_usd||'')}"><small>Entre ${fmtUsd(f.piso_usd)} e ${fmtUsd(f.cotacao_tela_usd)}.</small></div><div class="form-actions"><button type="submit" class="button button-dark">Propor compra</button></div></form>`:''}${active&&mine&&!o.sucessao?button('Cancelar oferta','marketCancelOffer:'+o.id,'danger'):''}${o.sucessao&&o.estado==='COMPROMETIDA'?'<p class="help-text">A venda só liquida quando o executor executar o quinhão, depois do parecer e do prazo de contestação.</p>':''}</div>`;
   }
+  // Limites para ofertar AGORA: mínimo = menor quantidade cujo valor cobre spread e tarifa mesmo no piso da faixa;
+  // máximo = cotas livres. Mesma conta de liquidacao() em app/motor/mercado.py (valores em centavos).
+  function offerLimits(market, wallet) {
+    const par = market.parametros || {}, f = wallet.carencia || {};
+    const piso = Number(f.piso_centavos) || 0;
+    const bps = Math.round((par.spread_percentual || 0) * 100), tarifa = Math.round((par.tarifa_usd || 0) * 100);
+    const max = Math.max(Number(wallet.livre) || 0, 0);
+    let min = 1;
+    while (piso && min < 1000000) { const bruto = piso * min; if (bruto > Math.floor(bruto * bps / 10000) + tarifa) break; min++; }
+    if (Number.isInteger(wallet.oferta_minima_cotas) && wallet.oferta_minima_cotas > 0) min = wallet.oferta_minima_cotas;
+    let motivo = '';
+    const dias = Number(wallet.dias_de_permanencia_faltando) || 0;
+    if (!wallet.aprovada) motivo = 'Sua carteira não está aprovada: só carteiras aprovadas podem ofertar.';
+    else if (wallet.em_sucessao) motivo = 'Sua carteira está em sucessão: só o cartório movimenta as cotas.';
+    else if (dias > 0) motivo = `Faltam ${dias} dia(s) de permanência mínima: ainda não é possível ofertar.`;
+    else if (max < 1) motivo = 'Você não tem cotas livres para ofertar.';
+    else if (max < min) motivo = `Você tem ${max} cota(s) livre(s), e o mínimo para a venda cobrir o spread e a tarifa agora é ${min}.`;
+    return { min, max, piso, spread: par.spread_percentual, tarifa: par.tarifa_usd, motivo };
+  }
   async function renderMarket() {
     const market = await api('/mercado');
     let wallet = null; try { wallet = await api('/mercado/minha-carteira'); } catch (e) { if (e.status !== 403) throw e; }
@@ -1297,8 +1341,18 @@
     const movements=(wallet?.movimentos||[]).map(m=>`<div class="data-row"><span>${esc(rotulo('movimentos_mercado', m.tipo))} · ${fmtDate(m.instante)}</span><strong>${m.entrada?'+':'−'}${m.ativo==='COTA'?fmtNum(m.quantidade)+' cotas':fmtUsd(m.quantidade)}</strong></div>`).join('');
     const warn = wallet && !wallet.aprovada ? `<div class="notice warning"><span class="notice-icon">!</span><div><strong>Sua carteira não está aprovada.</strong> Você pode tentar comprar: o sistema vai recusar e mostrar o motivo (o mesmo código de bloqueio do contrato). Só carteiras da lista de aprovados negociam.</div></div>` : '';
     const own=wallet?`<div class="card"><div class="card-head"><div><h2>Minha carteira · ${esc(cleanName(personName(state.persona)))}</h2><p>${copyChip(wallet.endereco)}</p></div>${badge(wallet.aprovada?'Carteira aprovada':'Não aprovada',wallet.aprovada?'success':'danger')}</div><div class="data-row"><span>Cotas livres</span><strong>${fmtNum(wallet.livre)}</strong></div><div class="data-row"><span>Reservadas em ofertas</span><strong>${fmtNum(wallet.reservado_em_ofertas)}</strong></div><div class="data-row"><span>Saldo em dólares de teste</span><strong>${fmtUsd(wallet.dolares_usd)}</strong></div><h3>Movimentos</h3>${movements||'<p class="muted small">Sem movimentos.</p>'}</div>`:'';
-    const operations=wallet?`<div class="card"><h2>Operações de carteira</h2><form data-form="marketOffer"><div class="field"><label for="offerCotas">Quantidade de cotas para oferta</label><input id="offerCotas" name="cotas" type="number" min="1" step="1" required></div><div class="form-actions"><button class="button button-dark" type="submit">Publicar oferta</button></div></form><form data-form="marketTransfer" class="mt-16"><div class="form-grid"><div class="field"><label for="transferPara">Carteira que recebe</label><input id="transferPara" name="para" required pattern="0x[0-9a-fA-F]{40}" placeholder="0x…"></div><div class="field"><label for="transferCotas">Quantidade de cotas</label><input id="transferCotas" name="cotas" type="number" min="1" step="1" required></div></div><div class="form-actions"><button class="button button-outline" type="submit" value="verify">Verificar transferência</button><button class="button button-dark" type="submit" value="send">Transferir</button></div><input type="hidden" name="de" value="${esc(wallet.endereco)}"><div id="transferResult"></div></form></div>`:'';
-    const simulation=`<div class="card"><h2>Simular preço</h2><form data-form="marketSimulation"><div class="form-grid"><div class="field full"><label for="simVendedor">Carteira de quem vende</label><input id="simVendedor" name="vendedor" value="${esc(wallet?.endereco||'')}" required></div><div class="field"><label for="simCotas">Cotas</label><input id="simCotas" name="cotas" type="number" min="1" step="1" required></div><div class="field"><label for="simPreco">Preço por cota (opcional)</label><input id="simPreco" name="preco_por_cota_usd" type="number" min=".01" step=".01"></div></div><div class="form-actions"><button class="button button-outline" type="submit">Simular</button></div></form><div id="marketResult"></div></div>`;
+    const lim=wallet?offerLimits(market,wallet):null;
+    const offerInfo=lim?(lim.motivo?`<p class="help-text offer-limits offer-blocked" role="alert">${esc(lim.motivo)}</p>`:`<p class="help-text offer-limits">Agora você pode ofertar de <strong>${fmtNum(lim.min)}</strong> a <strong>${fmtNum(lim.max)}</strong> cotas. Mínimo: abaixo disso o valor da venda, mesmo no menor preço da faixa (${fmtUsd(lim.piso/100)} por cota), não cobre o spread de ${fmtNum(lim.spread)}% e a tarifa de ${fmtUsd(lim.tarifa)}. Máximo: suas cotas livres.</p>`):'';
+    const operations=wallet?`<div class="card wallet-ops"><h2>Operações de carteira</h2>
+      <form data-form="marketOffer" class="wallet-op"><h3>Publicar oferta de venda</h3><div class="form-grid"><div class="field"><label for="offerCotas">Cotas à venda</label><input id="offerCotas" name="cotas" type="number" min="${lim.min}" max="${lim.max}" step="1" required ${lim.motivo?'disabled':''} aria-describedby="offerLimits"></div></div><div id="offerLimits">${offerInfo}</div><div class="form-actions"><button class="button button-dark" type="submit" ${lim.motivo?'disabled':''}>Publicar oferta</button></div></form>
+      <form data-form="marketTransfer" class="wallet-op"><h3>Transferir cotas para outra carteira</h3><div class="form-grid"><div class="field"><label for="transferPara">Carteira que recebe</label><input id="transferPara" name="para" required pattern="0x[0-9a-fA-F]{40}" placeholder="0x…"></div><div class="field"><label for="transferCotas">Cotas a transferir</label><input id="transferCotas" name="cotas" type="number" min="1" step="1" required></div></div><div class="form-actions"><button class="button button-outline" type="submit" value="verify">Verificar transferência</button><button class="button button-dark" type="submit" value="send">Transferir</button></div><input type="hidden" name="de" value="${esc(wallet.endereco)}"><div id="transferResult"></div></form></div>`:'';
+    // A faixa de preço depende da carência que falta nas cotas de quem vende. Só carteiras aprovadas, com o nome do dono
+    // (a lista de pessoas da demo já traz isso); a da pessoa escolhida no topo vem primeiro e já selecionada.
+    const donos = state.personas.filter(p => p.carteira?.aprovada)
+      .sort((x, y) => (y.chave === state.persona) - (x.chave === state.persona) || cleanName(x.nome).localeCompare(cleanName(y.nome), 'pt-BR'));
+    const walletOptions = (donos.some(p => p.chave === state.persona) ? '' : '<option value="" selected disabled>Selecione uma carteira</option>')
+      + donos.map(p => `<option value="${esc(p.carteira.endereco)}" ${p.chave === state.persona ? 'selected' : ''}>Carteira de ${esc(cleanName(p.nome))}${p.chave === state.persona ? ' (você)' : ''}</option>`).join('');
+    const simulation=`<div class="card"><h2>Simular preço</h2><form data-form="marketSimulation"><div class="form-grid"><div class="field full"><label for="simVendedor">Carteira de quem vende</label><select id="simVendedor" name="vendedor" required>${walletOptions}</select><small>A faixa de preço depende da carência que falta nas cotas de quem vende.</small></div><div class="field"><label for="simCotas">Cotas</label><input id="simCotas" name="cotas" type="number" min="1" step="1" required></div><div class="field"><label for="simPreco">Preço por cota (opcional)</label><input id="simPreco" name="preco_por_cota_usd" type="number" min=".01" step=".01"></div></div><div class="form-actions"><button class="button button-outline" type="submit">Simular</button></div></form><div id="marketResult"></div></div>`;
     const tecnico = `<details class="card bridge"><summary>Ponte com o Desafio 09 (técnico)</summary><p class="muted small">As mesmas regras dos contratos em Solidity (lista de aprovados, bloqueio da carteira em sucessão, faixa de preço). Útil para testar regra por regra.</p>${operations}${simulation}<div class="card"><h2>Carteiras e códigos de bloqueio</h2><div class="form-actions">${button('Consultar carteiras','loadWallets','outline')}${button('Códigos de bloqueio','marketCodes','outline')}</div><div id="walletList"></div><div id="marketCodes"></div></div></details>`;
     const content=`<div class="notice"><div><strong>Como funciona.</strong> Quem herdou cotas e escolheu vender recebe propostas de investidores com carteira aprovada. O preço fica entre o piso (o valor de resgate de hoje) e a cotação de tela; a venda só liquida quando o cartório executa o quinhão.<details class="inline-details"><summary>Como o preço é calculado</summary><p>${esc(market.regra_de_preco)}</p></details></div></div>${warn}<div class="stat-grid mt-16"><div class="stat"><span>Cotação de tela</span><strong>${fmtUsd(market.parametros.cotacao_tela_usd)}</strong></div><div class="stat"><span>Ofertas abertas</span><strong>${fmtNum((market.ofertas||[]).filter(o=>o.estado==='ABERTA').length)}</strong></div><div class="stat"><span>Carência</span><strong>${fmtNum(market.parametros.carencia_meses)} meses</strong></div></div>${own}${offers||'<div class="card"><p>Não há ofertas publicadas.</p></div>'}${tecnico}`;
     return shell('Mercado secundário','Consulte a carteira, negocie cotas e acompanhe propostas.',content,'market');
@@ -1443,6 +1497,9 @@
         return openPage(role.home);
       }
       if (name === 'login') return openLogin(parts[0], parts[1] || '');
+      if (name === 'contactChannel') {
+        return setContactChannel(element.closest('[data-person]'), parts[0]);
+      }
       if (name === 'replacePerson') {
         const section = element.closest('[data-person]');
         const parent = section.parentElement;
@@ -1579,7 +1636,7 @@
           const routes={marketAccept:'propostas/'+parts[0]+'/aceite',marketCancelProposal:'propostas/'+parts[0]+'/cancelamento',marketCancelOffer:'ofertas/'+parts[0]+'/cancelamento',marketSettle:'propostas/'+parts[0]+'/liquidacao'};
           await api('/mercado/'+routes[name],{method:'POST',body:{}});toast('Operação registrada.','success');break;
         }
-        case 'marketCodes':{const rows=await api('/mercado/codigos',{noPersona:true});$('#marketCodes').innerHTML='<div class="data-list mt-12">'+rows.map(r=>'<div class="data-row"><span><strong>'+esc(r.codigo)+' · '+esc(MERCADO_REGRAS[r.nome]||humanize(r.nome))+'</strong><small class="data-detail">'+esc(r.motivo)+'</small></span></div>').join('')+'</div>';return;}
+        case 'marketCodes':{const rows=await api('/mercado/codigos',{noPersona:true});const linha=r=>'<div class="data-row"><span><strong>'+esc(r.codigo)+' · '+esc(MERCADO_REGRAS[r.nome]||humanize(r.nome))+'</strong><small class="data-detail">'+esc(r.motivo)+'</small></span></div>';const grupo=(t,l)=>l.length?'<h3 class="mt-12">'+t+'</h3>'+l.map(linha).join(''):'';$('#marketCodes').innerHTML='<div class="data-list mt-12"><p class="help-text">Os números não são seguidos de propósito: de 1 a 11 ficam as regras de transferência de cotas e de 20 a 28 as do mercado secundário (preço, ofertas e propostas). Os números de 12 a 19 não são usados.</p>'+grupo('Transferência de cotas (1 a 11)',rows.filter(r=>r.codigo<=19))+grupo('Mercado secundário (20 a 28)',rows.filter(r=>r.codigo>=20))+'</div>';return;}
         case 'loadWallets': {
           const wallets = await api('/mercado/carteiras', { noPersona: true });
           const host = $('#walletList'); if (host) host.innerHTML = `<div class="table-wrap mt-12" tabindex="0" role="region" aria-label="Tabela de carteiras"><table><thead><tr><th>Carteira</th><th>Aprovação</th></tr></thead><tbody>${wallets.map((w, i) => `<tr><td>${copyChip(w.endereco)}</td><td>${badge(w.aprovada?'Aprovada':'Não aprovada',w.aprovada?'success':'warning')}${state.mode==='sandbox'&&state.personas.find(p=>p.chave===state.persona)?.tipo==='analista'?`<form data-form="walletApproval" data-address="${esc(w.endereco)}"><label class="sr-only" for="motivo-${i}">Motivo</label><input id="motivo-${i}" name="motivo" required placeholder="Motivo (ex.: cadastro_concluido)"><button type="submit" value="${w.aprovada?'false':'true'}" class="button button-outline">${w.aprovada?'Reprovar':'Aprovar'}</button></form>`:''}</td></tr>`).join('')}</tbody></table></div>`;
@@ -1786,7 +1843,7 @@
           await api('/regras',{method:'POST',headers:{'X-Persona':'ana'},body:{yaml:get('yaml')}});state.persona='ana';toast('Jurisdição cadastrada.','success');break;
         }
         case 'marketPropose': await api('/mercado/ofertas/'+form.dataset.id+'/propostas',{method:'POST',body:{preco_por_cota_usd:Number(get('price'))}});toast('Proposta registrada.','success');break;
-        case 'marketOffer': await api('/mercado/ofertas',{method:'POST',body:{cotas:Number(get('cotas'))}});toast('Oferta registrada.','success');break;
+        case 'marketOffer':{const lim=offerLimits(await api('/mercado'),await api('/mercado/minha-carteira'));const q=Number(get('cotas'));if(lim.motivo)throw new Error(lim.motivo);if(!Number.isInteger(q)||q<lim.min||q>lim.max)throw new Error('Quantidade fora do limite: ofereça entre '+lim.min+' e '+lim.max+' cotas agora.');await api('/mercado/ofertas',{method:'POST',body:{cotas:q}});toast('Oferta registrada.','success');break;}
         case 'marketTransfer':{
           const payload={para:get('para'),cotas:Number(get('cotas'))};
           if(form.dataset.submitAction==='verify'){const r=await api('/mercado/verificar',{method:'POST',body:{...payload,de:get('de')}});$('#transferResult').innerHTML=renderDetails(r);return;}

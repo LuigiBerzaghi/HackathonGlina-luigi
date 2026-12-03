@@ -124,6 +124,27 @@ No resgate, o fundo devolve caixa antes do prazo. A penalidade existe para compe
 - **Limite de concentração.** Nenhuma carteira comum passa de 10% das cotas.
 - **A estrutura ganha nos dois caminhos.** Spread e tarifa no secundário, taxa normal na subscrição.
 
+## Numeração dos códigos de bloqueio
+
+Os códigos de `Bloqueios.sol` (e de `app/motor/mercado.py`) ficam em dois blocos:
+
+| Faixa | O que cobre |
+|---|---|
+| **1 a 11** | Regras de transferência de cotas: carteira não aprovada, mercado pausado, sucessão, permanência, saldo, concentração, quantidade e referência de sucessão |
+| **20 a 28** | Regras do mercado secundário: preço fora da faixa, cotação desatualizada, oferta ou proposta indisponível, mesma carteira, saldo em dólares, valor menor que os custos e "só as partes" |
+
+Os números de **12 a 19 não são usados**: o salto separa os dois grupos e deixa espaço para novas regras de cada bloco. Os valores são parte do contrato (o teste de paridade os confere), então não se renumera. `GET /api/mercado/codigos` devolve os 20 códigos existentes.
+
+## Limites para ofertar cotas (tela do Mercado)
+
+Antes de publicar uma oferta, a tela mostra o intervalo permitido naquele momento e só deixa enviar uma quantidade dentro dele:
+
+- **Máximo:** as cotas livres da carteira (total menos as já reservadas em outras ofertas).
+- **Mínimo:** a menor quantidade em que o valor da venda, mesmo no **menor preço da faixa (o piso)**, ainda cobre o spread e a tarifa. Com os parâmetros da demo (spread de 1% e tarifa de US$ 10,00), o mínimo é 2 cotas. Com 1 cota, qualquer proposta seria recusada com o código 27 (valor menor que os custos).
+- Sem oferta possível (carteira não aprovada, em sucessão, permanência não cumprida ou sem cotas livres), o campo e o botão ficam desabilitados e a tela explica o motivo.
+
+A regra também vale no back end e no contrato: `POST /api/mercado/ofertas` (e `MercadoSecundario.ofertar`) recusa com o código **27** uma oferta comum abaixo do mínimo, antes de reservar qualquer cota, e a resposta traz `minimo_cotas`. `GET /api/mercado/minha-carteira` informa o mínimo atual em `oferta_minima_cotas`. A oferta de sucessão (`ofertarPorSucessao`) não tem esse mínimo: o quinhão tem o tamanho que tem, e a recusa continua na proposta.
+
 ## Nenhum dado pessoal na rede
 
 - **Na rede ficam** endereços, sim/não da lista, saldos, datas de carência e de entrada, e uma referência por quinhão (`bytes32`, o hash de `sandbox:quinhao:id`).

@@ -291,9 +291,30 @@ def _nova_oferta(sessao: Session, sb: str, vendedor: Carteira, recebedor: Cartei
     return o
 
 
+def _minimo_de_cotas(sessao: Session, sb: str, vendedor: Carteira) -> int:
+    """Menor oferta comum que ainda cobre spread e tarifa mesmo no piso da faixa (qualquer preço válido serve)."""
+    p = motor_regras.estrutura().mercado
+    piso = faixa_de(sessao, sb, vendedor)["piso_centavos"]
+    return m.cotas_minimas(piso, p.spread_bps, p.tarifa_centavos)
+
+
+def _exigir_venda_cobre_custos(sessao: Session, sb: str, vendedor: Carteira, quantidade: int) -> None:
+    """Oferta comum: se nem no piso da faixa o valor cobre spread e tarifa, nenhuma proposta válida seria possível
+    (código 27 na proposta). Recusa já na oferta e diz o mínimo. Não vale para a oferta de sucessão: o quinhão
+    é o que é, e o cartório não escolhe o tamanho."""
+    minimo = _minimo_de_cotas(sessao, sb, vendedor)
+    if quantidade < minimo:
+        bloquear(m.bloqueio(m.VALOR_MENOR_QUE_CUSTOS), minimo_cotas=minimo, quantidade=quantidade)
+
+
 def ofertar(sessao: Session, sb: str, ator: Pessoa | None, quantidade: int) -> OfertaMercado:
     """Qualquer cliente com carteira aprovada põe cotas à venda (elas ficam reservadas)."""
     c = carteira_do_ator(sessao, ator)
+    # primeiro as regras de transferência (as mesmas da reserva, na mesma ordem do contrato); depois o mínimo
+    b = checar_movimento(sessao, sb, c, None, quantidade, m.MODO_NORMAL)
+    if b:
+        bloquear(b)
+    _exigir_venda_cobre_custos(sessao, sb, c, quantidade)
     _reservar(sessao, sb, c, quantidade, por_sucessao=False)
     return _nova_oferta(sessao, sb, c, c, quantidade, papel="cliente", ator_id=ator.id)
 
@@ -710,6 +731,7 @@ def minha_carteira(sessao: Session, sb: str, ator: Pessoa | None) -> dict:
     return _carteira_publica(c) | {
         "em_sucessao": c.em_sucessao, "reservado_em_ofertas": c.reservado, "livre": max(c.cotas - c.reservado, 0),
         "dias_de_permanencia_faltando": dias, "carencia": f,
+        "oferta_minima_cotas": _minimo_de_cotas(sessao, sb, c),
         "movimentos": [{"id": x.id, "ativo": x.ativo, "tipo": x.tipo, "entrada": x.para_id == c.id,
                         "quantidade": x.quantidade if x.ativo == "COTA" else _usd(x.quantidade),
                         "instante": utc(x.instante).isoformat()} for x in movs],

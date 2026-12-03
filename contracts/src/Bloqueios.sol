@@ -9,6 +9,8 @@ import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 /// @dev Os mesmos códigos e textos existem no backend (app/motor/mercado.py). O teste
 ///      tests/test_mercado_paridade.py lê este arquivo e confere que os dois lados batem.
 library Bloqueios {
+    // Numeração em dois blocos: 1 a 11 = transferência de cotas; 20 a 28 = mercado secundário (preço, ofertas, propostas).
+    // Os números de 12 a 19 não são usados. Não renumerar: backend, front e testes de paridade dependem destes valores.
     // ----------------------------------------------------------------- transferência de cotas
     uint8 internal constant OK = 0;
     uint8 internal constant REMETENTE_NAO_APROVADO = 1;
