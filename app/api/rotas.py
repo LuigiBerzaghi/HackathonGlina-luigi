@@ -20,7 +20,7 @@ from app.api.erros_http import RESPOSTAS_ERRO, ErroOut
 from app.db import transacao
 from app.dominio import estados, rotulos
 from app.dominio.erros import PermissaoNegada, RegraViolada, SandboxExpirado
-from app.models import ConvitePortal, Pessoa
+from app.models import ConvitePortal, DocumentoIndicado, Pessoa
 from app.motor import parecer as motor_parecer
 from app.motor import regras as motor_regras
 from app.servicos import auditoria, cartorio, consultas, mercado, relogio, sandboxes, seeds
@@ -57,8 +57,18 @@ PERSONA = Header(..., alias="X-Persona")
 
 
 # ------------------------------------------------------------------ corpos
+class PessoaIndicadaIn(BaseModel):
+    nome: str = Field(max_length=120)
+    tipo_documento: Literal["CPF", "RG"]
+    documento: str = Field(min_length=1, max_length=24)
+    email: str | None = Field(None, max_length=120)
+    telefone: str | None = Field(None, max_length=40)
+    data_nascimento: date
+    jurisdicao: str = Field(min_length=1, max_length=8)
+
+
 class IndicacaoIn(BaseModel):
-    beneficiario: str
+    beneficiario: str | PessoaIndicadaIn
     percentual: float
     representante: str | None = None
     observacao: str | None = Field(
@@ -72,7 +82,7 @@ class IndicacaoIn(BaseModel):
 
 class InstrucaoIn(BaseModel):
     indicacoes: list[IndicacaoIn]
-    guardioes: list[str]
+    guardioes: list[str | PessoaIndicadaIn]
     observacao: str | None = None
 
 
@@ -239,8 +249,8 @@ def _resumo_convite(codigo: str) -> str:
 @r.post("/demo/convites", tags=["demo"], summary="Simula a entrega do convite individual à pessoa fictícia")
 def emitir_convite(request: Request, sb: str = SB, persona: str = PERSONA):
     def emitir(s, ator):
-        if not demo_ativa() or ator.tipo != "cliente":
-            raise PermissaoNegada("Convites de teste estão disponíveis para clientes no sandbox.")
+        if not demo_ativa() or ator.chave not in rotulos.PERSONAS or ator.tipo != "cliente":
+            raise PermissaoNegada("Escolha um cliente das famílias ou do mercado da demonstração para gerar um convite de teste.")
         sandboxes.conferir_ativo(s, sb)
         codigo = secrets.token_urlsafe(24)
         s.merge(ConvitePortal(pessoa_id=ator.id, sandbox_id=sb, resumo=_resumo_convite(codigo)))
@@ -393,11 +403,65 @@ def minha_sucessao(request: Request, sb: str = SB, persona: str = PERSONA):
     return _ler(request, sb, persona, lambda s, a: consultas.minha_sucessao(s, sb, a))
 
 
+def _resolver_indicado(s, sb, dados):
+    if isinstance(dados, str):  # instruções já cadastradas e roteiros por chave
+        return dados
+    nome = " ".join(dados.nome.split())
+    _validar_contato_publico(nome, dados.data_nascimento.isoformat())
+    motor_regras.vigente(s, sb, dados.jurisdicao, relogio.hoje(s, sb))
+    numero = re.sub(r"[.\s-]", "", dados.documento).upper()
+    if dados.tipo_documento == "CPF":
+        if not re.fullmatch(r"[0-9]{11}", numero) or len(set(numero)) == 1:
+            raise RegraViolada("Informe um CPF de 11 dígitos válido.")
+        for tamanho in (9, 10):
+            soma = sum(int(numero[i]) * (tamanho + 1 - i) for i in range(tamanho))
+            if int(numero[tamanho]) != (soma * 10 % 11) % 10:
+                raise RegraViolada("Confira os dígitos verificadores do CPF.")
+    elif not re.fullmatch(r"(?=.*[0-9])[A-Z0-9]{5,14}", numero):
+        raise RegraViolada("Informe o RG com 5 a 14 letras ou dígitos.")
+    email = (dados.email or "").strip().lower() or None
+    tel = (dados.telefone or "").strip()
+    if not email and not tel:
+        raise RegraViolada("Informe pelo menos um contato: e-mail ou telefone.")
+    if email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise RegraViolada("Confira o e-mail informado.")
+    telefone = re.sub(r"[()\s.-]", "", tel) or None
+    if tel and not re.fullmatch(r"\+?[0-9]{8,15}", telefone or ""):
+        raise RegraViolada("Informe um telefone com DDD ou código do país.")
+    resumo = hashlib.scrypt(f"{dados.tipo_documento}:{numero}".encode(), salt=sb.encode(),
+                            n=2**14, r=8, p=1, dklen=32).hex()
+    registro = s.scalar(select(DocumentoIndicado).where(DocumentoIndicado.sandbox_id == sb,
+                                                        DocumentoIndicado.resumo == resumo))
+    if registro:
+        pessoa = s.get(Pessoa, registro.pessoa_id)
+        if (pessoa.nome.casefold(), pessoa.data_nascimento, pessoa.jurisdicao, pessoa.email, pessoa.telefone) != (
+                nome.casefold(), dados.data_nascimento, dados.jurisdicao, email, telefone):
+            raise RegraViolada("O documento já foi usado com outros dados. Confira a indicação.")
+        return pessoa.chave
+    if email and s.scalar(select(Pessoa.id).where(Pessoa.sandbox_id == sb, Pessoa.email == email)):
+        raise RegraViolada("Este e-mail já está associado a outra identificação neste ambiente.")
+    pessoa = Pessoa(sandbox_id=sb, chave="ind-" + secrets.token_hex(12), nome=nome, tipo="cliente",
+                    jurisdicao=dados.jurisdicao, data_nascimento=dados.data_nascimento, email=email, telefone=telefone)
+    s.add(pessoa)
+    s.flush()
+    s.add(DocumentoIndicado(pessoa_id=pessoa.id, sandbox_id=sb, resumo=resumo))
+    s.flush()
+    return pessoa.chave
+
+
 @r.post("/titular/instrucoes", tags=["titular"], summary="Publica nova versão (a anterior vira SUBSTITUIDA)")
 def publicar(corpo: InstrucaoIn, request: Request, sb: str = SB, persona: str = PERSONA):
     def fn(s, a):
-        inst = cartorio.publicar_instrucao(s, sb, a, [i.model_dump() for i in corpo.indicacoes],
-                                           corpo.guardioes, corpo.observacao)
+        indicacoes = []
+        for item in corpo.indicacoes:
+            indicacao = item.model_dump()
+            indicacao["beneficiario"] = _resolver_indicado(s, sb, item.beneficiario)
+            if isinstance(item.beneficiario, PessoaIndicadaIn):
+                dados = item.beneficiario
+                indicacao["canais"] = (["email"] if dados.email else []) + (["sms"] if dados.telefone else [])
+            indicacoes.append(indicacao)
+        guardioes = [_resolver_indicado(s, sb, g) for g in corpo.guardioes]
+        inst = cartorio.publicar_instrucao(s, sb, a, indicacoes, guardioes, corpo.observacao)
         return consultas._instrucao_dict(s, inst)
     return _acao(request, sb, persona, "publicar_instrucao", f"titular:{persona}", fn)
 

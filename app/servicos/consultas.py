@@ -82,6 +82,7 @@ def minha_sucessao(sessao: Session, sb: str, ator: Pessoa) -> dict:
         q.estado == "EXECUTADO" for q in sessao.scalars(select(Quinhao).where(Quinhao.caso_id == caso.id)))
     return {
         "titular": ator.chave,
+        "residencias": {r["jurisdicao"]: r["nome"] for r in motor_regras.listar(sessao, sb)},
         "posicao": {"cotas": saldo, "valor_usd": saldo * est.preco_cota_usd,
                     "data_aplicacao": pos.data_aplicacao.isoformat(), "ultimo_acesso": _iso(pos.ultimo_acesso)},
         "historico": [_instrucao_dict(sessao, v) for v in versoes],
