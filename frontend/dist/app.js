@@ -121,9 +121,11 @@
     unlinked: { label: 'Conta sem vínculo', description: 'Acesse os serviços públicos e solicite atendimento.', keys: [], pages: ['publicBeneficiary'], home: 'home' },
     citizen: { label: 'Cidadão / beneficiário', description: 'Consulte comunicações, acesse seu processo de sucessão ou informe um falecimento.', keys: ['sofia','pedro','chiara','marco','luca','marta','paolo','ines','otto'], pages: ['access','inbox','myShares','quinhao','simulation','publicBeneficiary','reportDeath','protocol','contest','market'], home: 'services' },
     owner: { label: 'Titular', description: 'Organize suas instruções, beneficiários e pessoas de confiança.', keys: ['antonio','giulia','titular-portal'], pages: ['owner'], home: 'owner' },
-    guardian: { label: 'Guardião', description: 'Acompanhe solicitações de confirmação e registre sua manifestação.', keys: ['helena','rui','joana','beatriz','paolo','elena','bianchi'], pages: ['guardian','protocol'], home: 'guardian' }
+    guardian: { label: 'Guardião', description: 'Acompanhe solicitações de confirmação e registre sua manifestação.', keys: ['helena','rui','joana','beatriz','paolo','elena','bianchi'], pages: ['guardian','protocol','inbox'], home: 'guardian' }
   };
   const isUnlinkedAccount = account => account?.role === 'unlinked' && account.key === '';
+  const validBinding = account => Boolean(roleInfo[account?.role]?.keys.includes(account?.key) || (['guardian','citizen'].includes(account?.role) && /^ind-[a-f0-9]{24}$/.test(account?.key || '') && /^[a-f0-9-]{32,36}$/.test(account?.workspace || '')));
+  const accountCanUseRole = (account, role) => Boolean(validBinding(account) && (roleInfo[role]?.keys.includes(account.key) || (account.key.startsWith('ind-') && account.role === role)));
   const activeRole = () => state.role === 'unlinked'
     ? (state.mode === 'portal' && isUnlinkedAccount(readAccounts()[state.accountEmail]) ? roleInfo.unlinked : null)
     : (roleInfo[state.role] && state.sandbox ? roleInfo[state.role] : null);
@@ -497,7 +499,7 @@
       if (!state.personas.some(p => p.chave === state.persona)) { state.persona = 'pedro'; state.role = ''; }
       if (state.mode === 'portal' && activeRole()) {
         const account = readAccounts()[state.accountEmail];
-        if (!account || !roleInfo[account.role]?.keys.includes(account.key) || account.key!==state.persona || !activeRole().keys.includes(state.persona)) {state.role='';state.accountEmail='';saveState();}
+        if (!validBinding(account) || account.key!==state.persona || !accountCanUseRole(account,state.role) || (account.workspace && account.workspace !== state.sandbox)) {state.role='';state.accountEmail='';saveState();}
       }
       if (!allowedPage(state.page) || state.page==='login' || (['quinhao','simulation'].includes(state.page)&&!state.quinhaoId)) state.page=state.mode==='sandbox'?'demo':profileHome();
       restoreHash();updateHeader(); await render();
@@ -557,7 +559,8 @@
       return shell('Minha conta', 'Escolha como deseja usar sua conta.', `<div class="card owner-start"><h2>Abrir meu perfil de titular</h2><p>Comece com zero cotas e registre suas próprias instruções. Use dados fictícios. Os registros duram até a expiração do ambiente de demonstração.</p><form data-form="openOwner"><div class="form-grid"><label class="field">Nome completo fictício<input name="nome" required maxlength="120"></label><label class="field">Jurisdição de residência<select name="jurisdicao" required><option value="">Selecione</option><option value="A">Aurora</option><option value="B">Bruma</option></select></label></div><div class="form-actions"><button class="button button-dark">Abrir perfil de titular</button></div></form></div><div class="card"><h2>Conta sem vínculo</h2><p class="muted">${esc(state.accountEmail)}</p><p>Se acredita ter sido indicado como beneficiário, envie uma solicitação de contato. Nenhuma informação patrimonial é revelada antes da verificação.</p><div class="form-actions">${button('Acho que sou beneficiário','publicBeneficiary','dark')}${button('Ajuda e perguntas frequentes','faq','outline')}</div></div><div class="card"><h2>Vincular perfil (opcional)</h2><p>Recebeu um convite depois do cadastro? Use o código associado ao e-mail da sua conta. O convite apenas facilita o vínculo a um perfil fictício existente.</p><form data-form="portalLinkInvite"><div class="field"><label for="linkInvite">Código do convite</label><input id="linkInvite" name="invite" required maxlength="128" autocomplete="off"></div><div class="form-actions"><button type="submit" class="button button-dark">Vincular perfil</button></div></form><p class="help-text">Sem convite, sua conta continua ativa. Os serviços privados exigem um vínculo verificado.</p></div>`, 'home');
     }
     if (activeRole()) {
-      const areas = Object.entries(roleInfo).filter(([, role]) => role.keys.includes(state.persona));
+      const account = readAccounts()[state.accountEmail];
+      const areas = Object.entries(roleInfo).filter(([id]) => accountCanUseRole(account,id));
       const links = areas.map(([id, role]) => button(esc(role.label), 'enterArea:' + id, 'dark')).join('');
       return shell('Bem-vindo, ' + cleanName(personName(state.persona)), 'Selecione a área que deseja acessar.', '<div class="card"><h2>Perfis vinculados à sua conta</h2><div class="form-actions">' + links + '</div></div>', 'home');
     }
@@ -598,9 +601,10 @@
   async function acceptInvite(email, code) {
     const codigo = String(code || '').trim();
     if (!codigo) throw new Error('Informe o código do convite.');
-    const {role,key} = await api('/portal/convites/aceitar', {method:'POST', noPersona:true, noSandbox:true, body:{email,codigo}});
-    if (!roleInfo[role]?.keys.includes(key)) throw new Error('Perfil indisponível para este convite.');
-    return {role,key};
+    const {role,key,workspace} = await api('/portal/convites/aceitar', {method:'POST', noPersona:true, noSandbox:true, body:{email,codigo}});
+    const binding = {role,key,...(workspace ? {workspace} : {})};
+    if (!validBinding(binding)) throw new Error('Perfil indisponível para este convite.');
+    return binding;
   }
   async function linkAccount(email, code) {
     const accounts = readAccounts();
@@ -616,7 +620,7 @@
   }
   async function authenticateAccount(email,password,role) {
     const account = readAccounts()[normalizeEmail(email)];
-    if (!account || (!isUnlinkedAccount(account) && !roleInfo[account.role]?.keys.includes(account.key)) || (role && account.role !== role) || await passwordDigest(password,account.salt) !== account.digest)
+    if (!account || (!isUnlinkedAccount(account) && !validBinding(account)) || (role && account.role !== role) || await passwordDigest(password,account.salt) !== account.digest)
       throw new Error('E-mail, senha ou perfil incorretos.');
     return account;
   }
@@ -878,8 +882,10 @@
       <fieldset class="instruction-fields mt-16" ${frozen?'disabled':''}><legend class="form-step">2. Pessoas de confiança (guardiões)</legend><p class="muted small">Escolha <strong>três</strong>. Elas confirmam o falecimento (2 de 3 bastam em Aurora e Bruma) e não podem ser beneficiárias. Use dados fictícios.</p><div id="guardGrid">${[0,1,2].map(i=>`<fieldset data-guardian><legend>Guardião ${i+1}</legend>${indicatedPerson(selectedGuards[i], 'guardian')}</fieldset>`).join('')}</div></fieldset>
       <fieldset class="instruction-fields mt-16" ${frozen?'disabled':''}><legend class="form-step">3. Observação desta versão (opcional)</legend><div class="field"><label for="instructionNote">Por que você está criando ou mudando a sucessão</label><input id="instructionNote" name="observacao" type="text" maxlength="500" value="${esc(current?.observacao || '')}" placeholder="Ex.: incluí meu filho Pedro"></div></fieldset>
       <div class="form-actions"><button class="button button-dark" type="submit" ${frozen?'disabled':''}>${creating ? 'Criar sucessão' : 'Salvar nova versão'}</button></div></form></div>`;
+    const inviteKeys = [...new Set([...indications.flatMap(i => [i.beneficiario,i.representante]),...selectedGuards])].filter(k => k?.startsWith('ind-'));
+    const invites = inviteKeys.length ? `<div class="card"><h2>Convites para pessoas indicadas</h2><p class="muted small">Gere um convite de uso único para uma pessoa da instrução vigente com e-mail fictício cadastrado. O código vincula a conta ao mesmo ambiente de teste. Nenhuma mensagem real é enviada.</p><form data-form="ownerInvite"><div class="field"><label for="inviteRecipient">Destinatário</label><select id="inviteRecipient" name="destinatario" required>${inviteKeys.map(k => `<option value="${esc(k)}">${esc(cleanName(personName(k)))}</option>`).join('')}</select></div><div class="form-actions"><button class="button button-outline" type="submit">Gerar convite</button></div></form><div id="ownerInviteResult" aria-live="polite"></div></div>` : '';
     const ownerSwitch = state.mode === 'sandbox' ? `<div class="owner-switch" role="group" aria-label="Ver como titular">${OWNERS.map(k => `<button type="button" class="${state.persona === k ? 'selected' : ''}" aria-pressed="${state.persona === k}" data-action="ownerAs:${k}">${esc(cleanName(personName(k)))}</button>`).join('')}</div>` : '';
-    return shell('Minha sucessão', `Olá, ${cleanName(personName(data.titular))}. Consulte suas instruções e acompanhe a situação da sua posição.`, ownerSwitch + content, 'owner');
+    return shell('Minha sucessão', `Olá, ${cleanName(personName(data.titular))}. Consulte suas instruções e acompanhe a situação da sua posição.`, ownerSwitch + content + invites, 'owner');
   }
 
   function beneficiaryOptions(selected, adultOnly = false) {
@@ -1502,7 +1508,7 @@
       if (name === 'enterArea') {
         const role = roleInfo[parts[0]];
         const account = readAccounts()[state.accountEmail];
-        if (state.mode !== 'portal' || !activeRole() || !account || account.key !== state.persona || !role?.keys.includes(account.key)) return;
+        if (state.mode !== 'portal' || !activeRole() || !account || account.key !== state.persona || !accountCanUseRole(account,parts[0])) return;
         state.role = parts[0];
         return openPage(role.home);
       }
@@ -1749,6 +1755,12 @@
           const account = await linkAccount(email, String(get('invite') || ''));
           await finishPortalLogin(email, account);
           toast('Perfil vinculado à sua conta.','success'); break;
+        }
+        case 'ownerInvite': {
+          const invite = await api('/titular/convites', {method:'POST', body:{destinatario:get('destinatario')}});
+          const output = $('#ownerInviteResult');
+          if (output) output.innerHTML = `<p>Convite para <strong>${esc(invite.email)}</strong></p><div class="field"><label for="inviteValue">Código do convite</label><input id="inviteValue" readonly value="${esc(invite.codigo)}"></div><div class="form-actions"><button type="button" class="button button-outline" data-action="copyInvite">Copiar código</button></div>`;
+          return;
         }
         case 'reportDeath': {
           state.reportDeathDraft = { titular: get('titular'), reporter: get('eventReporter') || '' };
