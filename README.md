@@ -1,12 +1,12 @@
-# Cartório Digital — sucessão de cotas tokenizadas entre jurisdições
+# Meu Cartório — portal de sucessão digital
 
 > Hacklab Glina 2026 · Desafio D-6 (Cartório digital) · protótipo educacional · **Licença:** MIT
 >
-> **Demo:** <https://cartorio-digital-p2f1.onrender.com> (sem cadastro: botão **"Experimentar agora"** ou contas de teste prontas) · **API:** <https://cartorio-digital-p2f1.onrender.com/docs> · **Vídeo pitch (até 3 min):** link do YouTube (não listado) a incluir na entrega
+> **Demo:** <https://cartorio-digital-p2f1.onrender.com> (sem cadastro: botão **"Experimentar agora"** ou contas de teste prontas) · **API:** <https://cartorio-digital-p2f1.onrender.com/docs> · **Vídeo pitch (até 3 min):** publicação pendente; link público a inserir após a gravação
 >
 > [![testes](https://github.com/dugrossi/HackathonGlina/actions/workflows/testes.yml/badge.svg)](https://github.com/dugrossi/HackathonGlina/actions/workflows/testes.yml)
 
-Um cartório digital para a estrutura fictícia **Lina Global**:
+O **Meu Cartório** é um portal de sucessão digital para a estrutura fictícia **Lina Global**:
 - o titular cadastra e altera beneficiários, com percentuais, instruções individuais e histórico;
 - quando alguém comunica o falecimento, guardiões de confiança confirmam o evento (ou discordam dele);
 - o beneficiário, mesmo quem não sabia de nada, é avisado com discrição pelos canais que o titular escolheu (e-mail, SMS, WhatsApp), localizado pelo assessor se não responder, prova quem é e recebe um **parecer explicado**;
@@ -415,6 +415,8 @@ O mesmo serviço entrega o portal em `http://localhost:8000` e a API em `http://
 
 ## Testes
 
+**Validação registrada em 03/12/2026:** no repositório oficial, o commit [`cb0f33e`](https://github.com/dugrossi/HackathonGlina/commit/cb0f33ed4cbe55899215ca474a29861010c7e5b3) passou nos jobs de API (338 testes Python, contados no log), contratos (84 testes Foundry), front-end (32 verificações de regressão e igualdade de `src`/`dist`) e navegador (58 etapas em três jornadas, 27 telas auditadas, zero violações sérias/críticas e zero telas com transbordamento horizontal). [Evidências no GitHub Actions](https://github.com/dugrossi/HackathonGlina/actions/runs/47178538843). A alteração de cadastro sem convite também passou nos quatro jobs da [CI da fork](https://github.com/westery00/HackathonGlina-davi/actions/runs/47180440126). Os resultados referem-se aos commits indicados; não substituem a homologação do deploy público.
+
 A candidata `front-integrado` preserva a interface de Luigi e incorpora verificações de saldo, versões normativas, comprovante e bloqueio de repetição incerta. O CI desta branch inclui três jornadas no Chromium com API real; confira os resultados do SHA efetivamente entregue antes de anunciar a validação.
 
 ```bash
@@ -643,7 +645,7 @@ Detalhes em [`docs/o-que-resolve.md`](docs/o-que-resolve.md).
 - **Biometria simulada.** O reconhecimento facial é um placar enviado pelo front (`placar_facial_simulado`). Não há câmera nem modelo de visão.
 - **Regras fictícias.** As Jurisdições A, B e C e a estrutura Lina Global são hipóteses didáticas e não representam a lei de nenhum país.
 - **Valor calculado na data da execução.** Penalidade e líquido são recalculados no dia da execução e podem diferir do simulado no dia da escolha. A cota fica em US$ 10, sem marcação a mercado nem câmbio.
-- **Mercado secundário em duas camadas.** Os contratos rodam na rede de teste (o roteiro `contracts/demo/demo-rede-de-teste.sh` implanta e mostra operações aprovadas e bloqueadas no explorador). A demo pública usa o espelho no cartório, com as mesmas regras e códigos, sem chamar a rede a cada operação. A cotação de tela é fixa na demo, e a prova de reservas do D-9 não foi feita.
+- **Mercado secundário em duas camadas.** Os contratos foram testados localmente com Foundry. O roteiro `contracts/demo/demo-rede-de-teste.sh` permite implantá-los em rede de teste e demonstrar operações aprovadas e bloqueadas. A implantação em Sepolia e os links do explorador ainda precisam ser comprovados. A demo pública usa o espelho no cartório, com as mesmas regras e códigos, sem chamar a rede a cada operação. A cotação de tela é fixa na demo, e a prova de reservas do D-9 não foi feita.
 - **Documentos, emissores, custodiantes e canais de mensagem são simulados.** Não há integração com cartórios, registros civis, bancos, e-mail, SMS ou WhatsApp reais: tudo cai na caixa de entrada simulada.
 - **Demo temporária.** O banco SQLite do plano gratuito do Render é apagado a cada reinício, e os sandboxes expiram em 24 horas. O relógio da demo nunca volta para antes de um registro já feito.
 - **Âncora opcional.** Só funciona com o contrato implantado na Sepolia e as variáveis configuradas. A ancoragem é sob demanda, não automática.
@@ -671,24 +673,24 @@ Os testes da API **não** usam `httpx`, porque ele depende do `certifi` (MPL-2.0
 
 ## Declaração de uso de IA
 
-> 🔧 **PREENCHER / CONFIRMAR antes da entrega.** O texto abaixo é um rascunho fiel ao que foi feito no backend; ajustem com o uso real de cada integrante (front, vídeo, slides).
+A equipe utilizou ferramentas de inteligência artificial como apoio ao desenvolvimento e à documentação do Meu Cartório:
 
-Usamos o **Claude (Anthropic)**, inclusive o **Claude Code**, para:
-- ler e organizar o enunciado, o guia do desafio e o edital;
-- planejar a arquitetura, as máquinas de estados, as regras fictícias das jurisdições e o plano de testes;
-- **gerar e revisar código do backend** (API, motor de regras, serviços, testes, contratos Solidity do mercado secundário e da âncora, e configuração de deploy), sempre com testes automatizados rodando a cada mudança e revisão da equipe;
-- revisar textos, o README e a documentação.
+- **Claude e Claude Code (Anthropic):** interpretação do enunciado, planejamento da arquitetura, máquinas de estados, regras fictícias, geração e revisão do backend, API, testes, contratos Solidity, configuração de deploy e documentação, conforme o registro anterior do projeto.
+- **ChatGPT (OpenAI):** desenvolvimento e revisão do frontend, experiência do usuário, responsividade, acessibilidade, alto contraste, criação da identidade visual e do logotipo, integração com a API, diagnóstico de falhas, testes de regressão e documentação.
 
-🔧 *(Acrescentar outras ferramentas e finalidades, se houver: por exemplo, IA no front, em imagens ou no vídeo.)*
+As ferramentas foram utilizadas como apoio à implementação, não como autoridade jurídica. As regras, dados e personagens da demonstração são fictícios. A equipe é responsável por revisar o resultado, validar o funcionamento por meio dos testes e verificar as licenças e os termos de uso aplicáveis ao material entregue.
 
-Os termos de uso das ferramentas permitem o licenciamento dos resultados à Glina, conforme o edital. Nenhum dado pessoal real foi fornecido às ferramentas: todas as pessoas, documentos e regras do projeto são fictícios.
+Antes da submissão, a equipe deverá confirmar se houve uso de outras ferramentas de IA nos testes, no vídeo ou nos slides, complementando esta declaração se necessário.
 
 ## Equipe e créditos
 
-🔧 **PREENCHER:**
-- `<Nome 1>` — `<papel>` (por exemplo, backend)
-- `<Nome 2>` — `<papel>`
-- `<Nome 3>` — `<papel>`
+| Integrante | Responsabilidade |
+|---|---|
+| **Luigi** | Backend — desenvolvimento da API, lógica do sistema e integração das regras de sucessão. |
+| **Davi** | Frontend — desenvolvimento da interface, experiência do usuário, responsividade, acessibilidade e identidade visual. |
+| **Eduardo** | Testes e colaboração transversal — validação dos fluxos, identificação de falhas e apoio às demais etapas do desenvolvimento. |
+
+**Hacklab Glina 2026 — Desafio 06: Cartório Digital.** A equipe confirma a obtenção do bônus de 10 pontos relativo ao check-in da live de 27/11/2026.
 
 **Referências:**
 - [OWASP Authorization Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)
