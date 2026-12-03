@@ -120,6 +120,8 @@ ACOES = {
     "cadastrar_regra": "Regra de jurisdição cadastrada",
     "ancorar_trilha": "Hash da trilha ancorado na rede de teste",
     "abrir_posicao": "Posição de titular aberta",
+    "cadastrar_cidadao": "Cadastro de cidadão criado",
+    "vincular_carteira": "Endereço de carteira vinculado",
     "criar_sandbox": "Sandbox de demonstração criado",
     "avancar_relogio_demo": "Relógio da demo adiantado",
     "voltar_relogio_demo": "Relógio da demo voltou ao presente",
@@ -131,6 +133,7 @@ PREFIXOS_ACAO = {"recusado:": "Tentativa recusada: "}
 
 # Nomes das ações pedidas à API (os usados em "recusado:<acao>").
 ACOES_DA_API = {
+    "abrir_posicao": "abrir posição de titular",
     "emitir_convite": "emitir convite de cadastro",
     "publicar_instrucao": "publicar instrução",
     "revogar_instrucao": "revogar instrução",

@@ -294,7 +294,7 @@ def test_indicacao_por_documento_e_contato(api):
 
 def test_novo_titular_cadastra_representante_na_mesma_instrucao(api):
     dados = api.post("/api/portal/titulares", json={
-        "nome": "Davi Exemplo", "jurisdicao": "A", "chave_pedido": "e" * 32,
+        "nome": "Davi Exemplo", "jurisdicao": "A", "cpf": "12345678909", "carteira": "0x" + "1" * 40, "chave_pedido": "e" * 32,
     }).json()
     headers = _h(dados["sandbox"], "titular-portal")
 
@@ -354,7 +354,7 @@ def test_guardiao_indicado_so_com_telefone_recebe_sms(api):
 
 def test_convite_de_indicado_vincula_ambiente_do_titular_e_exige_autorizacao(api):
     dados = api.post("/api/portal/titulares", json={
-        "nome": "Titular Exemplo", "jurisdicao": "A", "chave_pedido": "f" * 32,
+        "nome": "Titular Exemplo", "jurisdicao": "A", "cpf": "12345678909", "carteira": "0x" + "1" * 40, "chave_pedido": "f" * 32,
     }).json()
     sb = dados["sandbox"]
     h = _h(sb, "titular-portal")
@@ -387,3 +387,93 @@ def test_convite_de_indicado_vincula_ambiente_do_titular_e_exige_autorizacao(api
     convite = api.post(emitir, headers=h, json={"destinatario": b}).json()
     assert api.post("/api/titular/instrucoes/revogar", headers=h).status_code == 200
     assert api.post(aceitar, json=convite).status_code == 422
+
+
+def test_cadastro_titular_exige_nome_sem_numeros_e_cpf_valido(app, api):
+    from app.models import CpfTitular, Pessoa, Posicao
+    corpo = {"nome": "Maria Exemplo", "jurisdicao": "A", "chave_pedido": "1" * 32,
+             "cpf": "123.456.789-09", "carteira": "0x" + "1" * 40}
+    url = "/api/portal/titulares"
+    for nome in ("Maria Exemplo11", "123 456", "Maria"):
+        assert api.post(url, json={**corpo, "nome": nome}).status_code == 422
+    for cpf in ("11111111111", "12345678900", "1234567890a"):
+        assert api.post(url, json={**corpo, "cpf": cpf}).status_code == 422
+    assert api.post(url, json={k: v for k, v in corpo.items() if k != "cpf"}).status_code == 422
+    resp = api.post(url, json=corpo)
+    assert resp.status_code == 200, resp.text
+    sb = resp.json()["sandbox"]
+    assert api.post(url, json=corpo).json()["sandbox"] == sb
+    assert api.post(url, json={**corpo, "cpf": "11144477735"}).status_code == 422
+    with transacao(app.state.fabrica) as s:
+        p = s.scalar(select(Pessoa).where(Pessoa.sandbox_id == sb))
+        registro = s.get(CpfTitular, p.id)
+        assert registro and len(registro.resumo) == 64 and "12345678909" not in registro.resumo
+        assert len(s.scalars(select(Posicao).where(Posicao.sandbox_id == sb)).all()) == 1
+    assert api.get("/api/mercado/minha-carteira", headers=_h(sb, "titular-portal")).status_code == 200
+
+
+def test_cidadao_pode_virar_titular_no_mesmo_ambiente(api):
+    sb = api.post("/api/demo/sandbox").json()["sandbox"]
+    h = _h(sb, "pedro")
+    corpo = {"carteira": "0x" + "aB" * 20}
+    url = "/api/portal/titulares/ativar"
+    assert api.get("/api/titular/sucessao", headers=h).status_code == 403
+    for invalida in ("", "0x" + "0" * 40, "0x" + "g" * 40, "0x123"):
+        assert api.post(url, headers=h, json={"carteira": invalida}).status_code == 422
+    assert api.post(url, headers=h, json={}).status_code == 422
+    assert api.get("/api/titular/sucessao", headers=h).status_code == 403
+    res = api.post(url, headers=h, json=corpo)
+    assert res.status_code == 200, res.text
+    assert res.json()["sandbox"] == sb
+    assert api.post(url, headers=h, json=corpo).status_code == 200
+    assert api.post(url, headers=h, json={"carteira": "0x" + "2" * 40}).status_code == 422
+    carteira = api.get("/api/mercado/minha-carteira", headers=h).json()
+    assert carteira["endereco"] == corpo["carteira"].lower()
+    assert not carteira["aprovada"]
+    assert api.get("/api/titular/sucessao", headers=h).status_code == 200
+    assert api.get("/api/caixa-de-entrada", headers=h).status_code == 200
+    assert api.get("/api/meus-quinhoes", headers=h).status_code == 200
+    assert api.post(url, headers=_h(sb, "luca"), json=corpo).status_code == 403
+    assert api.post(url, headers=_h(sb, "sofia"), json=corpo).status_code == 422
+    ines = _h(sb, "ines")
+    atual = api.get("/api/mercado/minha-carteira", headers=ines).json()["endereco"]
+    assert api.post(url, headers=ines, json={"carteira": "0x" + "3" * 40}).status_code == 422
+    assert api.get("/api/mercado/minha-carteira", headers=ines).json()["endereco"] == atual
+
+
+def test_cadastro_cidadao_com_documento_obrigatorio(api):
+    url = "/api/portal/cidadaos"
+    corpo = {"nome": "Maria Exemplo", "email": "maria@cartorio.test", "tipo_documento": "RG",
+             "documento": "RG12345", "data_nascimento": "1990-01-01", "jurisdicao": "A",
+             "chave_pedido": "c" * 32}
+    for campo in ("documento", "tipo_documento", "nome", "data_nascimento"):
+        assert api.post(url, json={k: v for k, v in corpo.items() if k != campo}).status_code == 422
+    assert api.post(url, json={**corpo, "nome": "Maria11 Exemplo"}).status_code == 422
+    assert api.post(url, json={**corpo, "documento": "abcde"}).status_code == 422
+    assert api.post(url, json={**corpo, "tipo_documento": "CPF", "documento": "11111111111"}).status_code == 422
+    resp = api.post(url, json=corpo)
+    assert resp.status_code == 200, resp.text
+    dados = resp.json()
+    assert dados["role"] == "citizen" and dados["key"] == "cidadao-portal"
+    assert api.post(url, json=corpo).json() == dados
+    h = _h(dados["workspace"], dados["key"])
+    assert api.get("/api/meus-quinhoes", headers=h).status_code == 200
+    assert api.get("/api/caixa-de-entrada", headers=h).status_code == 200
+    assert api.get("/api/titular/sucessao", headers=h).status_code == 403
+    assert api.post("/api/portal/titulares/ativar", headers=h,
+                    json={"carteira": "0x" + "1" * 40}).status_code == 200
+    assert api.get("/api/titular/sucessao", headers=h).status_code == 200
+    assert api.post(url, json={**corpo, "documento": "RG54321"}).status_code == 422
+
+
+def test_cadastro_cidadao_com_cpf_preserva_identidade(api):
+    corpo = {"nome": "Joana Exemplo", "email": "joana@cartorio.test", "tipo_documento": "CPF",
+             "documento": "123.456.789-09", "data_nascimento": "1990-01-01", "jurisdicao": "B",
+             "chave_pedido": "d" * 32}
+    resposta = api.post("/api/portal/cidadaos", json=corpo)
+    assert resposta.status_code == 200, resposta.text
+    h = _h(resposta.json()["workspace"], resposta.json()["key"])
+    dados = {"carteira": "0x" + "2" * 40}
+    assert api.post("/api/portal/titulares/ativar", headers=h, json=dados).status_code == 200
+    assert api.post("/api/portal/cidadaos", json=corpo).json() == resposta.json()
+    assert api.post("/api/portal/cidadaos", json={**corpo, "documento": "11144477735"}).status_code == 422
