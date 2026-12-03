@@ -64,7 +64,9 @@ Não precisa instalar nada nem criar conta. Ao abrir a demo, você recebe uma **
 
 Depois, repita com a **Família Moretti** (menor de idade e contestação) e abra a tela **Regras**, onde a Jurisdição C entra sem mudar código.
 
-**Pelo portal:** entre com o e-mail de teste e a senha cadastrada neste navegador. No primeiro acesso, use “Criar conta” e escolha o convite fictício. Após entrar, selecione um perfil vinculado. As contas prontas e o relógio de teste ficam no sandbox.
+Antes da apresentação, abra a demo e aguarde a preparação do primeiro sandbox. Uma inicialização a frio pode levar até 90 segundos na consulta de saúde.
+
+**Pelo portal:** entre com o e-mail de teste e a senha cadastrada neste navegador. Para o primeiro acesso, abra o sandbox, selecione um cliente e gere um convite em “Convite para testar o cadastro”. Saia do sandbox e use o e-mail fictício e o código em “Criar conta”. Cada código vale para uma pessoa e um cadastro. Após entrar, selecione um perfil vinculado. As contas prontas e o relógio de teste ficam no sandbox.
 
 **Pela API:** abra `/docs`. `GET /api/demo/roteiro` lista os passos das jornadas (Sofia, Moretti e extras), com persona, rota, corpo pronto, resultado esperado e a tela do front. Para o servidor executar um passo por vez, chame `POST /api/demo/roteiro/{jornada}/passos/{n}`: o passo 1 cria um sandbox novo, e cada passo seguinte chama a rota de verdade e confere o resultado. Os testes executam as três jornadas inteiras dos dois jeitos.
 
@@ -492,7 +494,7 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
     - `confere` e `divergencias`;
     - `variaveis` guardadas (`caso_id`, `codigo`, `quinhao`…);
     - `proximo_passo`.
-  - Pular, repetir ou dois cliques ao mesmo tempo dão **409** com o `proximo` passo. Enquanto o passo roda, o servidor renova a trava a cada 10 s (batimento): um passo lento nunca é executado de novo por outro clique. Só a trava sem batimento há mais de 60 s (servidor caiu no meio) é liberada.
+  - O servidor reserva o passo antes de executá-lo. Um passo fora de sequência ou já reservado retorna **409**. Se o resultado divergir ou a execução ficar incerta, consulte o progresso e recomece em um sandbox novo.
   - **A jornada só avança quando o passo confere** com o roteiro. Um resultado inesperado (um 500, um 403 onde se esperava 200, um campo diferente) fica no histórico com as `divergencias`, `avancou` vem `false` e o próximo clique é no mesmo passo (ou recomece pelo passo 1).
   - `GET /api/demo/roteiro/{jornada}/progresso` diz onde o visitante parou, para retomar depois de recarregar a página.
   - O limite de sandboxes por IP vale também aqui.

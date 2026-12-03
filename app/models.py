@@ -46,6 +46,14 @@ class Pessoa(Base):
     tipo: Mapped[str] = mapped_column(String(20), default="cliente")
 
 
+class ConvitePortal(Base):
+    """Um convite fictício ativo por destinatário, somente o hash fica na base."""
+    __tablename__ = "convite_portal"
+    pessoa_id: Mapped[int] = mapped_column(ForeignKey("pessoa.id"), primary_key=True)
+    sandbox_id: Mapped[str] = mapped_column(ForeignKey("sandbox.id"), index=True)
+    resumo: Mapped[str] = mapped_column(String(64), unique=True)
+
+
 class Posicao(Base):
     __tablename__ = "posicao"
     id: Mapped[int] = mapped_column(primary_key=True)
