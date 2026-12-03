@@ -294,7 +294,7 @@
     if (slot) { slot.innerHTML = refusalHtml(state.refusal); const card = $('#refusalCard'); if (card) { card.scrollIntoView?.({ behavior: 'smooth', block: 'center' }); card.focus?.({ preventScroll: true }); } }
   }
   function explainError(error) {
-    if (error.status === 410 && state.sandbox) { recoverExpiredSandbox().catch(e => toast(e.message, 'error')); return; }
+    if (error.status === 410 && state.sandbox && !recoveringSandbox) { recoverExpiredSandbox().catch(e => toast(e.message, 'error')); return; }
     if ([409, 422].includes(error.status) && error.data && error.data.erro !== 'dados_invalidos') {
       showRefusal(error);
       if (!$('#refusalSlot')) toast(error.message, 'error');
@@ -316,9 +316,21 @@
     storage.setItem('cd.quinhaoId', state.quinhaoId || '');
   }
 
+  // O Render gratuito pode levar cerca de um minuto para acordar.
+  // Aqueça com GET antes do POST: não repita automaticamente uma criação de sandbox.
+  const STARTUP_TIMEOUT = 90000;
+  async function requestSandbox() {
+    const health = await api('/saude', { noSandbox: true, noPersona: true, timeout: STARTUP_TIMEOUT });
+    if (health?.ok !== true) throw new Error('O servidor de demonstração ainda não está disponível.');
+    const data = await api('/demo/sandbox', { method: 'POST', noSandbox: true, noPersona: true, timeout: 60000 });
+    if (typeof data?.sandbox !== 'string' || !data.sandbox || !Array.isArray(data.personas) || !data.personas.length) {
+      throw new Error('O servidor não retornou uma sessão de demonstração válida. Tente novamente.');
+    }
+    return data;
+  }
   async function createSandbox(quiet = false, targetPage = 'demo', shouldRender = true) {
     try {
-      const data = await api('/demo/sandbox', { method: 'POST', noSandbox: true, noPersona: true });
+      const data = await requestSandbox();
       adoptSandbox(data.sandbox, data.personas || [], data.expira_em || '');
       state.page = targetPage;
       state.tour = null;
@@ -352,6 +364,7 @@
       if(await createSandbox(true,previous.mode==='sandbox'?'demo':'home',false)){
         Object.assign(state,previous);
         if(!state.personas.some(p=>p.chave===state.persona))state.persona='pedro';
+        if (previous.mode === 'sandbox') storage.setItem('cd.demoSandbox', state.sandbox);
         state.page=previous.mode==='sandbox'?'demo':profileHome();
         toast('A sessão anterior expirou. Um novo ambiente foi criado; a operação anterior não foi repetida.','info');
       }else{state.mode='portal';state.role='';state.accountEmail='';state.page='home';}
@@ -373,22 +386,51 @@
       toast('“Minha sucessão” é a tela do titular: mostrando como António Almeida.','info');
     }
   }
-  async function enterDemo() {
-    if (state.mode === 'portal') {
-      storage.setItem('cd.portalSandbox', state.sandbox || '');
-      adoptSandbox(storage.getItem('cd.demoSandbox') || '', []);
-      state.tour = null;
-    }
-    state.mode = 'sandbox'; state.role = ''; state.accountEmail = '';
-    if (!state.sandbox) {
-      if (!await createSandbox(true, 'demo')) {
-        adoptSandbox(storage.getItem('cd.portalSandbox') || '', []);
-        state.mode = 'portal'; state.page = 'home'; saveState(); await render(); return;
+  let enteringDemo = null;
+  function enterDemo() {
+    if (enteringDemo) return enteringDemo;
+    enteringDemo = enterDemoOnce().finally(() => { enteringDemo = null; });
+    return enteringDemo;
+  }
+  async function enterDemoOnce() {
+    const root = $('#mainContent');
+    const fromPortal = state.mode === 'portal';
+    const version = ++renderVersion;
+    const previous = { ...state };
+    const cached = fromPortal ? storage.getItem('cd.demoSandbox') || '' : state.sandbox;
+    root.innerHTML = '<div class="page-loading" role="status"><span class="loader" aria-hidden="true"></span><span>Preparando seu ambiente de demonstração… O servidor pode precisar de alguns instantes para iniciar.</span></div>';
+    try {
+      let data = null;
+      if (cached) {
+        try {
+          const personas = await api('/demo/personas', { noPersona: true, headers: { 'X-Sandbox': cached }, timeout: STARTUP_TIMEOUT });
+          if (!Array.isArray(personas) || !personas.length) throw new Error('Não foi possível carregar os perfis de demonstração.');
+          data = { sandbox: cached, personas, expira_em: fromPortal ? '' : state.expiresAt };
+        } catch (error) {
+          if (error.status !== 410) throw error;
+          storage.setItem('cd.demoSandbox', '');
+        }
       }
-      toast(`Sua cópia das duas famílias está pronta. Selecione uma conta de teste ou uma jornada guiada.`, 'info');
-      return;
+      if (!data) data = await requestSandbox();
+      if (version !== renderVersion) return;
+      if (fromPortal) storage.setItem('cd.portalSandbox', previous.sandbox || '');
+      if (fromPortal || data.sandbox !== state.sandbox) {
+        adoptSandbox(data.sandbox, data.personas, data.expira_em || '');
+        state.tour = null;
+      } else {
+        state.personas = data.personas;
+      }
+      storage.setItem('cd.demoSandbox', data.sandbox);
+      state.mode = 'sandbox'; state.role = ''; state.accountEmail = '';
+      state.page = 'demo'; saveState(); updateHeader();
+      loadRotulos().then(updateHeader).catch(() => {});
+      await render();
+    } catch (error) {
+      if (version !== renderVersion) return;
+      Object.assign(state, previous); saveState(); updateHeader();
+      root.innerHTML = '<div class="container section"><div class="card" role="alert"><h1>Não foi possível abrir o sandbox</h1><p>' + esc(error.message || 'O servidor não respondeu.') + '</p><p>Você pode tentar novamente sem criar uma conta.</p><div class="form-actions">' + button('Tentar novamente', 'startDemo', 'dark') + button('Voltar ao início', 'home', 'outline') + '</div></div></div>';
+      root.focus({ preventScroll: true });
     }
-    state.page = 'demo'; saveState(); await render();
   }
 
   async function openLogin(role = 'citizen', target = '') {
@@ -421,8 +463,8 @@
   async function loadSession() {
     if (!state.sandbox) { state.role='';state.accountEmail='';state.mode='portal';if(!PUBLIC_PAGES.has(state.page)||state.page==='login')state.page='home';restoreHash();updateHeader(); await render(); return; }
     try {
-      state.personas = await api('/demo/personas', { noPersona: true });
-      await loadRotulos();
+      state.personas = await api('/demo/personas', { noPersona: true, timeout: STARTUP_TIMEOUT });
+      loadRotulos().then(updateHeader).catch(() => {});
       if (!state.personas.some(p => p.chave === state.persona)) { state.persona = 'pedro'; state.role = ''; }
       if (state.mode === 'portal' && activeRole()) {
         const account = readAccounts()[state.accountEmail];
@@ -432,9 +474,8 @@
       restoreHash();updateHeader(); await render();
     } catch (error) {
       if(error.status===410){await recoverExpiredSandbox();return;}
-      state.expiresAt=''; state.sandbox = ''; state.personas = []; state.caseId = null; state.quinhaoId = null; state.mode = 'portal'; state.role = ''; state.accountEmail=''; state.page = 'home'; state.tour = null; saveState();
-      updateHeader(); await render();
-      toast('A sandbox anterior não está mais disponível. Crie uma nova para continuar.', 'error');
+      const root = $('#mainContent');
+      root.innerHTML = '<div class="container section"><div class="card" role="alert"><h1>Não foi possível restaurar a sessão</h1><p>' + esc(error.message) + '</p><div class="form-actions">' + button('Tentar novamente', 'retrySession', 'dark') + button('Voltar ao início', 'home', 'outline') + '</div></div></div>';
     }
   }
 
@@ -1273,7 +1314,7 @@
     }
     catch (error) {
       if (version !== renderVersion) return;
-      if (error.status === 410 && state.sandbox) { explainError(error); return; }
+      if (error.status === 410 && state.sandbox && !recoveringSandbox) { await recoverExpiredSandbox(); return; }
       root.innerHTML = errorPage(error);
       if (![403, 404].includes(error.status)) toast(error.message, 'error');
     }
@@ -1336,6 +1377,7 @@
         state.mode = 'portal'; state.role = ''; state.accountEmail=''; state.page = 'home'; state.caseId = null; state.quinhaoId = null; state.tour = null; saveState(); return render(); }
       if (name === 'demo') return enterDemo();
       if (name === 'startDemo') return enterDemo();
+      if (name === 'retrySession') return loadSession();
       if (name.startsWith('tour') && state.mode !== 'sandbox') return;
       if (name === 'tourRestart') return runTourStep(parts[0], true);
       if (name === 'tourNext') return runTourStep(parts[0], false);
