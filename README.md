@@ -66,7 +66,7 @@ Depois, repita com a **Família Moretti** (menor de idade e contestação) e abr
 
 Antes da apresentação, abra a demo e aguarde a preparação do primeiro sandbox. Uma inicialização a frio pode levar até 90 segundos na consulta de saúde.
 
-**Pelo portal:** entre com o e-mail de teste e a senha cadastrada neste navegador. Para o primeiro acesso, abra o sandbox, selecione um cliente e gere um convite em “Convite para testar o cadastro”. Saia do sandbox e use o e-mail fictício e o código em “Criar conta”. Cada código vale para uma pessoa e um cadastro. Após entrar, selecione um perfil vinculado. As contas prontas e o relógio de teste ficam no sandbox.
+**Pelo portal:** crie uma conta com um e-mail fictício (por exemplo, usuario@cartorio.test) e uma senha, sem precisar de convite. A conta sem vínculo acessa os serviços públicos e pode solicitar contato. Para vincular um perfil fictício existente, abra o sandbox, selecione um cliente e gere um convite em “Convite para testar o cadastro”. Use o mesmo e-mail e o código em “Criar conta” ou, depois de entrar, em “Vincular perfil (opcional)”. O código é individual e de uso único; o vínculo não substitui a verificação jurídica ou de identidade. As contas prontas e o relógio de teste ficam no sandbox.
 
 **Pela API:** abra `/docs`. `GET /api/demo/roteiro` lista os passos das jornadas (Sofia, Moretti e extras), com persona, rota, corpo pronto, resultado esperado e a tela do front. Para o servidor executar um passo por vez, chame `POST /api/demo/roteiro/{jornada}/passos/{n}`: o passo 1 cria um sandbox novo, e cada passo seguinte chama a rota de verdade e confere o resultado. Os testes executam as três jornadas inteiras dos dois jeitos.
 

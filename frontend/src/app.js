@@ -118,13 +118,17 @@
   };
   const FAMILY_ORDER = ['almeida','moretti','mercado','equipe'];
   const roleInfo = {
+    unlinked: { label: 'Conta sem vínculo', description: 'Acesse os serviços públicos e solicite atendimento.', keys: [], pages: ['publicBeneficiary'], home: 'home' },
     citizen: { label: 'Cidadão / beneficiário', description: 'Consulte comunicações, acesse seu processo de sucessão ou informe um falecimento.', keys: ['sofia','pedro','chiara','marco','luca','marta','paolo','ines','otto'], pages: ['access','inbox','myShares','quinhao','simulation','publicBeneficiary','reportDeath','protocol','contest','market'], home: 'services' },
     owner: { label: 'Titular', description: 'Organize suas instruções, beneficiários e pessoas de confiança.', keys: ['antonio','giulia'], pages: ['owner'], home: 'owner' },
     guardian: { label: 'Guardião', description: 'Acompanhe solicitações de confirmação e registre sua manifestação.', keys: ['helena','rui','joana','beatriz','paolo','elena','bianchi'], pages: ['guardian','protocol'], home: 'guardian' }
   };
-  const activeRole = () => roleInfo[state.role] && state.sandbox ? roleInfo[state.role] : null;
+  const isUnlinkedAccount = account => account?.role === 'unlinked' && account.key === '';
+  const activeRole = () => state.role === 'unlinked'
+    ? (state.mode === 'portal' && isUnlinkedAccount(readAccounts()[state.accountEmail]) ? roleInfo.unlinked : null)
+    : (roleInfo[state.role] && state.sandbox ? roleInfo[state.role] : null);
   const allowedPage = page => page === 'demo' || (state.mode === 'sandbox' && state.sandbox) ||
-    PUBLIC_PAGES.has(page) && (page !== 'publicBeneficiary' || !activeRole() || state.role === 'citizen') ||
+    PUBLIC_PAGES.has(page) && (page !== 'publicBeneficiary' || !activeRole() || ['citizen','unlinked'].includes(state.role)) ||
     Boolean(activeRole()?.pages.includes(page));
   const visibleService = id => id !== 'demo' && allowedPage(id) && (state.mode === 'sandbox' || Boolean(activeRole()) || id === 'publicBeneficiary');
   const profileHome = () => activeRole()?.home || 'home';
@@ -311,7 +315,7 @@
     storage.setItem('cd.mode', state.mode);
     storage.setItem('cd.role', state.role);
     storage.setItem('cd.sandbox', state.sandbox || '');
-    storage.setItem('cd.persona', state.persona || 'pedro');
+    storage.setItem('cd.persona', state.role === 'unlinked' ? '' : state.persona || 'pedro');
     storage.setItem('cd.caseId', state.caseId || '');
     storage.setItem('cd.quinhaoId', state.quinhaoId || '');
   }
@@ -436,6 +440,7 @@
   async function openLogin(role = 'citizen', target = '') {
     if (!roleInfo[role]) return;
     if (state.mode === 'sandbox') return enterDemo();
+    if (state.role === 'unlinked' && activeRole()) { state.page = 'home'; return render(); }
     state.loginTarget = target; state.authView = 'login'; state.accountEmail = '';
     state.mode = 'portal'; state.role = ''; state.page = 'login';
     saveState(); await render();
@@ -461,6 +466,14 @@
 
 
   async function loadSession() {
+    if (state.mode === 'portal' && state.role === 'unlinked') {
+      if (isUnlinkedAccount(readAccounts()[state.accountEmail])) {
+        state.persona = ''; state.caseId = null; state.quinhaoId = null; state.docs = [];
+        if (!PUBLIC_PAGES.has(state.page) || state.page === 'login') state.page = 'home';
+        restoreHash(); saveState(); updateHeader(); await render(); return;
+      }
+      state.role = ''; state.accountEmail = ''; state.page = 'home';
+    }
     if (!state.sandbox) { state.role='';state.accountEmail='';state.mode='portal';if(!PUBLIC_PAGES.has(state.page)||state.page==='login')state.page='home';restoreHash();updateHeader(); await render(); return; }
     try {
       state.personas = await api('/demo/personas', { noPersona: true, timeout: STARTUP_TIMEOUT });
@@ -486,7 +499,7 @@
     control.classList.toggle('hidden', !inSandbox || state.page === 'demo');
     ribbon.hidden = !inSandbox;
     $('#portalAccount').hidden = state.mode === 'sandbox' || !activeRole();
-    $('#portalAccount').textContent = activeRole() ? cleanName(personName(state.persona)) + ' · ' + activeRole().label : '';
+    $('#portalAccount').textContent = activeRole() ? (state.role === 'unlinked' ? state.accountEmail : cleanName(personName(state.persona))) + ' · ' + activeRole().label : '';
     $('#exitPortal').hidden = !activeRole() && state.mode !== 'sandbox';
     $('#enterPortal').hidden = Boolean(activeRole()) || state.mode === 'sandbox';
     $('#sandboxEntry').textContent = state.mode === 'sandbox' ? 'Demonstração' : 'Entrar no sandbox';
@@ -524,6 +537,9 @@
       const shortcuts = [['demo','Comece aqui','As três jornadas contadas clique a clique, com o servidor executando cada passo.'],['services','Catálogo de serviços','Explore todas as etapas e papéis.'],['reportDeath','Comunicar falecimento','Abra um processo de exemplo.'],['audit','Auditoria','Confira registros e integridade.']];
       return shell('Início do sandbox','Ambiente de testes isolado. Explore as jornadas das famílias Almeida e Moretti.', '<div class="service-grid service-grid-quick">'+shortcuts.map(([id,title,desc])=>'<button class="service-card" data-page="'+id+'"><span class="service-icon">'+iconFor(id)+'</span><span><h3>'+title+'</h3><p>'+desc+'</p><span class="card-arrow">Acessar →</span></span></button>').join('')+'</div>','home','Demonstração');
     }
+    if (state.role === 'unlinked' && activeRole()) {
+      return shell('Minha conta', 'Sua conta está criada. Você pode usar os serviços públicos sem convite.', `<div class="card"><h2>Conta sem vínculo</h2><p class="muted">${esc(state.accountEmail)}</p><p>Se acredita ter sido indicado como beneficiário, envie uma solicitação de contato. Nenhuma informação patrimonial é revelada antes da verificação.</p><div class="form-actions">${button('Acho que sou beneficiário','publicBeneficiary','dark')}${button('Ajuda e perguntas frequentes','faq','outline')}</div></div><div class="card"><h2>Vincular perfil (opcional)</h2><p>Recebeu um convite depois do cadastro? Use o código associado ao e-mail da sua conta. O convite apenas facilita o vínculo a um perfil fictício existente.</p><form data-form="portalLinkInvite"><div class="field"><label for="linkInvite">Código do convite</label><input id="linkInvite" name="invite" required maxlength="128" autocomplete="off"></div><div class="form-actions"><button type="submit" class="button button-dark">Vincular perfil</button></div></form><p class="help-text">Sem convite, sua conta continua ativa. Os serviços privados exigem um vínculo verificado.</p></div>`, 'home');
+    }
     if (activeRole()) {
       const areas = Object.entries(roleInfo).filter(([, role]) => role.keys.includes(state.persona));
       const links = areas.map(([id, role]) => button(esc(role.label), 'enterArea:' + id, 'dark')).join('');
@@ -557,26 +573,47 @@
     if (Object.hasOwn(accounts,email)) throw new Error('Este e-mail já possui cadastro. Entre com sua senha.');
     const salt = Array.from(window.crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
     const digest = await passwordDigest(password,salt);
-    const {role,key} = await api('/portal/convites/aceitar', {method:'POST', noPersona:true, noSandbox:true, body:{email,codigo:code.trim()}});
-    if (!roleInfo[role]?.keys.includes(key)) throw new Error('Perfil indisponível para este convite.');
-    const account = {role,key,salt,digest};
+    const binding = String(code || '').trim() ? await acceptInvite(email, code) : {role:'unlinked',key:''};
+    const account = {...binding,salt,digest};
     accounts[email] = account;
     window.localStorage.setItem('cd.accounts.v1',JSON.stringify(accounts));
     return account;
   }
+  async function acceptInvite(email, code) {
+    const codigo = String(code || '').trim();
+    if (!codigo) throw new Error('Informe o código do convite.');
+    const {role,key} = await api('/portal/convites/aceitar', {method:'POST', noPersona:true, noSandbox:true, body:{email,codigo}});
+    if (!roleInfo[role]?.keys.includes(key)) throw new Error('Perfil indisponível para este convite.');
+    return {role,key};
+  }
+  async function linkAccount(email, code) {
+    const accounts = readAccounts();
+    const account = accounts[email];
+    if (!isUnlinkedAccount(account)) throw new Error('A conta já possui um vínculo ou não está disponível.');
+    const binding = await acceptInvite(email, code);
+    const current = readAccounts();
+    if (!isUnlinkedAccount(current[email]) || current[email].digest !== account.digest) throw new Error('A conta mudou durante o vínculo. Entre novamente.');
+    const updated = {...account,...binding};
+    current[email] = updated;
+    window.localStorage.setItem('cd.accounts.v1',JSON.stringify(current));
+    return updated;
+  }
   async function authenticateAccount(email,password,role) {
     const account = readAccounts()[normalizeEmail(email)];
-    if (!account || !roleInfo[account.role]?.keys.includes(account.key) || (role && account.role !== role) || await passwordDigest(password,account.salt) !== account.digest)
+    if (!account || (!isUnlinkedAccount(account) && !roleInfo[account.role]?.keys.includes(account.key)) || (role && account.role !== role) || await passwordDigest(password,account.salt) !== account.digest)
       throw new Error('E-mail, senha ou perfil incorretos.');
     return account;
   }
   function renderLogin() {
     const registering = state.authView === 'register';
-    const ownForm = `<form data-form="${registering?'portalRegister':'portalLogin'}"><div class="field"><label for="loginEmail">E-mail</label><input id="loginEmail" name="email" type="email" required maxlength="160" autocomplete="username" placeholder="usuario@cartorio.test"></div><div class="field mt-12"><label for="loginPassword">Senha</label><input id="loginPassword" name="password" type="password" required minlength="8" maxlength="128" autocomplete="${registering?'new-password':'current-password'}" placeholder="Mínimo de 8 caracteres"></div>${registering?`<div class="field mt-12"><label for="confirmPassword">Confirmar senha</label><input id="confirmPassword" name="confirmation" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></div><div class="field mt-12"><label for="invite">Convite de cadastro</label><input name="invite" id="invite" required maxlength="128" aria-describedby="inviteHelp"><small id="inviteHelp">No sandbox, selecione a pessoa fictícia e abra “Convite para testar o cadastro”. Use o e-mail e o código exibidos.</small></div>`:''}<div class="form-actions"><button type="submit" class="button button-dark button-block">${registering?'Criar conta':'Entrar no portal'} ${glyph('arrow')}</button></div></form><div class="login-switch"><span>${registering?'Já tem uma conta?':'Ainda não tem uma conta?'}</span> <button class="portal-link" data-action="authView:${registering?'login':'register'}">${registering?'Entrar':'Criar conta'}</button></div><p class="help-text mt-12">Use o e-mail fictício do convite e uma senha exclusiva para este navegador. Não há recuperação de senha.</p>`;
-    return `<section class="portal-login"><div class="container login-layout"><div><h1>${registering ? 'Criar conta' : 'Entrar no portal'}</h1><p>Acesse os serviços vinculados ao seu convite.</p><button class="portal-link" data-page="home">Voltar ao início</button></div><div class="card login-card">${ownForm}</div></div></section>`;
+    const ownForm = `<form data-form="${registering?'portalRegister':'portalLogin'}"><div class="field"><label for="loginEmail">E-mail</label><input id="loginEmail" name="email" type="email" required maxlength="160" autocomplete="username" placeholder="usuario@cartorio.test"></div><div class="field mt-12"><label for="loginPassword">Senha</label><input id="loginPassword" name="password" type="password" required minlength="8" maxlength="128" autocomplete="${registering?'new-password':'current-password'}" placeholder="Mínimo de 8 caracteres"></div>${registering?`<div class="field mt-12"><label for="confirmPassword">Confirmar senha</label><input id="confirmPassword" name="confirmation" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></div><div class="field mt-12"><label for="invite">Convite de cadastro (opcional)</label><input name="invite" id="invite" maxlength="128" autocomplete="off" aria-describedby="inviteHelp"><small id="inviteHelp">Não tem convite? Deixe em branco. Se receber um código posteriormente, poderá vincular o perfil na sua conta.</small></div>`:''}<div class="form-actions"><button type="submit" class="button button-dark button-block">${registering?'Criar conta':'Entrar no portal'} ${glyph('arrow')}</button></div></form><div class="login-switch"><span>${registering?'Já tem uma conta?':'Ainda não tem uma conta?'}</span> <button class="portal-link" data-action="authView:${registering?'login':'register'}">${registering?'Entrar':'Criar conta'}</button></div><p class="help-text mt-12">Use um e-mail fictício, como usuario@cartorio.test, e uma senha exclusiva para este navegador. Não há recuperação de senha. Não insira dados reais.</p>`;
+    return `<section class="portal-login"><div class="container login-layout"><div><h1>${registering ? 'Criar conta' : 'Entrar no portal'}</h1><p>${registering?'Crie sua conta com e-mail e senha, com ou sem convite.':'Entre com seu e-mail e senha. O convite é opcional.'}</p><button class="portal-link" data-page="home">Voltar ao início</button></div><div class="card login-card">${ownForm}</div></div></section>`;
   }
 
   function renderServices() {
+    if (state.role === 'unlinked' && activeRole()) {
+      return shell('Serviços disponíveis', 'Sua conta não precisa de convite para acessar os serviços públicos.', `<div class="card"><div class="service-list"><button class="service-list-item" data-page="publicBeneficiary"><span class="service-list-icon">${glyph('user')}</span><span class="service-list-copy"><strong>Acho que sou beneficiário</strong><small>Envie uma solicitação de contato.</small></span></button><button class="service-list-item" data-page="home"><span class="service-list-icon">${glyph('key')}</span><span class="service-list-copy"><strong>Minha conta</strong><small>Vincule um perfil se tiver recebido um convite.</small></span></button><button class="service-list-item" data-page="faq"><span class="service-list-icon">${iconFor('faq')}</span><span class="service-list-copy"><strong>Ajuda e perguntas frequentes</strong></span></button></div></div>`, 'services');
+    }
     if (!activeRole() && state.mode !== 'sandbox') {
       return shell('Serviços disponíveis','Escolha o atendimento desejado.', `<div class="card"><div class="service-list">
         <button class="service-list-item" data-action="login:citizen"><span class="service-list-icon">${glyph('key')}</span><span class="service-list-copy"><strong>Entrar na minha conta</strong><small>Acesse os serviços dos seus perfis vinculados.</small></span></button>
@@ -1538,6 +1575,21 @@
     return ['ines','otto'].includes(key)?'market':'services';
   }
 
+  async function finishPortalLogin(email, account) {
+    if (!isUnlinkedAccount(account)) {
+      if (state.sandbox && !state.personas.some(p => p.chave === account.key)) {
+        try { state.personas = await api('/demo/personas', {noPersona:true, timeout:STARTUP_TIMEOUT}); }
+        catch (error) { if (error.status !== 410) throw error; state.sandbox = ''; }
+      }
+      if (!state.sandbox && !await createSandbox(true, 'home', false)) throw new Error('Não foi possível iniciar a sessão. Entre novamente com seu e-mail e senha.');
+      if (!state.personas.some(p => p.chave === account.key)) throw new Error('Vínculo indisponível nesta sessão.');
+    }
+    state.mode = 'portal'; state.role = account.role; state.persona = account.key; state.accountEmail = email;
+    state.caseId = null; state.quinhaoId = null; state.docs = [];
+    state.page = roleInfo[account.role].pages.includes(state.loginTarget) ? state.loginTarget : 'home';
+    state.loginTarget = '';
+  }
+
   async function handleForm(form) {
     const fd = new FormData(form);
     const get = key => fd.get(key);
@@ -1552,12 +1604,17 @@
           const account=form.dataset.form==='portalRegister'
             ? await registerAccount(email,password,String(get('confirmation')||''),String(get('invite') || ''))
             : await authenticateAccount(email,password);
+          await finishPortalLogin(email, account);
+          toast(form.dataset.form==='portalRegister'?'Conta criada. Bem-vindo ao portal!':'Acesso autorizado.','success'); break;
+        }
+        case 'portalLinkInvite': {
+          if (state.mode !== 'portal' || state.role !== 'unlinked' || !activeRole()) throw new Error('Entre na sua conta para vincular um perfil.');
+          const email = state.accountEmail;
+          // Prepare a sessão antes de consumir o convite de uso único.
           if (!state.sandbox && !await createSandbox(true, 'home', false)) return;
-          if (!state.personas.some(p => p.chave === account.key)) throw new Error('Vínculo indisponível nesta sessão.');
-          state.mode = 'portal'; state.role = account.role; state.persona = account.key; state.accountEmail=email;
-          state.caseId = null; state.quinhaoId = null; state.docs = [];
-          state.page = roleInfo[account.role].pages.includes(state.loginTarget) ? state.loginTarget : 'home';
-          state.loginTarget = ''; toast(form.dataset.form==='portalRegister'?'Conta criada. Bem-vindo ao portal!':'Acesso autorizado.','success'); break;
+          const account = await linkAccount(email, String(get('invite') || ''));
+          await finishPortalLogin(email, account);
+          toast('Perfil vinculado à sua conta.','success'); break;
         }
         case 'reportDeath': {
           state.reportDeathDraft = { titular: get('titular'), reporter: get('eventReporter') || '' };
