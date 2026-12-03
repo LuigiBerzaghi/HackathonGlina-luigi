@@ -30,7 +30,7 @@ cp frontend/src/app.js frontend/dist/app.js
 
 ## Limitações e auditoria
 
-A demonstração não exige cadastro: **"Experimentar agora"** na página inicial (com o tour executável em "Comece aqui") ou as **contas de teste** prontas na tela de acesso. X-Sandbox e X-Persona não são autenticação real; as contas locais não alteram isso. Em produção seria necessário código de uso único, verificação de identidade e autorização no servidor. A ação de adulteração é exclusiva do sandbox na interface e depende de DEMO_MODE na API. Veja [AUDITORIA.md](AUDITORIA.md).
+A demonstração não exige cadastro: **"Experimentar agora"** na página inicial abre o sandbox com contas de teste e jornadas guiadas. O portal usa e-mail e senha locais. X-Sandbox e X-Persona não são autenticação real; as contas locais não alteram isso. Em produção seria necessário código de uso único, verificação de identidade e autorização no servidor. A ação de adulteração é exclusiva do sandbox na interface e depende de DEMO_MODE na API. Veja [AUDITORIA.md](AUDITORIA.md).
 
 ## Testes
 

@@ -36,7 +36,8 @@ async function checkStartup(source) {
   assert(fresh.calls.length === 0,'Página pública depende da API');
   assert(fresh.footer[0].hidden && !fresh.footer[1].hidden,'Visibilidade do rodapé incorreta');
   await fresh.app.openLogin('owner');
-  assert(fresh.root.innerHTML.includes('Entrar com conta de teste')&&fresh.root.innerHTML.includes('testLogin:owner:antonio')&&fresh.root.innerHTML.includes('testLogin:owner:giulia'),'Entrada de titular sem conta de teste');
+  assert(fresh.root.innerHTML.includes('data-form="portalLogin"') && !fresh.root.innerHTML.includes('testLogin:'), 'Login público precisa iniciar pelo e-mail');
+  assert(!fresh.app.renderLanding().includes('tourStart:'), 'Jornadas expostas fora do sandbox');
   const saved = fixture({'cd.sandbox':'teste','cd.persona':'pedro','cd.role':'citizen','cd.accountEmail':'pedro@cartorio.test',accounts:{'cd.accounts.v1':JSON.stringify({'pedro@cartorio.test':{role:'citizen',key:'pedro'}})}});
   await saved.app.loadSession();
   assert((saved.root.innerHTML.includes('Olá, Pedro')||saved.root.innerHTML.includes('Bem-vindo, Pedro')),'Sessão existente não renderizou: '+saved.root.innerHTML.slice(0,300));
@@ -92,7 +93,7 @@ async function checkStartup(source) {
   const recusa=f.app.refusalHtml({mensagem:'Bloqueado',regra:'condicoes_execucao',pendentes:['prazo_vencido']});assert(recusa.includes('Por que não deu')&&recusa.includes('Prazo de contestação vencido')&&!recusa.includes('prazo_vencido'),'Cartão de recusa cru');
   assert(f.app.validatePublicContact('1213213','1990-01-01')&&f.app.validatePublicContact('Maria Silva','222222-02-12')&&!f.app.validatePublicContact('Inês Duarte','1990-05-01'),'Validação do contato público');
   assert((await f.app.renderRules()).includes('loadCora'),'Cadastro Cora indisponível');
-  const demo=await f.app.renderDemo();assert(demo.includes('tourNext:sofia')&&demo.includes('Comece aqui')&&demo.indexOf('Comece aqui')<demo.indexOf('Relógio'),'Tour executável ausente');
+  const demo=await f.app.renderDemo();assert(demo.includes('tourNext:sofia')&&demo.includes('data-form="demoAccount"')&&demo.indexOf('demoAccount')<demo.indexOf('tourNext:sofia'),'Tour executável ausente');
   assert((await f.app.renderMachines()).includes('Em partilha'),'Máquinas não renderizadas');
   f.app.state.page='audit';f.app.alignTeamPersona();assert(f.app.state.persona==='auditoria','Persona da equipe não ajustada');
   assert(f.app.pageForPersona('marco')==='access','Marco redirecionado incorretamente');

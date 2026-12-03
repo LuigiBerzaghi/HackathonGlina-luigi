@@ -48,7 +48,7 @@ Tudo fica numa trilha de auditoria à prova de adulteração, que pode ser ancor
 
 Não precisa instalar nada nem criar conta. Ao abrir a demo, você recebe uma **cópia só sua** das duas famílias (sandbox por visitante).
 
-**O jeito mais rápido:** na página inicial, clique em **"Experimentar agora — sem cadastro"** e, em **"Comece aqui"**, escolha uma das três jornadas. A cada clique em **"Executar próximo passo"**, o servidor executa um passo de verdade (mesmas regras e permissões de uma chamada normal), a tela troca sozinha para a pessoa e a página daquele passo, e o painel **"Modo apresentação"** mostra o que aconteceu, inclusive as recusas esperadas, com a regra que recusou.
+**O jeito mais rápido:** na página inicial, clique em **"Experimentar agora no sandbox"** e, em **"Jornadas guiadas"**, escolha uma das três jornadas. A cada clique em **"Executar próximo passo"**, o servidor executa um passo de verdade (mesmas regras e permissões de uma chamada normal), a tela troca sozinha para a pessoa e a página daquele passo, e o painel **"Modo apresentação"** mostra o que aconteceu, inclusive as recusas esperadas, com a regra que recusou.
 
 **Para explorar à mão:** no topo, escolha **"Você está vendo como: …"** (as pessoas aparecem separadas por família, com o papel de cada uma na história) e siga:
 
@@ -64,7 +64,7 @@ Não precisa instalar nada nem criar conta. Ao abrir a demo, você recebe uma **
 
 Depois, repita com a **Família Moretti** (menor de idade e contestação) e abra a tela **Regras**, onde a Jurisdição C entra sem mudar código.
 
-**Pelo portal:** os botões "Sou cidadão", "Sou titular" e "Sou guardião" abrem a tela de acesso com **contas de teste prontas** (um clique, sem e-mail nem senha). Criar conta com e-mail continua possível, como opção.
+**Pelo portal:** entre com o e-mail de teste e a senha cadastrada neste navegador. No primeiro acesso, use “Criar conta” e escolha o convite fictício. Após entrar, selecione um perfil vinculado. As contas prontas e o relógio de teste ficam no sandbox.
 
 **Pela API:** abra `/docs`. `GET /api/demo/roteiro` lista os passos das jornadas (Sofia, Moretti e extras), com persona, rota, corpo pronto, resultado esperado e a tela do front. Para o servidor executar um passo por vez, chame `POST /api/demo/roteiro/{jornada}/passos/{n}`: o passo 1 cria um sandbox novo, e cada passo seguinte chama a rota de verdade e confere o resultado. Os testes executam as três jornadas inteiras dos dois jeitos.
 
@@ -382,7 +382,7 @@ render.yaml              deploy
 | `app/motor/parecer.py` | Função **pura**: regra + fatos → APROVA, NEGA, PEDE_DOCUMENTOS ou PENDENTE, com a fala da Lina | Explicável e fácil de testar |
 | `app/motor/penalidade.py` | Penalidade e simulação das saídas | `8% × meses restantes / 24` |
 | `app/servicos/cartorio.py` | Todas as ações: permissão → condição → transição | O coração do sistema |
-| `app/servicos/invariantes.py` | Verificador **independente** das 11 invariantes (3 do mercado) | Prova que nada sai fora das regras |
+| `app/servicos/invariantes.py` | Verificador **independente** das 12 invariantes (inclui conservação da partilha) | Prova que nada sai fora das regras |
 | `app/motor/mercado.py` | Regras de transferência e de preço do mercado secundário, **espelho dos contratos** | Mesmo código e mesmo motivo na rede e no cartório |
 | `app/servicos/mercado.py` | Carteiras aprovadas, ofertas, propostas, liquidação e a ponte com a sucessão | Na rede, uma carteira aprovada é um endereço com um sim ou um não |
 | `app/servicos/documentos.py` | Documentos fictícios assinados (Ed25519) | Autenticidade ≠ validade ≠ autorização |
@@ -413,10 +413,12 @@ O mesmo serviço entrega o portal em `http://localhost:8000` e a API em `http://
 
 ## Testes
 
+A candidata `front-integrado` preserva a interface de Luigi e incorpora verificações de saldo, versões normativas, comprovante e bloqueio de repetição incerta. O CI desta branch inclui três jornadas no Chromium com API real; confira os resultados do SHA efetivamente entregue antes de anunciar a validação.
+
 ```bash
-pytest                               # 319 testes, cerca de 3 minutos
+python -m pytest -q                  # suíte Python (contagem varia por commit)
 node frontend/tests/startup.mjs      # regressão do front (DOM e API simulados)
-cd contracts && forge test -vv       # 90 testes Foundry: âncora, Interface de Sucessão e mercado (unitários, fuzz e invariantes)
+(cd contracts && forge test -vv)      # suíte Foundry
 python api_tester.py --base-url http://localhost:8000 --include-destructive
                                      # testador de ponta a ponta contra a API no ar (649 checagens, só biblioteca padrão)
 ```
@@ -443,7 +445,7 @@ Os testes cobrem:
 - **Auditoria:** gatilho recusa UPDATE e DELETE; adulteração quebra a cadeia; trilha sem dados pessoais; recusas registradas; âncora com nó RPC simulado.
 - **API e demo:** matriz de permissões (OWASP), modelo único de erro e OpenAPI, erro 500 sem stack trace, relógio, limite e limpeza de sandboxes, **expiração do sandbox (`expira_em` e 410 em toda rota com `X-Sandbox`, vencido ou desconhecido, sem executar nem gravar nada)**, `DEMO_MODE`, `render.yaml` coerente, nenhuma dependência copyleft, e o **roteiro da demo executado passo a passo**.
 - **Tour e front:** as três jornadas inteiras pelo tour do servidor; passos em ordem, sem repetir e sem dois cliques simultâneos; limite por IP também no tour; o progresso sai junto com o sandbox; toda tabela com `sandbox_id` entra na limpeza; rótulos para todo estado e toda ação da trilha; a Chiara vê o caso e contesta; o "Estou bem" com caso aberto; condições com data em Brasília; código de acesso sem hífen.
-- **Invariantes:** 30 sequências × 60 ações aleatórias (guiadas e caóticas, incluindo recusas, arquivamento, busca ativa, relógio voltando e o mercado secundário), com as 11 invariantes conferidas **depois de cada ação** por um verificador independente. As 3 últimas são do mercado: ninguém fora da lista movimenta, tudo se conserva, e cada quinhão move cotas uma vez, junto com a execução. Na rede, o teste de invariantes do Foundry faz o mesmo com 128 rodadas × 60 ações. Para rodar mais: `INVARIANTES_SEQUENCIAS=300 pytest tests/test_invariantes.py`.
+- **Invariantes:** 30 sequências × 60 ações aleatórias (guiadas e caóticas, incluindo recusas, arquivamento, busca ativa, relógio voltando e o mercado secundário), com as 12 invariantes conferidas **depois de cada ação** por um verificador independente. As invariantes 9 a 11 são do mercado; a 12 verifica a conservação da partilha: ninguém fora da lista movimenta, tudo se conserva, e cada quinhão move cotas uma vez, junto com a execução. Na rede, o teste de invariantes do Foundry faz o mesmo com 128 rodadas × 60 ações. Para rodar mais: `INVARIANTES_SEQUENCIAS=300 pytest tests/test_invariantes.py`.
 
 O verificador de invariantes também está na API: `GET /api/auditoria/invariantes`.
 

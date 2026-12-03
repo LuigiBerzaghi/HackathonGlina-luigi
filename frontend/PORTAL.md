@@ -6,10 +6,10 @@ A página inicial segue a lógica de serviços do Alistamento Militar Online (ht
 - Titular: instruções, beneficiários, guardiões e prova de vida.
 - Guardião: confirmação/discordância e protocolo. Paolo pode entrar como cidadão para comunicar o evento Moretti. A contestação é exclusiva de partes interessadas, conforme a API.
 - Sandbox: área de avaliação com todas as personas, rotinas, relógio, auditoria e regras. O acesso é explícito pelo cabeçalho.
-- O portal usa a mesma sandbox isolada como armazenamento de teste, mas não exibe controles de simulação. Sair encerra o perfil visual, não apaga os dados de teste. A identidade é selecionada entre perfis fictícios, não constitui autenticação real; a filtragem visual não substitui autorização na API. A classificação de papéis é baseada nos perfis semeados. Não inserir dados reais.
+- O portal usa uma cópia de dados distinta da demonstração guiada, mas não exibe controles de simulação. Sair encerra o perfil visual, não apaga os dados de teste. A identidade é selecionada entre perfis fictícios, não constitui autenticação real; a filtragem visual não substitui autorização na API. A classificação de papéis é baseada nos perfis semeados. Não inserir dados reais.
 
 ## Verificação manual
-1. Abrir a página inicial em uma aba anônima e entrar como António (titular): apenas Minha sucessão e navegação geral.
+1. Abrir a página inicial em uma aba anônima e criar uma conta com e-mail de teste vinculada ao convite de António e selecionar Titular: apenas Minha sucessão e navegação geral.
 2. Sair, entrar como Pedro (cidadão): comunicar falecimento e acompanhar protocolo; não confirmar o próprio evento.
 3. Sair, entrar como Helena ou Rui (guardião): confirmar/discordar caso autorizado. O comunicado e as manifestações ficam na mesma sandbox.
 4. Sair, entrar como Sofia (beneficiária): caixa de entrada, código e quinhões; não mostrar serviços de titular ou equipe.

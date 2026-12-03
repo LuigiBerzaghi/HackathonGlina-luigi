@@ -168,7 +168,7 @@ button:disabled { opacity: .55; cursor: not-allowed; transform: none !important;
 .stat { padding: 15px; border: 1px solid var(--line); border-radius: 10px; background: #fbfcfc; }
 .stat span { display: block; color: var(--muted); font-size: .72rem; }
 .stat strong { display: block; margin-top: 5px; font-family: Manrope, sans-serif; font-size: 1.35rem; letter-spacing: -.03em; }
-.stat small { display: block; margin-top: 2px; color: var(--muted-2); font-size: .72rem; }
+.stat small { display: block; margin-top: 2px; color: var(--muted); font-size: .72rem; }
 .form-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 15px; }
 .field { display: grid; gap: 6px; min-width: 0; }
 .field.full { grid-column: 1 / -1; }
@@ -635,9 +635,12 @@ body:has(.tour-panel:not([hidden])) .toast-region { bottom: auto; top: 18px; }
 .guard-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
 .guard-option { display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: white; cursor: pointer; }
 .guard-option strong { display: block; font-size: .84rem; }
-.guard-option small { display: block; color: var(--muted); font-size: .72rem; }
+.guard-option small { display: block; color: #364b4d; font-size: .72rem; }
 .guard-option:has(input:checked) { border-color: var(--teal); background: var(--teal-soft); }
-.guard-option.is-disabled { opacity: .55; cursor: not-allowed; }
+.guard-option.is-disabled { opacity: 1; cursor: not-allowed; border-style: dashed; background: #f3f5f5; color: #364b4d; }
+.guard-option.is-disabled small { color: #364b4d; }
+body.high-contrast .guard-option.is-disabled small { color: #fff; }
+.table-wrap:focus-visible { outline: 3px solid #946500; outline-offset: 2px; }
 
 /* analista: versões lado a lado */
 .quote { margin: 0 0 12px; padding: 10px 14px; border-left: 3px solid var(--line); background: #f8fbfa; font-style: italic; }
@@ -737,3 +740,15 @@ body.high-contrast .owner-switch button.selected { color: #000; background: #ffd
   .tour-actions .button { min-height: 40px; padding: 8px 12px; }
   body:has(.tour-panel:not([hidden]):not(.is-mini)) main { padding-bottom: 46vh; }
 }
+
+/* Comprovante demonstrativo, também imprimível. */
+.dossier .hash{font-size:.85rem;overflow-wrap:anywhere;max-width:100%}.dossier .data-row{align-items:flex-start}
+@media print{header,footer,nav,aside,.demo-ribbon,.form-actions,button,form,.toast,.tour-panel,.mobile-menu{display:none!important}body,#mainContent,.page-layout,.content-column,.card{background:white!important;color:#111!important;display:block!important;max-width:none!important;box-shadow:none!important;overflow:visible!important}.card{border:1px solid #aaa;break-inside:avoid;padding:12pt;margin:0 0 12pt}.hash{overflow-wrap:anywhere}.data-row{border-color:#ccc!important}.notice,.receipt-summary{background:white!important;color:#111!important}}
+
+/* Keep role descriptions readable in every guardian state, including selected and frozen. */
+.guard-option > span > small { color: #364b4d; }
+body.high-contrast .guard-option > span > small { color: #fff; }
+.page-layout.demo-layout { display: block; }
+.transition-table { width: 100%; min-width: 0; table-layout: fixed; margin-top: 1rem; }
+.transition-table th, .transition-table td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+body.high-contrast .form-error { background: #000 !important; color: #fff !important; border: 2px solid #ff9d9d; }

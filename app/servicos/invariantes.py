@@ -45,6 +45,7 @@ DESCRICAO = {
         "e o reservado em ofertas nunca passa do saldo.",
     11: "Sucessão no mercado: cada quinhão movimenta cotas uma única vez, sempre junto com a sua execução, para o "
         "destino que a saída escolhida manda (beneficiário, custodiante, queima no resgate ou comprador na venda).",
+    12: "A soma das cotas dos quinhões corresponde ao saldo congelado ao abrir a partilha.",
 }
 
 # ação na trilha -> efeito na lista de aprovados / no bloqueio de sucessão (relidos de forma independente)
@@ -125,6 +126,13 @@ def checar(s: Session, sb: str) -> list[str]:
                       if i.publicada_em and utc(i.publicada_em) > utc(caso.comunicado_em)]
             if depois:
                 v.append(f"I4: instrução alterada com o caso {caso.id} aberto")
+        abertura = s.scalars(select(Auditoria).where(Auditoria.caso_id == caso.id,
+                             Auditoria.acao == "abrir_partilha")).first()
+        if abertura and "saldo_cotas_congelado" in (abertura.detalhe or {}):
+            partes = s.scalars(select(Quinhao).where(Quinhao.caso_id == caso.id)).all()
+            if (sum(q.cotas for q in partes) != abertura.detalhe["saldo_cotas_congelado"]
+                    or any(q.cotas <= 0 for q in partes)):
+                v.append(f"I12: distribuição do caso {caso.id} não conserva o saldo congelado")
         guardioes = {g.pessoa_id for g in inst.guardioes}
         confs = s.scalars(select(Confirmacao).where(Confirmacao.caso_id == caso.id)).all()
         ids = [c.guardiao_id for c in confs]

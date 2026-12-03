@@ -219,3 +219,16 @@ def test_alerta_antigo_com_caso_executado_nao_mostra_o_botao(api):
     t = api.get("/api/titular/sucessao", headers=_h(sb, "antonio")).json()
     assert t["alerta_prova_de_vida"] is True and t["pode_provar_vida"] is False and t["prova_de_vida_motivo"] is None
     assert api.post("/api/titular/prova-de-vida", headers=_h(sb, "antonio")).status_code == 422
+
+def test_fila_analista_exibe_historico_sem_recado_privado(api):
+    sb, v = _tour(api, "moretti", 4)
+    r = api.post(f"/api/casos/{v['caso_id']}/contestacoes", headers=_h(sb, "chiara"),
+                 json={"motivo": "Discordo da versão"})
+    assert r.status_code == 200
+    fila = api.get("/api/analista/fila", headers=_h(sb, "ana")).json()
+    item = fila["contestacoes"][0]
+    assert item["protocolo"] and item["titular"]
+    assert len(item["versoes"]) >= 2
+    assert sum(v["congelada"] for v in item["versoes"]) == 1
+    assert all("observacao" not in i for v in item["versoes"] for i in v["indicacoes"])
+    assert api.get("/api/analista/fila", headers=_h(sb, "chiara")).status_code == 403

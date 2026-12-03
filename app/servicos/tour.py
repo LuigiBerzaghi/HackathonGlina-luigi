@@ -36,13 +36,7 @@ from app.servicos import roteiro, sandboxes
 from app.servicos.relogio import agora_real, utc
 
 _VAR = re.compile(r"\{(\w+)\}")
-# Trava de execução de um passo. Enquanto o passo roda, o servidor RENOVA a trava a cada PULSO_SEGUNDOS
-# (batimento). Só é considerada abandonada a trava sem batimento há mais de TRAVA_SEGUNDOS, ou seja, a de um
-# servidor que caiu no meio do passo. Um passo lento (70 s, 5 min...) continua batendo e nunca é executado
-# de novo por outro clique. No mesmo processo, um registro em memória recusa o segundo clique na hora.
-TRAVA_SEGUNDOS = 60
-PULSO_SEGUNDOS = 10
-_EM_ANDAMENTO: dict[tuple[str, str], int] = {}   # (sandbox, jornada) -> passo rodando NESTE processo
+# Nunca reexecutar um passo cujo efeito seja incerto.
 VARIAVEIS_OCULTAS = {"yaml_c"}  # grandes demais para devolver; continuam guardadas para os passos seguintes
 
 
@@ -218,9 +212,8 @@ def _reservar(fabrica, sb: str, jornada_id: str, n: int) -> dict:
                 f"A jornada '{jornada_id}' ainda não começou neste sandbox. Execute o passo 1 (ele cria um "
                 "sandbox novo só para a jornada).", proximo=1)
         agora = agora_real()
-        if t.em_execucao is not None and t.em_execucao_desde is not None \
-                and agora - utc(t.em_execucao_desde) < timedelta(seconds=TRAVA_SEGUNDOS):
-            raise TransicaoInvalida(f"O passo {t.em_execucao} ainda está em execução. Aguarde a resposta.",
+        if t.em_execucao is not None:
+            raise TransicaoInvalida(f"O passo {t.em_execucao} está reservado. Se a resposta foi perdida, reinicie a jornada em um novo ambiente.",
                                     proximo=t.proximo, em_execucao=t.em_execucao)
         if n != t.proximo:
             raise TransicaoInvalida(
@@ -231,25 +224,8 @@ def _reservar(fabrica, sb: str, jornada_id: str, n: int) -> dict:
         return dict(t.variaveis or {})
 
 
-def _renovar(fabrica, sb: str, jornada_id: str, n: int) -> None:
-    """Batimento: o passo n continua rodando, a trava não está abandonada."""
-    with transacao(fabrica) as s:
-        t = s.scalars(select(TourProgresso).where(TourProgresso.sandbox_id == sb,
-                                                  TourProgresso.jornada == jornada_id)).first()
-        if t is not None and t.em_execucao == n:
-            t.em_execucao_desde = agora_real()
-
-
-async def _bater(fabrica, sb: str, jornada_id: str, n: int) -> None:
-    while True:
-        await asyncio.sleep(PULSO_SEGUNDOS)
-        await run_in_threadpool(_renovar, fabrica, sb, jornada_id, n)
-
-
 def _concluir(fabrica, sb: str, jornada_id: str, n: int, novos: dict, registro: dict | None) -> None:
-    """Libera a trava. O passo só AVANÇA se foi chamado e conferiu com o roteiro (registro["confere"]).
-    Um resultado inesperado (500, 403 onde se esperava 200, campo diferente...) fica no histórico, mas a
-    jornada não anda: o próximo clique é no MESMO passo (ou recomeça a jornada pelo passo 1)."""
+    """Avança somente com resultado comprovado; falha mantém a reserva."""
     with transacao(fabrica) as s:
         t = s.scalars(select(TourProgresso).where(TourProgresso.sandbox_id == sb,
                                                   TourProgresso.jornada == jornada_id)).first()
@@ -260,7 +236,8 @@ def _concluir(fabrica, sb: str, jornada_id: str, n: int, novos: dict, registro: 
             if registro["confere"]:
                 t.variaveis = {**(t.variaveis or {}), **novos}
                 t.proximo = n + 1
-        t.em_execucao, t.em_execucao_desde, t.atualizado_em = None, None, agora_real()
+                t.em_execucao, t.em_execucao_desde = None, None
+        t.atualizado_em = agora_real()
 
 
 # ------------------------------------------------------------------ rotas
@@ -268,34 +245,22 @@ def _resposta(j: dict, n: int, sb: str, rota: str, status: int, corpo, esperado:
               vars_: dict, guardado: list[str], faltando: list[str]) -> dict:
     passos = j["passos"]
     passo = passos[n - 1]
-    avancou = not divergencias
-    if not avancou:  # não confere: a jornada fica parada neste passo
-        return {
-            "jornada": j["id"], "titulo": j["titulo"], "n": n, "total": len(passos), "sandbox": sb,
-            "passo": _resumo_passo(passo), "rota_chamada": rota,
-            "resposta": {"status": status, "corpo": corpo}, "esperado": esperado,
-            "confere": False, "avancou": False, "divergencias": divergencias,
-            "guardado": [], "nao_guardado": faltando, "variaveis": _visiveis(vars_),
-            "proximo": n, "proximo_passo": _resumo_passo(passo), "concluida": False,
-            "aviso": ("O passo foi executado, mas o resultado não é o que o roteiro espera. A jornada NÃO "
-                      "avançou: tente o mesmo passo de novo ou recomece a jornada pelo passo 1. FICTÍCIO."),
-        }
-    proximo = passos[n] if n < len(passos) else None
+    proximo = passo if divergencias else passos[n] if n < len(passos) else None
     return {
         "jornada": j["id"], "titulo": j["titulo"], "n": n, "total": len(passos), "sandbox": sb,
         "passo": _resumo_passo(passo),
         "rota_chamada": rota,
         "resposta": {"status": status, "corpo": corpo},
         "esperado": esperado,
-        "confere": True,
-        "avancou": True,
+        "confere": not divergencias,
+        "avancou": not divergencias,
         "divergencias": divergencias,
         "guardado": guardado,
         "nao_guardado": faltando,
         "variaveis": _visiveis(vars_),
-        "proximo": n + 1 if proximo else None,
+        "proximo": n if divergencias else n + 1 if proximo else None,
         "proximo_passo": _resumo_passo(proximo),
-        "concluida": proximo is None,
+        "concluida": proximo is None and not divergencias,
         "aviso": ("Demonstração FICTÍCIA: o passo foi executado de verdade, com as mesmas regras de uma "
                   "chamada normal."),
     }
@@ -318,6 +283,10 @@ async def executar_passo(request: Request, jornada_id: str, n: int, sb: str | No
             return JSONResponse(status_code=status, content=corpo)
         novos, faltando = guardar(passo["guardar"], corpo)
         novo_sb = novos["sandbox"]
+        divergencias = conferir(passo["espera"], status, corpo, {})
+        divergencias.extend(f"Variável ausente: {nome}" for nome in faltando)
+        if divergencias:
+            raise RegraViolada("Não foi possível iniciar a jornada: " + "; ".join(divergencias))
         registro = {"n": 1, "status": status, "confere": True, "instante": agora_real().isoformat()}
         await run_in_threadpool(_iniciar, fabrica, novo_sb, jornada_id, novos, registro)
         esperado = {"status": passo["espera"]["status"], "campos": passo["espera"]["campos"]}
@@ -326,19 +295,9 @@ async def executar_passo(request: Request, jornada_id: str, n: int, sb: str | No
     if not sb:
         raise RegraViolada("Envie o cabeçalho X-Sandbox com o sandbox criado no passo 1 desta jornada.",
                            regra="x_sandbox_obrigatorio")
-    chave = (sb, jornada_id)
-    if chave in _EM_ANDAMENTO:  # outro clique ainda rodando neste processo: recusa na hora, sem olhar relógio
-        raise TransicaoInvalida(f"O passo {_EM_ANDAMENTO[chave]} ainda está em execução. Aguarde a resposta.",
-                                em_execucao=_EM_ANDAMENTO[chave])
-    _EM_ANDAMENTO[chave] = n
-    try:
-        vars_ = await run_in_threadpool(_reservar, fabrica, sb, jornada_id, n)
-    except BaseException:
-        _EM_ANDAMENTO.pop(chave, None)
-        raise
+    vars_ = await run_in_threadpool(_reservar, fabrica, sb, jornada_id, n)
     registro = None
     novos: dict = {}
-    batimento = asyncio.ensure_future(_bater(fabrica, sb, jornada_id, n))
     try:
         try:
             rota = substituir(passo["rota"], vars_)
@@ -354,16 +313,11 @@ async def executar_passo(request: Request, jornada_id: str, n: int, sb: str | No
         status, corpo = await _chamar(app, passo["metodo"], rota, cabecalhos, corpo_req, cliente)
         divergencias = conferir(passo["espera"], status, corpo, vars_)
         novos, faltando = guardar(passo["guardar"], corpo) if status < 400 else ({}, list(passo["guardar"]))
-        registro = {"n": n, "status": status, "confere": not divergencias, "instante": agora_real().isoformat()}
-        if divergencias:
-            registro["divergencias"] = divergencias
+        divergencias.extend(f"Variável ausente: {nome}" for nome in faltando)
+        registro = {"n": n, "status": status, "confere": not divergencias, "instante": agora_real().isoformat(), "divergencias": divergencias}
     finally:
-        batimento.cancel()
-        try:
-            await run_in_threadpool(_concluir, fabrica, sb, jornada_id, n, novos, registro)
-        finally:
-            _EM_ANDAMENTO.pop(chave, None)
-    todas = {**vars_, **novos} if registro and registro["confere"] else vars_
+        await run_in_threadpool(_concluir, fabrica, sb, jornada_id, n, novos, registro)
+    todas = vars_ if divergencias else {**vars_, **novos}
     esperado = {"status": passo["espera"]["status"],
                 "campos": {k: _tentar(substituir, v, todas) for k, v in (passo["espera"]["campos"] or {}).items()}}
     return _resposta(j, n, sb, rota, status, corpo, esperado, divergencias, todas, sorted(novos), faltando)
@@ -390,7 +344,6 @@ async def progresso(request: Request, jornada_id: str, sb: str) -> dict:
         "concluida": p is not None and prox is None,
         "em_execucao": None if p is None else p["em_execucao"],
         "historico": [] if p is None else p["historico"],
-        # o último passo tentado não conferiu? A jornada está parada nele (veja `divergencias`).
         "parada_em": (p["historico"][-1] if p and p["historico"] and not p["historico"][-1]["confere"] else None),
         "variaveis": {} if p is None else _visiveis(p["variaveis"]),
         "telas_validas": sorted(rotulos.TELAS),

@@ -23,3 +23,6 @@ O cartório digital **organiza, aplica regras configuradas e registra**. Ele nã
 - **Contestação:** o analista só registra a decisão com referência a um documento externo, como um acordo ou uma decisão judicial (fictícios).
 - **Documento com assinatura inválida:** o parecer nega, e o caso segue para análise humana fora do sistema.
 - **Revogação depois de uma execução:** o sistema recusa, porque desfazer exige processo jurídico.
+
+
+**Política demonstrativa de mudança normativa:** a versão aplicada ao evento fica registrada na trilha. Se a regra vigente mudar durante o caso, a execução não aproveita o parecer anterior: a revisão jurídica é externa ao protótipo. Não existe presunção universal sobre qual lei deve prevalecer.
