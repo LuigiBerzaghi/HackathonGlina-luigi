@@ -30,7 +30,7 @@ async function checkStartup(source) {
       const status = body?.httpStatus || 200;
       return {ok:status>=200&&status<300,status,text:async()=>JSON.stringify(body)};
     };
-    const start = source.replace('  loadSession().catch(error => {','  return { loadSession, enterDemo, openLogin, render, state, validateIndications, beneficiaryRow, renderLanding, renderLogin, applyAccessibility, registerAccount, authenticateAccount, renderAccess, renderOffer, renderMarket, renderOwner, renderQuinhao, renderRules, renderDemo, alignTeamPersona, allowedPage, titleCase, pageForPersona, tourPage, renderMachines, renderAudit, renderContest, renderReceipt, refusalHtml, rotulo, est, validatePublicContact, renderPublicBeneficiary, renderAnalyst, renderExecutor };\n  loadSession().catch(error => {');
+    const start = source.replace('  loadSession().catch(error => {','  return { loadSession, enterDemo, openLogin, render, state, validateIndications, beneficiaryRow, renderLanding, renderLogin, applyAccessibility, registerAccount, authenticateAccount, linkAccount, finishPortalLogin, renderAccess, renderOffer, renderMarket, renderOwner, renderQuinhao, renderRules, renderDemo, alignTeamPersona, allowedPage, titleCase, pageForPersona, tourPage, renderMachines, renderAudit, renderContest, renderReceipt, refusalHtml, rotulo, est, validatePublicContact, renderPublicBeneficiary, renderAnalyst, renderExecutor };\n  loadSession().catch(error => {');
     if (start === source) throw Error('Test hook missing');
     const app = new Function('document','window','fetch','AbortController','setTimeout','clearTimeout','TextEncoder',start.replace('(() => {','return (() => {'))(doc,win,fetch,class {signal={};abort(){}},(_fn,ms)=>{timeouts.push(ms);return 1;},()=>{},TextEncoder);
     return {app,root:els['#mainContent'],footer,calls,timeouts,requests};
@@ -99,6 +99,28 @@ async function checkStartup(source) {
   let duplicate=false;try{await fresh.app.registerAccount('novo@cartorio.test','senha-de-teste','senha-de-teste','convite-individual')}catch{duplicate=true}
   assert(duplicate,'Cadastro duplicado aceito');
 
+  const free = fixture({}, {'/api/portal/convites/aceitar':options => JSON.parse(options.body).codigo === 'convite-valido' ? {role:'owner',key:'antonio'} : {httpStatus:403,mensagem:'Convite inválido'}});
+  const freeEmail='livre@cartorio.test';
+  const guest=await free.app.registerAccount(freeEmail,'senha-de-teste','senha-de-teste','  ');
+  assert(guest.role==='unlinked' && guest.key==='' && free.calls.length===0,'Cadastro livre exigiu convite ou atribuiu identidade');
+  assert((await free.app.authenticateAccount(freeEmail,'senha-de-teste')).role==='unlinked','Login sem convite falhou');
+  await free.app.finishPortalLogin(freeEmail,guest);
+  assert(free.app.renderLanding().includes('Vincular perfil (opcional)') && free.app.allowedPage('publicBeneficiary') && !free.app.allowedPage('owner') && !free.app.allowedPage('guardian') && !free.app.allowedPage('myShares'),'Conta livre acessou perfil privado ou perdeu área pública');
+  let invalidInvite=false;try{await free.app.linkAccount(freeEmail,'invalido')}catch{invalidInvite=true}
+  assert(invalidInvite && (await free.app.authenticateAccount(freeEmail,'senha-de-teste')).role==='unlinked','Convite inválido modificou a conta');
+  const linked=await free.app.linkAccount(freeEmail,'convite-valido');
+  assert(linked.key==='antonio' && linked.role==='owner' && linked.digest===guest.digest,'Vínculo posterior não preservou as credenciais');
+  assert((await free.app.authenticateAccount(freeEmail,'senha-de-teste')).key==='antonio','Login após vínculo falhou');
+  let relink=false;try{await free.app.linkAccount(freeEmail,'convite-valido')}catch{relink=true}
+  assert(relink,'Conta vinculada pôde trocar de identidade');
+  const restored=fixture({'cd.role':'unlinked','cd.accountEmail':'livre@cartorio.test','cd.page':'owner',accounts:{'cd.accounts.v1':JSON.stringify({[freeEmail]:guest})}});
+  await restored.app.loadSession();
+  assert(restored.root.innerHTML.includes('Minha conta') && !restored.app.allowedPage('owner') && restored.calls.length===0,'Sessão sem vínculo não restaurou corretamente');
+  const refused=fixture({}, {'/api/portal/convites/aceitar':{httpStatus:403,mensagem:'Convite inválido'}});
+  let badRegister=false;try{await refused.app.registerAccount(freeEmail,'senha-de-teste','senha-de-teste','invalido')}catch{badRegister=true}
+  assert(badRegister,'Convite inválido foi ignorado no cadastro');
+  await refused.app.registerAccount(freeEmail,'senha-de-teste','senha-de-teste','');
+
   const offer={id:4,estado:'ABERTA',disponivel:true,sucessao:true,vendedor:'0xA',recebedor:'0xB',quantidade:3000,faixa:{piso_usd:9.50,referencia_usd:9.75,cotacao_tela_usd:10},historico:[{proposta_id:8,comprador:'0xC',preco_por_cota_usd:9.75,estado:'PENDENTE'}]};
   const personas=[{chave:'pedro',nome:'Pedro',tipo:'cliente'},{chave:'auditoria',nome:'Auditoria',tipo:'auditor'},{chave:'ana',nome:'Ana',tipo:'analista'},{chave:'sofia',nome:'Sofia',tipo:'cliente',carteira:{endereco:'0xB'}},{chave:'marco',nome:'Marco',tipo:'cliente'}];
   const apiData={
@@ -139,7 +161,7 @@ async function checkStartup(source) {
   assert(f.app.pageForPersona('marco')==='access','Marco redirecionado incorretamente');
   f.app.state.mode='portal';f.app.state.role='citizen';assert(f.app.allowedPage('market')&&!f.app.allowedPage('audit'),'Permissão visual cidadão incorreta');
   assert(f.app.est('quinhao','EM_REVISAO')==='Em revisão por analista'&&f.app.rotulo('acoes','recusado:executar')==='Tentativa recusada: executar o quinhão'&&f.app.rotulo('canais','whatsapp')==='WhatsApp','Rótulo sem acento');
-  return ['Inicialização e cliques concorrentes','Aquecimento do Render','Falha e resposta inválida','Reutilização e expiração','410 repetido sem carregamento infinito','Recibo da execução','Auditoria após adulteração','Contestação já registrada','Cartão “Por que não deu”','Validação do contato público','Estou bem após execução','Código de acesso','Mercado e propostas','Prova de vida','Resultado da execução e parecer','Cora','Tour guiado','Máquinas de estados','Persona da equipe','Marco e permissões de mercado','Rótulos','Cadastro e login','Rejeição de senha e perfil incorretos','E-mail duplicado','Beneficiário único','Representante obrigatório','Início sandbox','Cadastro','Página inicial sem API','Filtragem dos links','Entrada por perfil','Sessão existente restaurada'];
+  return ['Inicialização e cliques concorrentes','Aquecimento do Render','Falha e resposta inválida','Reutilização e expiração','410 repetido sem carregamento infinito','Recibo da execução','Auditoria após adulteração','Contestação já registrada','Cartão “Por que não deu”','Validação do contato público','Estou bem após execução','Código de acesso','Mercado e propostas','Prova de vida','Resultado da execução e parecer','Cora','Tour guiado','Máquinas de estados','Persona da equipe','Marco e permissões de mercado','Rótulos','Cadastro e login','Rejeição de senha e perfil incorretos','E-mail duplicado','Beneficiário único','Representante obrigatório','Início sandbox','Cadastro','Página inicial sem API','Filtragem dos links','Entrada por perfil','Sessão existente restaurada','Cadastro livre sem API','Login sem convite','Permissões sem vínculo','Convite inválido','Vínculo posterior','Sessão livre restaurada'];
 }
 
 const source = await readFile(new URL('../src/app.js', import.meta.url), 'utf8');
