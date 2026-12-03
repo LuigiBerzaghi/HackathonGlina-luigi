@@ -907,8 +907,8 @@
     </div>`;
   }
 
-  function readIndicatedPerson(container) {
-    const section = container.querySelector('[data-person]');
+  function readIndicatedPerson(container, role) {
+    const section = container.querySelector(`[data-person][data-role="${role}"]`);
     if (section.dataset.key) return section.dataset.key;
     const person = Object.fromEntries(Array.from(section.querySelectorAll('[name]'), el=>[el.name,el.value.trim()]));
     if (!person.email && !person.telefone) {
@@ -922,17 +922,23 @@
     const id = ++state.beneficiaryRowId;
     const minor = state.personas.find(p=>p.chave===item.beneficiario)?.idade < 18;
     const canais = item.canais || ['email','sms'];
-    return `<div class="beneficiary-row" data-beneficiary-row><div class="beneficiary-row-head"><strong data-row-title>Beneficiário</strong><button type="button" class="button button-danger button-small" data-action="removeBeneficiary">Remover</button></div><div class="form-grid beneficiary-main"><div class="field full">${indicatedPerson(item.beneficiario, 'beneficiary')}</div><div class="field"><label for="percent-${id}">Percentual (%)</label><input id="percent-${id}" name="percent" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" value="${esc(item.percentual ?? '')}" required></div><div class="field full" data-representative-field ${minor||item.representante?'':'hidden'}><label for="representative-${id}">Representante legal ${minor?'(obrigatório)':''}</label><select id="representative-${id}" name="representative" ${minor?'required':''}>${beneficiaryOptions(item.representante,true)}</select><button type="button" class="portal-link" data-action="externalPeople:representative">Buscar outra pessoa</button><small>Um adulto, diferente do beneficiário. A representação é comprovada no processo.</small></div></div><details class="beneficiary-extra" ${item.observacao ? 'open' : ''}><summary>Recado e canais de aviso</summary><div class="form-grid"><div class="field full"><label for="note-${id}">Recado para esta pessoa (opcional)</label><textarea id="note-${id}" name="individualNote" maxlength="500" rows="2" placeholder="Só ela lê, e só depois de provar quem é.">${esc(item.observacao||'')}</textarea></div><div class="field full"><span class="field-label" id="channels-${id}">Por onde avisar</span><div class="checkbox-row" role="group" aria-labelledby="channels-${id}">${['email','sms','whatsapp'].map(c=>`<label><input type="checkbox" name="channel" value="${c}" ${canais.includes(c)?'checked':''}>${esc(rotulo('canais', c))}</label>`).join('')}</div></div></div></details></div>`;
+    return `<div class="beneficiary-row" data-beneficiary-row><div class="beneficiary-row-head"><strong data-row-title>Beneficiário</strong><button type="button" class="button button-danger button-small" data-action="removeBeneficiary">Remover</button></div><div class="form-grid beneficiary-main"><div class="field full">${indicatedPerson(item.beneficiario, 'beneficiary')}</div><div class="field"><label for="percent-${id}">Percentual (%)</label><input id="percent-${id}" name="percent" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" value="${esc(item.percentual ?? '')}" required></div><div class="field full" data-representative-field ${minor||item.representante?'':'hidden'}><label for="representative-${id}">Representante legal ${minor?'(obrigatório)':''}</label><select id="representative-${id}" name="representative" ${minor?'required':''}>${beneficiaryOptions(item.representante,true)}<option value="new">Cadastrar representante</option></select><button type="button" class="portal-link" data-action="externalPeople:representative">Buscar outra pessoa</button><small>Um adulto, diferente do beneficiário. A representação é comprovada no processo.</small><fieldset data-new-representative hidden disabled><legend>Dados do representante legal</legend>${indicatedPerson(null, 'representative')}</fieldset></div></div><details class="beneficiary-extra" ${item.observacao ? 'open' : ''}><summary>Recado e canais de aviso</summary><div class="form-grid"><div class="field full"><label for="note-${id}">Recado para esta pessoa (opcional)</label><textarea id="note-${id}" name="individualNote" maxlength="500" rows="2" placeholder="Só ela lê, e só depois de provar quem é.">${esc(item.observacao||'')}</textarea></div><div class="field full"><span class="field-label" id="channels-${id}">Por onde avisar</span><div class="checkbox-row" role="group" aria-labelledby="channels-${id}">${['email','sms','whatsapp'].map(c=>`<label><input type="checkbox" name="channel" value="${c}" ${canais.includes(c)?'checked':''}>${esc(rotulo('canais', c))}</label>`).join('')}</div></div></div></details></div>`;
   }
   function updateBeneficiaryRows() {
     const rows = $$('[data-beneficiary-row]');
     let points = 0;
     rows.forEach((row, i)=>{
-      const key = $('[data-person]',row).dataset.key;
-      const minor = state.personas.find(p=>p.chave===key)?.idade < 18;
+      const person = $('[data-person][data-role="beneficiary"]',row);
+      const key = person.dataset.key;
+      const birth = $('[name="data_nascimento"]',person)?.value;
+      const today = todayIso();
+      const age = birth ? Number(today.slice(0,4)) - Number(birth.slice(0,4)) - Number(today.slice(5) < birth.slice(5)) : null;
+      const minor = key ? state.personas.find(p=>p.chave===key)?.idade < 18 : age !== null && age < 18;
       const field = $('[data-representative-field]',row), select = $('[name="representative"]',row);
       field.hidden = Boolean(key) && !minor && !select.value;
       select.required = minor;
+      const fields = $('[data-new-representative]',row);
+      fields.hidden = fields.disabled = select.value !== 'new';
       $('label',field).textContent = 'Representante legal'+(minor?' (obrigatório)':'');
       $('[data-action="removeBeneficiary"]',row).disabled = rows.length<=1;
       const title = $('[data-row-title]', row); if (title) title.textContent = `Beneficiário ${i + 1}`;
@@ -952,7 +958,7 @@
     for(const i of indications) {
       const b=people.find(p=>p.chave===i.beneficiario), r=people.find(p=>p.chave===i.representante);
       if(b?.idade<18 && !i.representante) throw new Error('Indique um representante legal para '+b.nome+'.');
-      if(i.representante && (!r || r.idade<18 || r.chave===i.beneficiario)) throw new Error('O representante precisa ser outra pessoa, maior de idade.');
+      if(typeof i.representante === 'string' && (!r || r.idade<18 || r.chave===i.beneficiario)) throw new Error('O representante precisa ser outra pessoa, maior de idade.');
       if(!i.canais.length) throw new Error('Selecione ao menos um canal para cada beneficiário.');
     }
     return indications;
@@ -1724,14 +1730,17 @@
           toast('Escolha registrada. A execução depende das demais condições.', 'success'); state.quinhaoId = id; state.page = 'quinhao'; break;
         }
         case 'newInstruction': {
-          const guards = $$('[data-guardian]',form).map(readIndicatedPerson);
+          const guards = $$('[data-guardian]',form).map(row => readIndicatedPerson(row,'guardian'));
           const indications = $$('[data-beneficiary-row]',form).map(row=>{
             const data = new FormData();
             $$('input,select,textarea',row).forEach(el=>{if(el.type!=='checkbox'||el.checked)data.append(el.name,el.value);});
-            return {beneficiario:readIndicatedPerson(row),percentual:Number(data.get('percent')),representante:data.get('representative')||null,observacao:data.get('individualNote')||null,canais:data.getAll('channel')};
+            const selected = data.get('representative');
+            const representative = selected === 'new' ? readIndicatedPerson(row,'representative') : selected || null;
+            return {beneficiario:readIndicatedPerson(row,'beneficiary'),percentual:Number(data.get('percent')),representante:representative,observacao:data.get('individualNote')||null,canais:data.getAll('channel')};
           });
           for (const item of indications) {
-            if (typeof item.beneficiario === 'object') item.canais = [item.beneficiario.email && 'email', item.beneficiario.telefone && 'sms'].filter(Boolean);
+            const recipient = item.representante || item.beneficiario;
+            if (typeof recipient === 'object') item.canais = [recipient.email && 'email', recipient.telefone && 'sms'].filter(Boolean);
           }
           validateIndications(indications,guards,state.personas);
           const creating = !$('#instructionCard')?.querySelector('h2')?.textContent.startsWith('Alterar');
@@ -1843,14 +1852,15 @@
     }
     if (actionButton) { event.preventDefault(); if(actionButton.disabled||actionButton.dataset.busy==='1')return;actionButton.dataset.busy='1';doAction(actionButton.dataset.action, actionButton).finally(()=>{actionButton.dataset.busy='';}); }
   });
-  document.addEventListener('input',event=>{ if(event.target.matches('[name="percent"]') && event.target.closest('[data-beneficiary-row]')) updateBeneficiaryRows(); });
+  document.addEventListener('input',event=>{ if(event.target.matches('[name="percent"], [name="representative"], [name="data_nascimento"]') && event.target.closest('[data-beneficiary-row]')) updateBeneficiaryRows(); });
 
   let errorIndex = 0;
   document.addEventListener('invalid', event => {
     const field = event.target;
     if (!field.form?.dataset.form) return;
     event.preventDefault();
-    if (field !== field.form.querySelector(':invalid')) return;
+    if (field !== Array.from(field.form.elements).find(control => control.willValidate && !control.validity.valid)) return;
+    for (let panel = field.closest('details'); panel; panel = panel.parentElement.closest('details')) panel.open = true;
     let note = field.nextElementSibling;
     if (!note?.classList.contains('field-feedback')) {
       note = document.createElement('span');
