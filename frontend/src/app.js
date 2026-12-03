@@ -1,4 +1,4 @@
-/* Cartório Digital — front-end demonstrativo. Dados e jurisdições são fictícios. */
+/* Meu Cartório — front-end demonstrativo. Dados e jurisdições são fictícios. */
 (() => {
   const $ = (selector, scope = document) => scope.querySelector(selector);
   const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
@@ -666,7 +666,7 @@
 
   async function renderInbox() {
     const messages = await api('/caixa-de-entrada');
-    const content = `<div class="card"><div class="card-head"><div><h2>Mensagens recebidas</h2><p>Perfil: ${esc(cleanName(personName(state.persona)))}. As mensagens não exibem detalhes patrimoniais.</p></div>${badge(`${messages.length} ${messages.length === 1 ? 'mensagem' : 'mensagens'}`, 'info')}</div>${messages.length ? messages.map(m => `<article class="message-card"><div class="message-top"><strong>${esc(rotulo('canais', m.canal))}</strong><time>${fmtDate(m.instante)}</time></div><div class="message-body"><strong>${esc(m.assunto || 'Comunicação Cartório Digital')}</strong><p>${esc(m.corpo)}</p></div>${messageCodeButton(m)}</article>`).join('') : emptyState('Sua caixa está vazia', 'Ainda não há comunicações destinadas a este perfil nesta sandbox.', 'access', 'Tenho um código', 'mail')}</div>`;
+    const content = `<div class="card"><div class="card-head"><div><h2>Mensagens recebidas</h2><p>Perfil: ${esc(cleanName(personName(state.persona)))}. As mensagens não exibem detalhes patrimoniais.</p></div>${badge(`${messages.length} ${messages.length === 1 ? 'mensagem' : 'mensagens'}`, 'info')}</div>${messages.length ? messages.map(m => `<article class="message-card"><div class="message-top"><strong>${esc(rotulo('canais', m.canal))}</strong><time>${fmtDate(m.instante)}</time></div><div class="message-body"><strong>${esc(m.assunto || 'Comunicação Meu Cartório')}</strong><p>${esc(m.corpo)}</p></div>${messageCodeButton(m)}</article>`).join('') : emptyState('Sua caixa está vazia', 'Ainda não há comunicações destinadas a este perfil nesta sandbox.', 'access', 'Tenho um código', 'mail')}</div>`;
     return shell('Caixa de entrada', 'Consulte as comunicações recebidas pelos canais cadastrados.', content, 'inbox');
   }
 
