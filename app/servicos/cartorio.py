@@ -145,10 +145,12 @@ def publicar_instrucao(
 
     pbs = []
     for i in indicacoes:
-        if not isfinite(float(i["percentual"])):
+        percentual = float(i["percentual"])
+        if not isfinite(percentual) or not 0 < percentual <= 100:
             raise RegraViolada("Percentual inválido.", regra="percentual_invalido")
-        pb = round(float(i["percentual"]) * 100)
-        if abs(float(i["percentual"]) * 100 - pb) > 1e-6 or pb <= 0:
+        pontos = percentual * 100
+        pb = round(pontos)
+        if abs(pontos - pb) > 1e-6 or pb <= 0:
             raise RegraViolada("Percentuais devem ser positivos e ter no máximo duas casas decimais.")
         pbs.append(pb)
     if sum(pbs) != 10000:
@@ -177,8 +179,10 @@ def publicar_instrucao(
         rep = pessoa(sessao, sb, i["representante"]) if i.get("representante") else None
         if _menor(sessao, b) and rep is None:
             raise RegraViolada(f"{b.nome} é menor de idade: indique um representante legal.", regra="menor_representante")
-        if rep is not None and (rep.id == b.id or _menor(sessao, rep)):
-            raise RegraViolada("O representante precisa ser outra pessoa, maior de idade.")
+        if rep is not None:
+            idade_rep = idade(rep.data_nascimento, hoje(sessao, sb))
+            if rep.id == b.id or rep.tipo != "cliente" or idade_rep is None or idade_rep < 18:
+                raise RegraViolada("O representante precisa ser outra pessoa, maior de idade.")
         reps.append(rep)
 
     obs, canais = [], []

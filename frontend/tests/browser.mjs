@@ -154,7 +154,7 @@ try {
   await page.locator('[data-action="enterArea:owner"]').click();
   await visible(page.getByText('Sua sucessão hoje'));
   assert.match(await page.locator('.data-row').first().innerText(), /R\$/);
-  const firstRow = page.locator('[data-beneficiary-row]').first();
+  const firstRow = page.locator('[data-beneficiary-row]').first().locator('[data-role=beneficiary]');
   await firstRow.locator('[data-action="replacePerson"]').click();
   await visible(firstRow.getByLabel('Nome completo'));
   await firstRow.getByLabel('Nome completo').fill('Maria Exemplo');

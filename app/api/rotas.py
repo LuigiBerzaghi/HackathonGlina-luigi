@@ -70,7 +70,7 @@ class PessoaIndicadaIn(BaseModel):
 class IndicacaoIn(BaseModel):
     beneficiario: str | PessoaIndicadaIn
     percentual: float
-    representante: str | None = None
+    representante: str | PessoaIndicadaIn | None = None
     observacao: str | None = Field(
         None, max_length=500,
         description="Instrução do titular para ESTE beneficiário. Só ele (ou o representante) vê, "
@@ -491,8 +491,14 @@ def publicar(corpo: InstrucaoIn, request: Request, sb: str = SB, persona: str = 
         for item in corpo.indicacoes:
             indicacao = item.model_dump()
             indicacao["beneficiario"] = _resolver_indicado(s, sb, item.beneficiario)
-            if isinstance(item.beneficiario, PessoaIndicadaIn):
-                dados = item.beneficiario
+            if item.representante is not None:
+                indicacao["representante"] = _resolver_indicado(s, sb, item.representante)
+            destinatario = item.representante or item.beneficiario
+            if isinstance(destinatario, PessoaIndicadaIn) or (
+                item.representante and isinstance(item.beneficiario, PessoaIndicadaIn)
+            ):
+                chave = indicacao["representante"] or indicacao["beneficiario"]
+                dados = cartorio.pessoa(s, sb, chave)
                 indicacao["canais"] = (["email"] if dados.email else []) + (["sms"] if dados.telefone else [])
             indicacoes.append(indicacao)
         guardioes = [_resolver_indicado(s, sb, g) for g in corpo.guardioes]
