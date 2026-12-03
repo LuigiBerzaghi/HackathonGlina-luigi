@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261203-marca-1" />
+  <link rel="stylesheet" href="/styles.css?v=20261203-mobile-2" />
 </head>
 <body>
   <a class="skip-link" href="#mainContent">Ir para o conteúdo</a>
@@ -44,13 +44,13 @@
           <label for="personaSelect">Você está vendo como</label>
           <select id="personaSelect" title="Na demonstração você pode agir como qualquer pessoa da história"></select>
         </div>
-        <button id="menuToggle" class="menu-toggle" aria-label="Abrir menu" aria-expanded="false"><span></span><span></span><span></span></button>
+        <button id="menuToggle" class="menu-toggle" aria-label="Menu de navegação" aria-controls="mobileMenu" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>Menu</button>
       </div>
     </div>
-    <div id="mobileMenu" class="mobile-menu hidden">
+    <nav aria-label="Navegação no celular" id="mobileMenu" class="mobile-menu hidden">
       <button data-page="home">Página inicial</button><button data-page="services">Serviços</button><button data-page="faq">Ajuda e FAQ</button>
-      <button data-page="demo">Demonstração guiada</button>
-    </div>
+      <button data-page="demo">Acessar sandbox</button>
+    </nav>
   </header>
   <aside class="demo-ribbon" id="demoRibbon" aria-label="Modo demonstração" hidden>
     <div class="demo-ribbon-inner"><span class="demo-ribbon-icon" aria-hidden="true">◈</span><span><strong>Modo demonstração · sua cópia das duas famílias</strong><small id="sandboxLabel">Escolha uma pessoa no seletor ou use “Comece aqui”.</small></span><button id="newSandbox" class="ribbon-link">Nova sandbox</button></div>
@@ -68,6 +68,6 @@
     <div class="footer-bottom"><span>© 2026 Meu Cartório</span><span>Ambiente de teste educacional. Não insira dados pessoais reais. Não substitui procedimentos legais.</span></div>
   </footer>
   <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
-  <script src="/app.js?v=20261203-marca-1" defer></script>
+  <script src="/app.js?v=20261203-mobile-2" defer></script>
 </body>
 </html>

@@ -498,7 +498,7 @@
       $('#personaSelect').innerHTML = personaOptions();
       $('#sandboxLabel').textContent = `Você está vendo como ${cleanName(personName(state.persona))}${personaInfo(state.persona).papel ? ' — ' + personaInfo(state.persona).papel : ''}`;
     }
-    $$('.nav-link').forEach(el => {const active=el.dataset.page===state.page;el.classList.toggle('active',active);if(active)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
+    $$('.nav-link, #mobileMenu [data-page]').forEach(el => {const active=el.dataset.page===state.page;el.classList.toggle('active',active);if(active)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
   }
 
   const GROUP_KICKER = {'Geral':'Portal de serviços','Para o cidadão':'Para o cidadão','Para o titular':'Para o titular','Para o guardião':'Para o guardião','Equipe':'Equipe da estrutura','Transparência':'Transparência','Demonstração':'Demonstração'};
@@ -1758,6 +1758,12 @@
     storage.setItem('cd.contraste',String(state.contraste));
     storage.setItem('cd.font',String(state.font));
   }
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && state.menuOpen) {
+      $('#menuToggle').click();
+      $('#menuToggle').focus();
+    }
+  });
   $('#contrastToggle').addEventListener('click',()=>{state.contraste=!state.contraste;applyAccessibility();});
   $('#fontUp').addEventListener('click',()=>{state.font=Math.min(4,state.font+1);applyAccessibility();});
   $('#fontDown').addEventListener('click',()=>{state.font=Math.max(-2,state.font-1);applyAccessibility();});

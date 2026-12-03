@@ -791,3 +791,45 @@ body.high-contrast :is(button, a, input, select, textarea) { transition: none; }
 
 .brand-logo { display: block; width: clamp(134px, 16vw, 200px); height: auto; }
 .footer-brand .brand-logo, .high-contrast .brand-logo { filter: brightness(0) invert(1); }
+
+@media screen and (max-width: 760px) {
+  .utility-inner { width: calc(100% - 24px); gap: 4px; flex-wrap: nowrap; }
+  .utility-note { flex: 1; min-width: 0; max-width: none; line-height: 1.25; }
+  .access-tools { flex: none; gap: 0; }
+  .access-tools .text-tool { min-width: 44px; min-height: 44px; padding: 4px; }
+  .header-inner { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; min-height: 64px; width: calc(100% - 24px); gap: 6px; }
+  .brand { min-width: 0; min-height: 44px; }
+  .brand-logo { width: min(100%, 154px); }
+  .header-actions { display: contents; }
+  .header-entry, .menu-toggle { min-height: 44px; font-size: .875rem; }
+  #sandboxEntry { display: none; }
+  .header-entry { grid-column: 2; grid-row: 1; padding-inline: 12px; }
+  .menu-toggle { grid-column: 3; grid-row: 1; flex-direction: row; width: auto; padding: 0 10px; color: var(--ink); font-weight: 700; }
+  .persona-control, .portal-account { grid-column: 1 / -1; grid-row: 2; max-width: none; text-align: left; }
+  .persona-control label { font-size: .8rem; }
+  .mobile-menu:not(.hidden) { display: grid; gap: 4px; padding: 8px 12px 12px; }
+  .mobile-menu button { min-height: 44px; padding-inline: 14px; }
+  .mobile-menu button[aria-current="page"] { font-weight: 700; box-shadow: inset 3px 0 currentColor; background: var(--teal-soft); }
+  .portal-hero-inner { grid-template-columns: 1fr; padding: 30px 0 36px; }
+  .portal-hero-art { display: none; }
+  .portal-hero h1 { font-size: clamp(2rem, 8vw, 2.75rem); line-height: 1.08; }
+  .portal-hero p { margin-bottom: 18px; font-size: 1rem; }
+  .portal-hero .form-actions { display: grid; gap: 8px; }
+  .portal-try, .portal-report { justify-content: center; min-height: 48px; margin: 0; }
+  .portal-report { border: 1px solid currentColor; border-radius: 12px; text-decoration: none; }
+  .portal-info { grid-template-columns: 1fr; margin-top: 16px; padding: 0; box-shadow: none; }
+  .portal-info article { display: grid; grid-template-columns: 28px minmax(0,1fr); column-gap: 12px; padding: 16px; }
+  .portal-info article + article { border-left: 0; border-top: 1px solid var(--line); }
+  .portal-info article > .portal-icon { width: 26px; height: 26px; }
+  .portal-info h2 { margin: 0; }
+  .portal-info p, .portal-info .portal-link { grid-column: 2; margin: 4px 0 0; }
+  .portal-link, .form-actions .button, .ribbon-link { min-height: 44px; }
+  .form-grid, .login-layout, .portal-steps { grid-template-columns: 1fr; }
+  .portal-steps article::after { display: none; }
+  .field, .form-grid > *, .login-layout > * { min-width: 0; }
+  .field :is(input, select, textarea), .persona-control select, .side-jump select, #demoAccount { font-size: max(16px, 1rem); min-height: 48px; max-width: 100%; }
+  .field input:is([type="checkbox"], [type="radio"]) { min-height: auto; }
+  .form-actions > .button, .form-actions > select { flex: 1 1 15rem; }
+  .side-jump { gap: 6px; }
+  .site-footer a { display: flex; align-items: center; min-height: 44px; margin-block: 0; }
+}
