@@ -30,7 +30,7 @@ cp frontend/src/app.js frontend/dist/app.js
 
 ## Limitações e auditoria
 
-A demonstração não exige cadastro: **"Experimentar agora"** na página inicial abre o sandbox com contas de teste e jornadas guiadas. O cadastro usa um convite individual emitido no sandbox. A API verifica o código e o e-mail fictício, registra o uso e devolve o vínculo da pessoa. A senha é local ao navegador. X-Sandbox e X-Persona não são autenticação real; as contas locais não alteram isso. Em produção seria necessário entrega do convite por canal verificado, verificação de identidade e autorização no servidor. A ação de adulteração é exclusiva do sandbox na interface e depende de DEMO_MODE na API. Veja [AUDITORIA.md](AUDITORIA.md).
+A demonstração não exige cadastro: **"Experimentar agora"** na página inicial abre o sandbox com contas de teste e jornadas guiadas. O cadastro livre permite abrir um perfil próprio de titular, com posição fictícia inicialmente zerada e prazo de retenção da demo. Um convite individual emitido no sandbox permite vincular a conta a uma persona preexistente. A API verifica o código e o e-mail fictício, registra o uso e devolve o vínculo da pessoa. A senha é local ao navegador. X-Sandbox e X-Persona não são autenticação real; as contas locais não alteram isso. Em produção seria necessário entrega do convite por canal verificado, verificação de identidade e autorização no servidor. A ação de adulteração é exclusiva do sandbox na interface e depende de DEMO_MODE na API. Veja [AUDITORIA.md](AUDITORIA.md).
 
 ## Testes
 
