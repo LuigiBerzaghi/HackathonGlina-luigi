@@ -1,0 +1,38 @@
+name: Implantar contratos Sepolia
+on:
+  workflow_dispatch:
+    inputs:
+      confirmar:
+        description: "Digite SEPOLIA para confirmar o uso de ETH de teste"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: sepolia-deploy
+  cancel-in-progress: false
+jobs:
+  implantar:
+    if: github.ref == 'refs/heads/main' && inputs.confirmar == 'SEPOLIA'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+      - name: Validar roteiro e contratos
+        run: |
+          bash -n contracts/demo/implantar-sepolia.sh
+          cd contracts
+          forge test
+      - name: Implantar somente na Sepolia
+        env:
+          SEPOLIA_RPC_URL: ${{ secrets.SEPOLIA_RPC_URL }}
+          ANCORA_PRIVATE_KEY: ${{ secrets.ANCORA_PRIVATE_KEY }}
+        run: bash contracts/demo/implantar-sepolia.sh
+      - name: Publicar evidências públicas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sepolia-implantacao
+          path: contracts/demo/sepolia-implantacao.md
+          if-no-files-found: ignore
