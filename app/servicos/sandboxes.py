@@ -49,6 +49,7 @@ _LIMPEZA = [
     "DELETE FROM posicao WHERE sandbox_id = :sb",
     "DELETE FROM regra_jurisdicao WHERE sandbox_id = :sb",
     "DELETE FROM documento_indicado WHERE sandbox_id = :sb",
+    "DELETE FROM cpf_titular WHERE sandbox_id = :sb",
     "DELETE FROM convite_portal WHERE sandbox_id = :sb",
     "DELETE FROM pessoa WHERE sandbox_id = :sb",
     "DELETE FROM auditoria WHERE sandbox_id = :sb",

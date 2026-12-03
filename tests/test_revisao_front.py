@@ -294,7 +294,7 @@ def test_indicacao_por_documento_e_contato(api):
 
 def test_novo_titular_cadastra_representante_na_mesma_instrucao(api):
     dados = api.post("/api/portal/titulares", json={
-        "nome": "Davi Exemplo", "jurisdicao": "A", "chave_pedido": "e" * 32,
+        "nome": "Davi Exemplo", "jurisdicao": "A", "cpf": "12345678909", "chave_pedido": "e" * 32,
     }).json()
     headers = _h(dados["sandbox"], "titular-portal")
 
@@ -354,7 +354,7 @@ def test_guardiao_indicado_so_com_telefone_recebe_sms(api):
 
 def test_convite_de_indicado_vincula_ambiente_do_titular_e_exige_autorizacao(api):
     dados = api.post("/api/portal/titulares", json={
-        "nome": "Titular Exemplo", "jurisdicao": "A", "chave_pedido": "f" * 32,
+        "nome": "Titular Exemplo", "jurisdicao": "A", "cpf": "12345678909", "chave_pedido": "f" * 32,
     }).json()
     sb = dados["sandbox"]
     h = _h(sb, "titular-portal")
@@ -387,3 +387,44 @@ def test_convite_de_indicado_vincula_ambiente_do_titular_e_exige_autorizacao(api
     convite = api.post(emitir, headers=h, json={"destinatario": b}).json()
     assert api.post("/api/titular/instrucoes/revogar", headers=h).status_code == 200
     assert api.post(aceitar, json=convite).status_code == 422
+
+
+def test_cadastro_titular_exige_nome_sem_numeros_e_cpf_valido(app, api):
+    from app.models import CpfTitular, Pessoa, Posicao
+    corpo = {"nome": "Maria Exemplo", "jurisdicao": "A", "chave_pedido": "1" * 32,
+             "cpf": "123.456.789-09"}
+    url = "/api/portal/titulares"
+    for nome in ("Maria Exemplo11", "123 456", "Maria"):
+        assert api.post(url, json={**corpo, "nome": nome}).status_code == 422
+    for cpf in ("11111111111", "12345678900", "1234567890a"):
+        assert api.post(url, json={**corpo, "cpf": cpf}).status_code == 422
+    assert api.post(url, json={k: v for k, v in corpo.items() if k != "cpf"}).status_code == 422
+    resp = api.post(url, json=corpo)
+    assert resp.status_code == 200, resp.text
+    sb = resp.json()["sandbox"]
+    assert api.post(url, json=corpo).json()["sandbox"] == sb
+    assert api.post(url, json={**corpo, "cpf": "11144477735"}).status_code == 422
+    with transacao(app.state.fabrica) as s:
+        p = s.scalar(select(Pessoa).where(Pessoa.sandbox_id == sb))
+        registro = s.get(CpfTitular, p.id)
+        assert registro and len(registro.resumo) == 64 and "12345678909" not in registro.resumo
+        assert len(s.scalars(select(Posicao).where(Posicao.sandbox_id == sb)).all()) == 1
+    assert api.get("/api/mercado/minha-carteira", headers=_h(sb, "titular-portal")).status_code == 200
+
+
+def test_cidadao_pode_virar_titular_no_mesmo_ambiente(api):
+    sb = api.post("/api/demo/sandbox").json()["sandbox"]
+    h = _h(sb, "pedro")
+    corpo = {"nome": "Pedro Almeida", "jurisdicao": "A", "cpf": "12345678909"}
+    url = "/api/portal/titulares/ativar"
+    assert api.get("/api/titular/sucessao", headers=h).status_code == 403
+    assert api.post(url, headers=h, json={**corpo, "nome": "Outro Nome"}).status_code == 422
+    res = api.post(url, headers=h, json=corpo)
+    assert res.status_code == 200, res.text
+    assert res.json()["sandbox"] == sb
+    assert api.post(url, headers=h, json=corpo).status_code == 200
+    assert api.get("/api/titular/sucessao", headers=h).status_code == 200
+    assert api.get("/api/caixa-de-entrada", headers=h).status_code == 200
+    assert api.get("/api/meus-quinhoes", headers=h).status_code == 200
+    assert api.post(url, headers=_h(sb, "luca"), json={**corpo, "nome": "Luca Moretti"}).status_code == 403
+    assert api.post(url, headers=_h(sb, "sofia"), json={**corpo, "nome": "Sofia Almeida", "jurisdicao": "B"}).status_code == 422

@@ -154,6 +154,13 @@ try {
   await page.locator('[data-action="enterArea:owner"]').click();
   await visible(page.getByText('Sua sucessão hoje'));
   assert.match(await page.locator('.data-row').first().innerText(), /R\$/);
+  await page.locator('.side-panel [data-page="services"]').click();
+  await visible(page.locator('.service-list-item[data-page="owner"]'));
+  for (const id of ['access','inbox','myShares','reportDeath','protocol','publicBeneficiary','contest','market']) {
+    await visible(page.locator('.service-list-item[data-page="'+id+'"]'));
+  }
+  await page.locator('.service-list-item[data-page="owner"]').click();
+  await visible(page.getByText('Sua sucessão hoje'));
   const firstRow = page.locator('[data-beneficiary-row]').first().locator('[data-role=beneficiary]');
   await firstRow.locator('[data-action="replacePerson"]').click();
   await visible(firstRow.getByLabel('Nome completo'));
@@ -191,6 +198,18 @@ try {
     await beneficiaryPage.locator('[data-action="enterArea:citizen"]').click();
     await visible(beneficiaryPage.locator('#portalAccount'));
     assert.match(await beneficiaryPage.locator('#portalAccount').innerText(),/Maria Exemplo/);
+    await visible(beneficiaryPage.locator('.service-list-item[data-page="home"]').filter({hasText:'Tornar-me titular'}));
+    await beneficiaryPage.locator('.service-list-item[data-page="home"]').filter({hasText:'Tornar-me titular'}).click();
+    await visible(beneficiaryPage.locator('[data-form="openOwner"]'));
+    await beneficiaryPage.locator('[name="cpf"]').fill('12345678909');
+    await beneficiaryPage.locator('[data-form="openOwner"] button[type="submit"]').click();
+    await visible(beneficiaryPage.getByText('Sua sucessão hoje'));
+    assert.equal(await beneficiaryPage.evaluate(()=>sessionStorage.getItem('cd.sandbox')),portalId);
+    await beneficiaryPage.reload();
+    await visible(beneficiaryPage.getByText('Sua sucessão hoje'));
+    await beneficiaryPage.locator('.side-panel [data-page="services"]').click();
+    await visible(beneficiaryPage.locator('.service-list-item[data-page="owner"]'));
+    await visible(beneficiaryPage.locator('.service-list-item[data-page="myShares"]'));
   } finally { await beneficiaryContext.close(); }
   await openSandboxFromHeader(page);
   await visible(page.locator('#demoAccount'));

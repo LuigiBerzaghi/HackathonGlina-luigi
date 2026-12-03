@@ -124,14 +124,17 @@
     guardian: { label: 'Guardião', description: 'Acompanhe solicitações de confirmação e registre sua manifestação.', keys: ['helena','rui','joana','beatriz','paolo','elena','bianchi'], pages: ['guardian','protocol','inbox'], home: 'guardian' }
   };
   const isUnlinkedAccount = account => account?.role === 'unlinked' && account.key === '';
-  const validBinding = account => Boolean(roleInfo[account?.role]?.keys.includes(account?.key) || (['guardian','citizen'].includes(account?.role) && /^ind-[a-f0-9]{24}$/.test(account?.key || '') && /^[a-f0-9-]{32,36}$/.test(account?.workspace || '')));
-  const accountCanUseRole = (account, role) => Boolean(validBinding(account) && (roleInfo[role]?.keys.includes(account.key) || (account.key.startsWith('ind-') && account.role === role)));
+  const validBinding = account => Boolean(roleInfo[account?.role]?.keys.includes(account?.key) || (['guardian','citizen','owner'].includes(account?.role) && /^[a-f0-9-]{32,36}$/.test(account?.workspace || '') && (/^ind-[a-f0-9]{24}$/.test(account?.key || '') || (account.role === 'owner' && roleInfo.citizen.keys.concat(roleInfo.guardian.keys).includes(account.key)))));
+  const accountCanUseRole = (account, role) => Boolean(validBinding(account) && (role === 'citizen' || role === 'owner' && (account.role === 'owner' || roleInfo.owner.keys.includes(account.key)) || role === 'guardian' && (account.role === 'guardian' || account.guardian === true || roleInfo.guardian.keys.includes(account.key))));
+  const portalAccount = () => readAccounts()[state.accountEmail];
+  const canOpenOwner = () => state.mode === 'portal' && (isUnlinkedAccount(portalAccount()) || (accountCanUseRole(portalAccount(),'citizen') && !accountCanUseRole(portalAccount(),'owner') && !(state.personas.find(p => p.chave === state.persona)?.idade < 18)));
+  const accountPages = account => Object.entries(roleInfo).filter(([id]) => accountCanUseRole(account,id)).flatMap(([,role]) => role.pages);
   const activeRole = () => state.role === 'unlinked'
     ? (state.mode === 'portal' && isUnlinkedAccount(readAccounts()[state.accountEmail]) ? roleInfo.unlinked : null)
     : (roleInfo[state.role] && state.sandbox ? roleInfo[state.role] : null);
   const allowedPage = page => page === 'demo' || (state.mode === 'sandbox' && state.sandbox) ||
-    PUBLIC_PAGES.has(page) && (page !== 'publicBeneficiary' || !activeRole() || ['citizen','unlinked'].includes(state.role)) ||
-    Boolean(activeRole()?.pages.includes(page));
+    PUBLIC_PAGES.has(page) ||
+    Boolean(activeRole() && accountPages(portalAccount()).includes(page));
   const visibleService = id => id !== 'demo' && allowedPage(id) && (state.mode === 'sandbox' || Boolean(activeRole()) || id === 'publicBeneficiary');
   const profileHome = () => activeRole()?.home || 'home';
   const SANDBOX_BOOTSTRAP_PAGES = new Set(['access', 'reportDeath']);
@@ -550,19 +553,25 @@
       <section class="content-column">${selected === 'demo' ? '' : jump}<header class="page-heading"><div class="eyebrow">${esc(kicker || kickerFor(selected))}</div><h1 id="pageTitle" tabindex="-1">${esc(title)}</h1><p>${esc(description)}</p></header><div id="refusalSlot" aria-live="assertive">${refusal}</div>${content}</section></div>`;
   }
 
+  function ownerStartForm() {
+    if (!canOpenOwner()) return '';
+    const p = isUnlinkedAccount(portalAccount()) ? null : state.personas.find(p => p.chave === state.persona);
+    const jur = p?.jurisdicao || '';
+    return `<div class="card owner-start"><h2>Abrir meu perfil de titular</h2><p>${p ? 'Adicione titularidade sem perder suas funções de cidadão nem os vínculos existentes.' : 'Comece com zero cotas e registre suas próprias instruções.'} Use somente dados fictícios. Os registros duram até a expiração do ambiente de demonstração.</p><form data-form="openOwner"><div class="form-grid"><label class="field">Nome completo fictício<input name="nome" required minlength="5" maxlength="120" autocomplete="off" value="${esc(p ? cleanName(p.nome) : '')}" ${p?'readonly':''}></label><label class="field">CPF fictício<input name="cpf" required minlength="11" maxlength="14" inputmode="numeric" autocomplete="off" placeholder="000.000.000-00"><small>Informe apenas um CPF de teste com dígitos verificadores válidos. Nunca use CPF real.</small></label><label class="field full">Jurisdição de residência<select name="jurisdicao" required>${jur ? `<option value="${esc(jur)}">${esc(rotulo('jurisdicoes',jur))}</option>` : '<option value="">Selecione</option><option value="A">Aurora</option><option value="B">Bruma</option>'}</select></label></div><div class="form-actions"><button class="button button-dark" type="submit">Abrir perfil de titular</button></div></form></div>`;
+  }
   function renderLanding() {
     if (state.mode === 'sandbox' && state.sandbox) {
       const shortcuts = [['demo','Comece aqui','As três jornadas contadas clique a clique, com o servidor executando cada passo.'],['services','Catálogo de serviços','Explore todas as etapas e papéis.'],['reportDeath','Comunicar falecimento','Abra um processo de exemplo.'],['audit','Auditoria','Confira registros e integridade.']];
       return shell('Início do sandbox','Ambiente de testes isolado. Explore as jornadas das famílias Almeida e Moretti.', '<div class="service-grid service-grid-quick">'+shortcuts.map(([id,title,desc])=>'<button class="service-card" data-page="'+id+'"><span class="service-icon">'+iconFor(id)+'</span><span><h3>'+title+'</h3><p>'+desc+'</p><span class="card-arrow">Acessar →</span></span></button>').join('')+'</div>','home','Demonstração');
     }
     if (state.role === 'unlinked' && activeRole()) {
-      return shell('Minha conta', 'Escolha como deseja usar sua conta.', `<div class="card owner-start"><h2>Abrir meu perfil de titular</h2><p>Comece com zero cotas e registre suas próprias instruções. Use dados fictícios. Os registros duram até a expiração do ambiente de demonstração.</p><form data-form="openOwner"><div class="form-grid"><label class="field">Nome completo fictício<input name="nome" required maxlength="120"></label><label class="field">Jurisdição de residência<select name="jurisdicao" required><option value="">Selecione</option><option value="A">Aurora</option><option value="B">Bruma</option></select></label></div><div class="form-actions"><button class="button button-dark">Abrir perfil de titular</button></div></form></div><div class="card"><h2>Conta sem vínculo</h2><p class="muted">${esc(state.accountEmail)}</p><p>Se acredita ter sido indicado como beneficiário, envie uma solicitação de contato. Nenhuma informação patrimonial é revelada antes da verificação.</p><div class="form-actions">${button('Acho que sou beneficiário','publicBeneficiary','dark')}${button('Ajuda e perguntas frequentes','faq','outline')}</div></div><div class="card"><h2>Vincular perfil (opcional)</h2><p>Recebeu um convite depois do cadastro? Use o código associado ao e-mail da sua conta. O convite apenas facilita o vínculo a um perfil fictício existente.</p><form data-form="portalLinkInvite"><div class="field"><label for="linkInvite">Código do convite</label><input id="linkInvite" name="invite" required maxlength="128" autocomplete="off"></div><div class="form-actions"><button type="submit" class="button button-dark">Vincular perfil</button></div></form><p class="help-text">Sem convite, sua conta continua ativa. Os serviços privados exigem um vínculo verificado.</p></div>`, 'home');
+      return shell('Minha conta', 'Escolha como deseja usar sua conta.', `${ownerStartForm()}<div class="card"><h2>Conta sem vínculo</h2><p class="muted">${esc(state.accountEmail)}</p><p>Se acredita ter sido indicado como beneficiário, envie uma solicitação de contato. Nenhuma informação patrimonial é revelada antes da verificação.</p><div class="form-actions">${button('Acho que sou beneficiário','publicBeneficiary','dark')}${button('Ajuda e perguntas frequentes','faq','outline')}</div></div><div class="card"><h2>Vincular perfil (opcional)</h2><p>Recebeu um convite depois do cadastro? Use o código associado ao e-mail da sua conta. O convite apenas facilita o vínculo a um perfil fictício existente.</p><form data-form="portalLinkInvite"><div class="field"><label for="linkInvite">Código do convite</label><input id="linkInvite" name="invite" required maxlength="128" autocomplete="off"></div><div class="form-actions"><button type="submit" class="button button-dark">Vincular perfil</button></div></form><p class="help-text">Sem convite, sua conta continua ativa. Os serviços privados exigem um vínculo verificado.</p></div>`, 'home');
     }
     if (activeRole()) {
       const account = readAccounts()[state.accountEmail];
       const areas = Object.entries(roleInfo).filter(([id]) => accountCanUseRole(account,id));
       const links = areas.map(([id, role]) => button(esc(role.label), 'enterArea:' + id, 'dark')).join('');
-      return shell('Bem-vindo, ' + cleanName(personName(state.persona)), 'Selecione a área que deseja acessar.', '<div class="card"><h2>Perfis vinculados à sua conta</h2><div class="form-actions">' + links + '</div></div>', 'home');
+      return shell('Bem-vindo, ' + cleanName(personName(state.persona)), 'Selecione a área que deseja acessar.', '<div class="card"><h2>Perfis vinculados à sua conta</h2><div class="form-actions">' + links + '</div></div>' + ownerStartForm(), 'home');
     }
     // Prazos: só os que vêm das regras fictícias (nada de estimativa inventada).
     const steps = [['file','Comunicação','Protocolo na hora','Quem comunica envia o atestado; Bruma pede também a certidão apostilada.'],['shield','Confirmação','2 de 3 guardiões','3 de 3 em Cora. Quem comunicou não confirma o próprio evento.'],['search','Verificação e análise','Identidade e documentos','Revisão humana obrigatória em Bruma, para menores e quando um guardião discorda.'],['clock','Contestação','15 ou 30 dias','15 dias em Aurora, 30 em Bruma, 45 em Cora. Contestação suspende a execução.'],['arrow','Conclusão','Só com tudo cumprido','Portabilidade, resgate, custódia ou venda no mercado secundário, conforme a regra.']];
@@ -632,7 +641,7 @@
 
   function renderServices() {
     if (state.role === 'unlinked' && activeRole()) {
-      return shell('Meus serviços', 'Sua conta não precisa de convite para acessar os serviços públicos.', `<div class="card"><div class="service-list"><button class="service-list-item" data-page="publicBeneficiary"><span class="service-list-icon">${glyph('user')}</span><span class="service-list-copy"><strong>Acho que sou beneficiário</strong><small>Envie uma solicitação de contato.</small></span></button><button class="service-list-item" data-page="home"><span class="service-list-icon">${glyph('key')}</span><span class="service-list-copy"><strong>Gerenciar minha conta</strong><small>Abra seu perfil de titular ou use um convite recebido.</small></span></button><button class="service-list-item" data-page="faq"><span class="service-list-icon">${iconFor('faq')}</span><span class="service-list-copy"><strong>Ajuda e perguntas frequentes</strong></span></button></div></div>`, 'services');
+      return shell('Meus serviços', 'Sua conta não precisa de convite para acessar os serviços públicos.', `<div class="card"><div class="service-list"><button class="service-list-item" data-page="publicBeneficiary"><span class="service-list-icon">${glyph('user')}</span><span class="service-list-copy"><strong>Acho que sou beneficiário</strong><small>Envie uma solicitação de contato.</small></span></button><button class="service-list-item" data-page="home"><span class="service-list-icon">${glyph('key')}</span><span class="service-list-copy"><strong>Tornar-me titular ou vincular perfil</strong><small>Abra seu perfil de titular ou use um convite recebido.</small></span></button><button class="service-list-item" data-page="faq"><span class="service-list-icon">${iconFor('faq')}</span><span class="service-list-copy"><strong>Ajuda e perguntas frequentes</strong></span></button></div></div>`, 'services');
     }
     if (!activeRole() && state.mode !== 'sandbox') {
       return shell('Serviços disponíveis','Escolha o atendimento desejado.', `<div class="public-catalog"><div class="service-list">
@@ -642,7 +651,9 @@
       </div></div>`, 'services');
     }
     const content = serviceGroups.map(group => ({...group, items: group.items.filter(([id]) => visibleService(id) || (id === 'demo' && state.mode === 'sandbox'))})).filter(group => group.items.length).map(group => `<div class="service-category"><h2>${esc(group.title)}</h2><div class="service-list">${group.items.map(([id,title,desc]) => `<button class="service-list-item" data-page="${id}"><span class="service-list-icon">${iconFor(id)}</span><span class="service-list-copy"><strong>${esc(title)}</strong><small>${esc(desc)}</small></span><span class="service-list-arrow">›</span></button>`).join('')}</div></div>`).join('');
-    return shell(activeRole() ? 'Olá, ' + cleanName(personName(state.persona)) : 'Serviços disponíveis', activeRole() ? 'Seu perfil: ' + activeRole().label + '. Selecione um dos seus serviços.' : 'Encontre o serviço desejado e acompanhe cada etapa em um só lugar.', `<div class="card">${content}</div>`, 'services');
+    const activate = canOpenOwner() ? `<div class="service-category"><h2>Ampliar meu perfil</h2><div class="service-list"><button class="service-list-item" data-page="home"><span class="service-list-icon">${iconFor('owner')}</span><span class="service-list-copy"><strong>Tornar-me titular</strong><small>Adicione titularidade sem perder seus serviços de cidadão.</small></span><span class="service-list-arrow">›</span></button></div></div>` : '';
+    const help = `<div class="service-category"><h2>Geral</h2><div class="service-list"><button class="service-list-item" data-page="faq"><span class="service-list-icon">${iconFor('faq')}</span><span class="service-list-copy"><strong>Ajuda e perguntas frequentes</strong></span></button></div></div>`;
+    return shell(activeRole() ? 'Olá, ' + cleanName(personName(state.persona)) : 'Serviços disponíveis', activeRole() ? 'Todos os serviços disponíveis para os seus perfis vinculados.' : 'Encontre o serviço desejado e acompanhe cada etapa em um só lugar.', `<div class="card">${content}${activate}${help}</div>`, 'services');
   }
 
   function renderFaq() {
@@ -1708,7 +1719,7 @@
     }
     state.mode = 'portal'; state.role = account.role; state.persona = account.key; state.accountEmail = email;
     state.caseId = null; state.quinhaoId = null; state.docs = [];
-    state.page = roleInfo[account.role].pages.includes(state.loginTarget) ? state.loginTarget : 'home';
+    state.page = accountPages(account).includes(state.loginTarget) ? state.loginTarget : 'home';
     state.loginTarget = '';
   }
 
@@ -1732,19 +1743,28 @@
         case 'openOwner': {
           const email = state.accountEmail;
           const accounts = readAccounts();
-          if (state.mode !== 'portal' || !isUnlinkedAccount(accounts[email])) throw new Error('Entre com sua conta sem vínculo.');
-          if (!accounts[email].ownerRequest) {
-            accounts[email].ownerRequest = window.crypto.randomUUID().replaceAll('-','');
+          const account = accounts[email];
+          if (!canOpenOwner()) throw new Error('O perfil atual não pode abrir uma titularidade.');
+          const nome = String(get('nome') || '').trim().replace(/\s+/g,' ');
+          if (nome.length < 5 || nome.split(' ').length < 2 || !NOME_COMPLETO.test(nome)) throw new Error('Informe nome e sobrenome fictícios, sem números.');
+          const cpf = String(get('cpf') || '').replace(/[.\s-]/g,'');
+          if (!/^[0-9]{11}$/.test(cpf) || new Set(cpf).size === 1 || [9,10].some(n => Number(cpf[n]) !== (Array.from(cpf.slice(0,n)).reduce((sum,d,i)=>sum+Number(d)*(n+1-i),0)*10%11)%10)) throw new Error('Informe um CPF fictício válido, com 11 dígitos e dígitos verificadores corretos.');
+          const unlinked = isUnlinkedAccount(account);
+          if (unlinked && !account.ownerRequest) {
+            account.ownerRequest = window.crypto.randomUUID().replaceAll('-','');
             window.localStorage.setItem('cd.accounts.v1',JSON.stringify(accounts));
           }
-          const data = await api('/portal/titulares', {method:'POST', noSandbox:true, noPersona:true,
-            body:{nome:get('nome'),jurisdicao:get('jurisdicao'),chave_pedido:accounts[email].ownerRequest}});
+          const data = await api(unlinked ? '/portal/titulares' : '/portal/titulares/ativar', {
+            method:'POST', noSandbox:unlinked, noPersona:unlinked,
+            body:{nome,cpf,jurisdicao:get('jurisdicao'),...(unlinked?{chave_pedido:account.ownerRequest}:{})}});
           const current = readAccounts();
-          if (email !== state.accountEmail || current[email]?.digest !== accounts[email].digest || !isUnlinkedAccount(current[email])) throw new Error('Sua conta mudou. Entre novamente.');
-          current[email] = {...current[email],role:'owner',key:'titular-portal',workspace:data.sandbox};
+          if (email !== state.accountEmail || current[email]?.digest !== account.digest || current[email]?.role !== account.role || current[email]?.key !== account.key) throw new Error('Sua conta mudou. Entre novamente.');
+          const key = unlinked ? 'titular-portal' : account.key;
+          current[email] = {...current[email],role:'owner',key,workspace:data.sandbox,guardian:accountCanUseRole(account,'guardian')};
           window.localStorage.setItem('cd.accounts.v1', JSON.stringify(current));
           adoptSandbox(data.sandbox,data.personas,data.expira_em);
-          state.persona='titular-portal'; state.role='owner'; state.page='owner';
+          state.persona=key; state.role='owner'; state.page='owner';
+          toast('Perfil de titular aberto. Seus serviços de cidadão continuam disponíveis.','success');
           break;
         }
         case 'portalLinkInvite': {
