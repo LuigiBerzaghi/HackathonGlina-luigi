@@ -833,3 +833,9 @@ body.high-contrast :is(button, a, input, select, textarea) { transition: none; }
   .side-jump { gap: 6px; }
   .site-footer a { display: flex; align-items: center; min-height: 44px; margin-block: 0; }
 }
+
+.brand-signature { display: inline-grid; max-width: 100%; gap: 4px; text-align: left; }
+.brand-subtitle { color: inherit; font-size: .8125rem; font-weight: 500; line-height: 1.2; }
+@media (max-width: 760px) {
+  .brand-subtitle { font-size: .75rem; }
+}
