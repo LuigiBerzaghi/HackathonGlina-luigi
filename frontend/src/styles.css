@@ -635,7 +635,7 @@ body:has(.tour-panel:not([hidden])) .toast-region { bottom: auto; top: 18px; }
 .guard-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
 .guard-option { display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: white; cursor: pointer; }
 .guard-option strong { display: block; font-size: .84rem; }
-.guard-option small { display: block; color: var(--muted); font-size: .72rem; }
+.guard-option small { display: block; color: #364b4d; font-size: .72rem; }
 .guard-option:has(input:checked) { border-color: var(--teal); background: var(--teal-soft); }
 .guard-option.is-disabled { opacity: 1; cursor: not-allowed; border-style: dashed; background: #f3f5f5; color: #364b4d; }
 .guard-option.is-disabled small { color: #364b4d; }
@@ -744,3 +744,7 @@ body.high-contrast .owner-switch button.selected { color: #000; background: #ffd
 /* Comprovante demonstrativo, também imprimível. */
 .dossier .hash{font-size:.85rem;overflow-wrap:anywhere;max-width:100%}.dossier .data-row{align-items:flex-start}
 @media print{header,footer,nav,aside,.demo-ribbon,.form-actions,button,form,.toast,.tour-panel,.mobile-menu{display:none!important}body,#mainContent,.page-layout,.content-column,.card{background:white!important;color:#111!important;display:block!important;max-width:none!important;box-shadow:none!important;overflow:visible!important}.card{border:1px solid #aaa;break-inside:avoid;padding:12pt;margin:0 0 12pt}.hash{overflow-wrap:anywhere}.data-row{border-color:#ccc!important}.notice,.receipt-summary{background:white!important;color:#111!important}}
+
+/* Keep role descriptions readable in every guardian state, including selected and frozen. */
+.guard-option > span > small { color: #364b4d; }
+body.high-contrast .guard-option > span > small { color: #fff; }

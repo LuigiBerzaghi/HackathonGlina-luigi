@@ -8,6 +8,9 @@ const a11y=[];
 async function auditPage(page, id, step) {
   await page.addScriptTag({path:axePath});
   const result=await page.evaluate(()=>window.axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}}));
+  if (result.violations.some(v=>v.id==='color-contrast')) {
+    console.log('Contraste:', JSON.stringify(result.violations.filter(v=>v.id==='color-contrast').flatMap(v=>v.nodes.map(n=>({target:n.target,summary:n.failureSummary})))));
+  }
   const overflow=await page.evaluate(()=>Math.max(0,document.documentElement.scrollWidth-document.documentElement.clientWidth));
   a11y.push({journey:id,step,overflow,violations:result.violations.map(v=>({id:v.id,impact:v.impact,description:v.description,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary}))}))});
 }
