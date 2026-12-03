@@ -14,6 +14,7 @@ from app.models import (
     Caso,
     Confirmacao,
     Contestacao,
+    Evidencia,
     Execucao,
     Indicacao,
     Instrucao,
@@ -46,6 +47,7 @@ def personas(sessao: Session, sb: str) -> list[dict]:
         saida.append({"chave": p.chave, "nome": p.nome, "tipo": p.tipo, "jurisdicao": p.jurisdicao,
                       "idade": idade(p.data_nascimento, hoje(sessao, sb)),
                       "papel": papel, "tela_inicial": tela,
+                      "familia": rotulos.FAMILIA_DA_PERSONA.get(p.chave, "equipe" if p.tipo != "cliente" else None),
                       "carteira": None if c is None else {"endereco": c.endereco, "aprovada": c.aprovada}})
     return saida
 
@@ -156,7 +158,9 @@ def caso(sessao: Session, sb: str, ator: Pessoa, caso_id: int) -> dict:
         ] if ver_detalhes else None,
         "contestacoes": [
             {"id": x.id, "estado": x.estado, "alcance": x.alcance, "quinhao_id": x.quinhao_id,
-             "decisao": x.decisao} for x in sessao.scalars(select(Contestacao).where(Contestacao.caso_id == c.id))
+             "decisao": x.decisao, "minha": x.autor_id == ator.id, "aberta_em": _iso(x.aberta_em),
+             "decidida_em": _iso(x.decidida_em)}
+            for x in sessao.scalars(select(Contestacao).where(Contestacao.caso_id == c.id).order_by(Contestacao.id))
         ],
     }
 
@@ -248,10 +252,24 @@ def fila_analista(sessao: Session, sb: str, ator: Pessoa) -> dict:
     for q in revisoes:
         regra = cartorio.regra_do_quinhao(sessao, q)
         recusas = cartorio.total_recusas(sessao, q.caso_id)
+        caso_q = sessao.get(Caso, q.caso_id)
+        p = cartorio.parecer_atual(sessao, q)
+        ind = sessao.scalars(select(Indicacao).where(Indicacao.instrucao_id == caso_q.instrucao_id,
+                                                     Indicacao.beneficiario_id == q.beneficiario_id)).first()
         out_rev.append({"quinhao_id": q.id, "beneficiario": sessao.get(Pessoa, q.beneficiario_id).chave,
+                        "caso_id": q.caso_id, "protocolo": caso_q.protocolo,
+                        "titular": sessao.get(Pessoa, caso_q.titular_id).nome,
+                        "representante": sessao.get(Pessoa, q.representante_id).chave if q.representante_id else None,
+                        "percentual": q.percentual_pb / 100, "cotas": q.cotas,
                         "revisao": "obrigatoria" if recusas else regra.revisao.valor,
                         "fontes": (["recusa_guardiao"] if recusas else []) + regra.revisao.fontes,
-                        "pode_dispensar": regra.revisao.valor == "recomendada" and not recusas})
+                        "pode_dispensar": regra.revisao.valor == "recomendada" and not recusas,
+                        # o que o motor conferiu, para a analista decidir vendo o mesmo que o beneficiário
+                        "parecer": None if p is None else {"resultado": p.resultado, "itens": p.itens,
+                                                           "explicacao": p.explicacao},
+                        "documentos": _documentos_do_quinhao(sessao, q),
+                        # o recado do titular é só de quem recebe: a analista sabe que existe, mas não o lê
+                        "tem_recado_do_titular": bool(ind and ind.observacao)})
     casos_sb = {x.id: x for x in sessao.scalars(select(Caso).where(Caso.sandbox_id == sb))}
     recusas_out = [{"caso_id": x.caso_id, "protocolo": casos_sb[x.caso_id].protocolo,
                     "estado_caso": casos_sb[x.caso_id].estado,
@@ -265,15 +283,52 @@ def fila_analista(sessao: Session, sb: str, ator: Pessoa) -> dict:
                  "necessarias": x.confirmacoes_necessarias}
                 for x in casos_sb.values() if x.estado == "ANALISE_HUMANA"]
     return {"revisoes": out_rev, "impasses": impasses, "recusas": recusas_out,
-            "contestacoes": [{"id": c.id, "caso_id": c.caso_id, "quinhao_id": c.quinhao_id, "alcance": c.alcance,
-                              "autor": sessao.get(Pessoa, c.autor_id).chave, "motivo": c.motivo} for c in contest]}
+            "contestacoes": [_contestacao_para_analista(sessao, c, casos_sb[c.caso_id]) for c in contest]}
+
+
+def _documentos_do_quinhao(sessao: Session, q: Quinhao) -> list[dict]:
+    """Documentos recebidos para o quinhão: tipo, emissor e se a assinatura confere (nunca o conteúdo)."""
+    return [{"tipo": e.tipo, "assinatura_valida": e.assinatura_valida, "instante": _iso(e.instante),
+             "placar_facial": e.placar_facial}
+            for e in sessao.scalars(select(Evidencia).where(Evidencia.quinhao_id == q.id).order_by(Evidencia.id))]
+
+
+def _resumo_versao(sessao: Session, inst: Instrucao) -> dict:
+    """Uma versão da instrução para comparação: quem recebe quanto e quem são os guardiões (sem os recados)."""
+    chave = lambda pid: sessao.get(Pessoa, pid).chave  # noqa: E731
+    return {"versao": inst.versao, "estado": inst.estado, "publicada_em": _iso(inst.publicada_em),
+            "indicacoes": [{"beneficiario": chave(i.beneficiario_id), "percentual": i.percentual_pb / 100,
+                            "representante": chave(i.representante_id) if i.representante_id else None}
+                           for i in inst.indicacoes],
+            "guardioes": [chave(g.pessoa_id) for g in inst.guardioes]}
+
+
+def _contestacao_para_analista(sessao: Session, c: Contestacao, caso_: Caso) -> dict:
+    """A contestação com o que a analista precisa para decidir: o caso, quem contesta e o histórico de versões
+    da instrução (a congelada no evento e as anteriores), para ver o que mudou entre elas."""
+    congelada = sessao.get(Instrucao, caso_.instrucao_id)
+    versoes = sessao.scalars(select(Instrucao).where(Instrucao.titular_id == caso_.titular_id,
+                                                     Instrucao.versao <= congelada.versao)
+                             .order_by(Instrucao.versao)).all()
+    autor = sessao.get(Pessoa, c.autor_id)
+    return {"id": c.id, "caso_id": c.caso_id, "quinhao_id": c.quinhao_id, "alcance": c.alcance,
+            "autor": autor.chave, "motivo": c.motivo, "aberta_em": _iso(c.aberta_em),
+            "protocolo": caso_.protocolo, "estado_caso": caso_.estado,
+            "titular": sessao.get(Pessoa, caso_.titular_id).nome,
+            "versao_congelada": congelada.versao,
+            "autor_nas_versoes": [v.versao for v in versoes
+                                  if any(i.beneficiario_id == autor.id or i.representante_id == autor.id
+                                         for i in v.indicacoes)],
+            "versoes": [_resumo_versao(sessao, v) for v in versoes]}
 
 
 def fila_executor(sessao: Session, sb: str, ator: Pessoa) -> list[dict]:
     if ator.tipo != "executor":
         raise PermissaoNegada("Fila exclusiva do executor.")
+    # CONTESTADO também aparece: o executor vê o quinhão bloqueado, com "Sem contestação aberta" pendente.
     qs = sessao.scalars(select(Quinhao).where(Quinhao.sandbox_id == sb,
-                                              Quinhao.estado.in_(["PRAZO_CONTESTACAO", "PRONTO"]))).all()
+                                              Quinhao.estado.in_(["PRAZO_CONTESTACAO", "PRONTO", "CONTESTADO"]))
+                        .order_by(Quinhao.id)).all()
     return [{"quinhao_id": q.id, "beneficiario": sessao.get(Pessoa, q.beneficiario_id).chave, "estado": q.estado,
              "saida": q.saida_escolhida, "condicoes": cartorio.condicoes_execucao(sessao, q)} for q in qs]
 

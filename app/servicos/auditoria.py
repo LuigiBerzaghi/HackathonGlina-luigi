@@ -89,11 +89,14 @@ def verificar(sessao: Session, sandbox_id: str) -> dict:
     """Recalcula a cadeia inteira. Devolve onde quebrou, se quebrou."""
     anterior = GENESE
     total = 0
-    for ev in sessao.scalars(
+    eventos = sessao.scalars(
         select(Auditoria).where(Auditoria.sandbox_id == sandbox_id).order_by(Auditoria.seq)
-    ):
+    ).all()
+    for ev in eventos:
         total += 1
         if ev.hash_anterior != anterior or calcular_hash(anterior, _conteudo(ev)) != ev.hash:
-            return {"integra": False, "eventos": total, "quebra_no_seq": ev.seq}
+            # `eventos` = verificados até a quebra (inclusive); `total_eventos` = tamanho da trilha inteira
+            return {"integra": False, "eventos": total, "total_eventos": len(eventos), "quebra_no_seq": ev.seq,
+                    "quebra_na_posicao": total}
         anterior = ev.hash
-    return {"integra": True, "eventos": total, "ultimo_hash": anterior}
+    return {"integra": True, "eventos": total, "total_eventos": len(eventos), "ultimo_hash": anterior}

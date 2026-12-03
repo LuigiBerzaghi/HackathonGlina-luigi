@@ -26,7 +26,9 @@ def test_26_adulterar_trilha_quebra_a_cadeia(fabrica):
         s.execute(text("UPDATE auditoria SET papel='adulterado' WHERE seq=3"))
     with demo.s() as s:
         r = auditoria.verificar(s, demo.sb)
-        assert r == {"integra": False, "eventos": 3, "quebra_no_seq": 3}
+        assert {k: r[k] for k in ("integra", "eventos", "quebra_no_seq")} == {
+            "integra": False, "eventos": 3, "quebra_no_seq": 3}
+        assert r["total_eventos"] > r["eventos"]  # a tela mostra o tamanho da trilha inteira, não só até a quebra
 
 
 def test_toda_transicao_gera_evento_com_estados_e_versao(demo):

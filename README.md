@@ -2,7 +2,9 @@
 
 > Hacklab Glina 2026 · Desafio D-6 (Cartório digital) · protótipo educacional · **Licença:** MIT
 >
-> 🔧 **PREENCHER — Demo:** `<link da demo no Render>` · 🔧 **PREENCHER — Vídeo pitch (até 3 min):** `<link do YouTube não listado>`
+> **Demo:** <https://cartorio-digital-p2f1.onrender.com> (sem cadastro: botão **"Experimentar agora"** ou contas de teste prontas) · **API:** <https://cartorio-digital-p2f1.onrender.com/docs> · **Vídeo pitch (até 3 min):** link do YouTube (não listado) a incluir na entrega
+>
+> [![testes](https://github.com/dugrossi/HackathonGlina/actions/workflows/testes.yml/badge.svg)](https://github.com/dugrossi/HackathonGlina/actions/workflows/testes.yml)
 
 Um cartório digital para a estrutura fictícia **Lina Global**:
 - o titular cadastra e altera beneficiários, com percentuais, instruções individuais e histórico;
@@ -44,7 +46,11 @@ Tudo fica numa trilha de auditoria à prova de adulteração, que pode ser ancor
 
 ## Como testar a demo em 5 minutos
 
-Não precisa instalar nada nem criar conta. Ao abrir a demo, você recebe uma **cópia só sua** das duas famílias (sandbox por visitante). No topo, escolha **"Você está vendo como: …"** para trocar de persona.
+Não precisa instalar nada nem criar conta. Ao abrir a demo, você recebe uma **cópia só sua** das duas famílias (sandbox por visitante).
+
+**O jeito mais rápido:** na página inicial, clique em **"Experimentar agora — sem cadastro"** e, em **"Comece aqui"**, escolha uma das três jornadas. A cada clique em **"Executar próximo passo"**, o servidor executa um passo de verdade (mesmas regras e permissões de uma chamada normal), a tela troca sozinha para a pessoa e a página daquele passo, e o painel **"Modo apresentação"** mostra o que aconteceu, inclusive as recusas esperadas, com a regra que recusou.
+
+**Para explorar à mão:** no topo, escolha **"Você está vendo como: …"** (as pessoas aparecem separadas por família, com o papel de cada uma na história) e siga:
 
 1. **Família Almeida → persona Pedro:** comunique o falecimento de António (o atestado fictício já vem anexado).
 2. **Personas Helena e Rui (guardiões):** confirmem o evento. Teste confirmar duas vezes como Helena: conta uma só.
@@ -53,12 +59,12 @@ Não precisa instalar nada nem criar conta. Ao abrir a demo, você recebe uma **
 5. **Persona Ana (analista):** conclua a revisão, obrigatória em B.
 6. **Persona Sofia:** compare portabilidade, resgate e venda no mercado secundário no simulador, e escolha **vender**.
 7. **Mercado secundário:** como **Otto** (sem cadastro), tente comprar e veja o bloqueio; como **Inês**, proponha US$ 9,49 (abaixo do piso) e depois US$ 9,75; como **Sofia**, aceite.
-8. Clique em **"Avançar o prazo"** (30 dias). **Persona Eduardo (executor):** execute (é a liquidação da venda) e tente clicar duas vezes.
+8. Na página **Demonstração**, no **Relógio da demonstração**, clique em **"+30 dias"**. **Persona Eduardo (executor):** execute (é a liquidação da venda) e tente clicar duas vezes.
 9. Abra a **Trilha de auditoria** e clique em **"Verificar integridade"**.
 
 Depois, repita com a **Família Moretti** (menor de idade e contestação) e abra a tela **Regras**, onde a Jurisdição C entra sem mudar código.
 
-**Pelo portal:** acesse a página inicial e clique em **"Entrar no sandbox"**. O front cria uma sandbox isolada para a sessão; no seletor do cabeçalho, altere a persona para percorrer as jornadas.
+**Pelo portal:** os botões "Sou cidadão", "Sou titular" e "Sou guardião" abrem a tela de acesso com **contas de teste prontas** (um clique, sem e-mail nem senha). Criar conta com e-mail continua possível, como opção.
 
 **Pela API:** abra `/docs`. `GET /api/demo/roteiro` lista os passos das jornadas (Sofia, Moretti e extras), com persona, rota, corpo pronto, resultado esperado e a tela do front. Para o servidor executar um passo por vez, chame `POST /api/demo/roteiro/{jornada}/passos/{n}`: o passo 1 cria um sandbox novo, e cada passo seguinte chama a rota de verdade e confere o resultado. Os testes executam as três jornadas inteiras dos dois jeitos.
 
@@ -408,11 +414,14 @@ O mesmo serviço entrega o portal em `http://localhost:8000` e a API em `http://
 ## Testes
 
 ```bash
-pytest                               # 296 testes, cerca de 3 minutos
+pytest                               # 319 testes, cerca de 3 minutos
+node frontend/tests/startup.mjs      # regressão do front (DOM e API simulados)
 cd contracts && forge test -vv       # 90 testes Foundry: âncora, Interface de Sucessão e mercado (unitários, fuzz e invariantes)
 python api_tester.py --base-url http://localhost:8000 --include-destructive
                                      # testador de ponta a ponta contra a API no ar (649 checagens, só biblioteca padrão)
 ```
+
+O GitHub Actions (`.github/workflows/testes.yml`) roda os três (API, front e contratos) em todo push e pull request.
 
 Os testes cobrem:
 
@@ -481,7 +490,8 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
     - `confere` e `divergencias`;
     - `variaveis` guardadas (`caso_id`, `codigo`, `quinhao`…);
     - `proximo_passo`.
-  - Pular, repetir ou dois cliques ao mesmo tempo dão **409** com o `proximo` passo. A trava se solta sozinha depois de 60 s se o servidor cair no meio.
+  - Pular, repetir ou dois cliques ao mesmo tempo dão **409** com o `proximo` passo. Enquanto o passo roda, o servidor renova a trava a cada 10 s (batimento): um passo lento nunca é executado de novo por outro clique. Só a trava sem batimento há mais de 60 s (servidor caiu no meio) é liberada.
+  - **A jornada só avança quando o passo confere** com o roteiro. Um resultado inesperado (um 500, um 403 onde se esperava 200, um campo diferente) fica no histórico com as `divergencias`, `avancou` vem `false` e o próximo clique é no mesmo passo (ou recomece pelo passo 1).
   - `GET /api/demo/roteiro/{jornada}/progresso` diz onde o visitante parou, para retomar depois de recarregar a página.
   - O limite de sandboxes por IP vale também aqui.
 - **Rótulos:** `GET /api/demo/rotulos` dá nomes em português para estados (por máquina), ações da trilha (inclusive `recusado:<acao>`), documentos, saídas, condições de execução, itens e resultados do parecer, papéis, canais e jurisdições. Assim o front não precisa inventar nomes nem perder acentos.
@@ -633,7 +643,7 @@ Detalhes em [`docs/o-que-resolve.md`](docs/o-que-resolve.md).
 - **Documentos, emissores, custodiantes e canais de mensagem são simulados.** Não há integração com cartórios, registros civis, bancos, e-mail, SMS ou WhatsApp reais: tudo cai na caixa de entrada simulada.
 - **Demo temporária.** O banco SQLite do plano gratuito do Render é apagado a cada reinício, e os sandboxes expiram em 24 horas. O relógio da demo nunca volta para antes de um registro já feito.
 - **Âncora opcional.** Só funciona com o contrato implantado na Sepolia e as variáveis configuradas. A ancoragem é sob demanda, não automática.
-- 🔧 **PREENCHER:** o que mais não ficar pronto até a entrega (por exemplo, telas do front).
+- **Contas do portal só no navegador.** As contas de teste e as criadas com e-mail ficam no navegador de quem usa a demo (senha com PBKDF2 e sal). Não é autenticação de servidor: o que vale é a permissão conferida pela API a cada ação.
 
 ## Dependências e licenças
 
@@ -649,7 +659,8 @@ Só licenças permissivas, nada copyleft (sem GPL, LGPL, AGPL ou MPL). A lista c
 | Foundry (ferramenta do contrato) | MIT / Apache-2.0 |
 | OpenZeppelin Contracts 5.1 (copiados em `contracts/lib`) | MIT |
 | forge-std 1.9.4 (copiado em `contracts/lib`, usado sob MIT) | MIT ou Apache-2.0 |
-| React, Vite, TypeScript*, Tailwind CSS (front) | MIT (*TypeScript: Apache-2.0) |
+| Front (HTML, CSS e JavaScript próprios, sem dependências nem build) | MIT (este repositório) |
+| Fontes DM Sans e Manrope (carregadas do Google Fonts, não copiadas) | SIL Open Font License 1.1 |
 | Mascote Lina | Uso conforme orientações do Hacklab Glina |
 
 Os testes da API **não** usam `httpx`, porque ele depende do `certifi` (MPL-2.0). No lugar dele, usam um cliente ASGI próprio, só com a biblioteca padrão (`tests/cliente.py`).

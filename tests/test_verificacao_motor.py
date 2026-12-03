@@ -20,7 +20,8 @@ def test_12_facial_abaixo_do_minimo_e_recusado(demo):
     _, q = demo.almeida_partilha()
     e = demo.recusa("sofia", lambda s, a: c.enviar_identidade(
         s, demo.sb, a, q["sofia"], doc("sofia", "identidade"), 0.87), RegraViolada)
-    assert e.contexto["regra"] == "facial_minimo" and "0.90" in e.mensagem   # B exige 0,90
+    assert e.contexto["regra"] == "facial_minimo" and "0,90" in e.mensagem   # B exige 0,90 (formato brasileiro)
+    assert e.contexto["fontes"] == ["B"] and "Bruma" in e.mensagem
     assert demo.estado(Quinhao, q["sofia"]) == "NOTIFICADO"
     # Pedro mora em A: 0,87 passa (mínimo de A é 0,85)
     demo.a("pedro", lambda s, a: c.enviar_identidade(s, demo.sb, a, q["pedro"], doc("pedro", "identidade"), 0.87))

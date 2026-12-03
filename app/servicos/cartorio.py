@@ -62,8 +62,20 @@ def _obter(sessao: Session, modelo, id_: int, sandbox_id: str):
 
 def _exigir_tipo(ator: Pessoa | None, *tipos: str) -> Pessoa:
     if ator is None or ator.tipo not in tipos:
-        raise PermissaoNegada(f"Esta ação é exclusiva de: {', '.join(tipos)}.")
+        nomes = [rotulos.PAPEIS_TRILHA.get(t, t).lower() for t in tipos]
+        raise PermissaoNegada(f"Esta ação é exclusiva de: {', '.join(nomes)}.", papeis=list(tipos))
     return ator
+
+
+def _estado(maquina: str, codigo: str | None) -> str:
+    """Nome do estado para a tela ("em partilha", não EM_PARTILHA)."""
+    return rotulos.estado(maquina, codigo).lower() if codigo else "nenhum"
+
+
+def _no_estado(codigo: str) -> str:
+    """"em partilha", "revogado (prova de vida)"... já com a preposição certa para o caso."""
+    nome = _estado("caso", codigo)
+    return nome if nome.startswith(("em ", "aguardando")) else f"na situação \"{nome}\""
 
 
 def instrucao_vigente(sessao: Session, titular_id: int) -> Instrucao | None:
@@ -136,7 +148,8 @@ def publicar_instrucao(
             raise RegraViolada("Percentuais devem ser positivos e ter no máximo duas casas decimais.")
         pbs.append(pb)
     if sum(pbs) != 10000:
-        raise RegraViolada(f"Os percentuais somam {sum(pbs) / 100:g}%. Precisam somar exatamente 100%.",
+        raise RegraViolada(f"Os percentuais somam {rotulos.br(sum(pbs) / 100).rstrip('0').rstrip(',')}%. "
+                           "Precisam somar exatamente 100%.",
                            regra="soma_100")
 
     if len(guardioes) != 3 or len(set(guardioes)) != 3:
@@ -430,7 +443,7 @@ def recusar_evento(sessao: Session, sb: str, ator: Pessoa, caso_id: int, motivo:
         raise PermissaoNegada("Quem comunicou o evento não pode se manifestar como guardião (segregação de funções).",
                               regra="segregacao")
     if caso.estado != "AGUARDANDO_CONFIRMACOES":
-        raise TransicaoInvalida(f"O caso está em {caso.estado}; não aceita manifestação de guardiões agora. "
+        raise TransicaoInvalida(f"O caso está {_no_estado(caso.estado)}; não aceita manifestação de guardiões agora. "
                                 "Se discorda de algo, fale com a estrutura.")
     if not (motivo or "").strip():
         raise RegraViolada("Conte, em poucas palavras, por que você discorda.")
@@ -465,7 +478,7 @@ def arquivar_caso(sessao: Session, sb: str, ator: Pessoa, caso_id: int, justific
     if ator.id in _partes_do_caso(sessao, caso) | _envolvidos_operacionais(sessao, caso):
         raise PermissaoNegada("Analista ligado ao caso não pode arquivá-lo.", regra="segregacao")
     if caso.estado != "ANALISE_HUMANA":
-        raise TransicaoInvalida(f"Só casos em ANALISE_HUMANA podem ser arquivados (este está em {caso.estado}).")
+        raise TransicaoInvalida(f"Só casos em análise humana podem ser arquivados (este está {_no_estado(caso.estado)}).")
     if not (justificativa or "").strip() or not (documento_externo or "").strip():
         raise RegraViolada("O arquivamento exige justificativa e referência ao documento externo (fictício).")
     transicionar(sessao, caso, "arquivar", "ARQUIVADO", papel="analista", ator_id=ator.id,
@@ -486,7 +499,7 @@ def confirmar_evento(sessao: Session, sb: str, ator: Pessoa, caso_id: int) -> Ca
         raise PermissaoNegada("Quem comunicou o evento não pode confirmá-lo (segregação de funções).",
                               regra="segregacao")
     if caso.estado != "AGUARDANDO_CONFIRMACOES":
-        raise TransicaoInvalida(f"O caso está em {caso.estado}; não aceita confirmações agora.")
+        raise TransicaoInvalida(f"O caso está {_no_estado(caso.estado)}; não aceita confirmações agora.")
     ja = sessao.scalars(select(Confirmacao).where(Confirmacao.caso_id == caso.id,
                                                   Confirmacao.guardiao_id == ator.id)).first()
     if ja:
@@ -594,7 +607,7 @@ def enviar_identidade(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, d
     q = _obter(sessao, Quinhao, quinhao_id, sb)
     papel = _exigir_beneficiario(sessao, ator, q)
     if q.estado != "NOTIFICADO":
-        raise TransicaoInvalida(f"Identidade já enviada (quinhão em {q.estado}).")
+        raise TransicaoInvalida(f"Identidade já enviada (etapa atual do quinhão: {_estado('quinhao', q.estado)}).")
     if doc_identidade.get("tipo") != "identidade":
         raise RegraViolada("Envie um documento de identidade.")
     regra = regra_do_quinhao(sessao, q)
@@ -604,9 +617,10 @@ def enviar_identidade(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, d
         raise RegraViolada("Documento de identidade sem assinatura válida do emissor.", regra="autenticidade")
     if placar_facial < minimo:
         raise RegraViolada(
-            f"Reconhecimento facial (simulado) com semelhança {placar_facial:.2f}, abaixo do mínimo {minimo:.2f} "
-            f"exigido por {', '.join(regra.facial_minimo.fontes)}. Tente de novo com boa luz ou procure o assessor.",
-            regra="facial_minimo")
+            f"Reconhecimento facial (simulado) com semelhança {rotulos.br(placar_facial)}, abaixo do mínimo "
+            f"{rotulos.br(minimo)} exigido por {motor_parecer.nomes_jurisdicoes(regra.facial_minimo.fontes)}. "
+            "Tente de novo com boa luz ou procure o assessor.",
+            regra="facial_minimo", fontes=regra.facial_minimo.fontes, minimo=minimo, placar=placar_facial)
     _registrar_evidencia(sessao, sb, caso, q, doc_identidade, ator, {ator.chave}, placar=placar_facial)
     q.identidade_verificada = True
     transicionar(sessao, q, "verificar_identidade", "EM_VERIFICACAO", papel=papel, ator_id=ator.id,
@@ -631,7 +645,7 @@ def enviar_documento(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, do
     q = _obter(sessao, Quinhao, quinhao_id, sb)
     _exigir_beneficiario(sessao, ator, q)
     if q.estado not in {"NOTIFICADO", "PEDE_DOCUMENTOS"}:
-        raise TransicaoInvalida(f"O quinhão está em {q.estado} e não aceita documentos agora.")
+        raise TransicaoInvalida(f"O quinhão está na etapa \"{_estado('quinhao', q.estado)}\" e não aceita documentos agora.")
     _registrar_doc_quinhao(sessao, sb, ator, q, doc)
     if q.estado == "PEDE_DOCUMENTOS":
         reavaliar(sessao, q)
@@ -695,7 +709,7 @@ def revisar(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, decisao: st
     if ator.id in _partes_do_caso(sessao, caso) | _envolvidos_operacionais(sessao, caso):
         raise PermissaoNegada("Analista ligado ao caso não pode revisá-lo.", regra="segregacao")
     if q.estado != "EM_REVISAO":
-        raise TransicaoInvalida(f"O quinhão está em {q.estado}, não em revisão.")
+        raise TransicaoInvalida(f"O quinhão está na etapa \"{_estado('quinhao', q.estado)}\", não em revisão.")
     if not (justificativa or "").strip():
         raise RegraViolada("Toda decisão de revisão exige justificativa registrada.")
     regra = regra_do_quinhao(sessao, q)
@@ -705,7 +719,8 @@ def revisar(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, decisao: st
                                regra="recusa_guardiao")
         if regra.revisao.valor == "obrigatoria":
             raise RegraViolada(
-                f"Revisão obrigatória por {', '.join(regra.revisao.fontes)}: não pode ser dispensada.",
+                f"Revisão obrigatória pela regra de {motor_parecer.nomes_jurisdicoes(regra.revisao.fontes)}: "
+                "não pode ser dispensada.",
                 regra="revisao_obrigatoria")
         q.revisao_status = "dispensada"
         transicionar(sessao, q, "dispensar_revisao", "EM_ANALISE", papel="analista", ator_id=ator.id,
@@ -768,7 +783,8 @@ def contestar(sessao: Session, sb: str, ator: Pessoa, caso_id: int, motivo: str,
         raise PermissaoNegada("Só partes interessadas (beneficiários de qualquer versão ou representantes) "
                               "podem contestar.")
     if caso.estado != "EM_PARTILHA":
-        raise TransicaoInvalida(f"O caso está em {caso.estado}; não aceita contestação agora.")
+        raise TransicaoInvalida(f"O caso está {_no_estado(caso.estado)}; não aceita contestação agora.",
+                                maquina="caso", estado=caso.estado)
     if not (motivo or "").strip():
         raise RegraViolada("Informe o motivo da contestação.")
     quinhoes = sessao.scalars(select(Quinhao).where(Quinhao.caso_id == caso.id)).all()
@@ -867,8 +883,10 @@ def escolher_saida(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, said
                                 "enquanto a execução não acontece).")
     p = parecer_atual(sessao, q)
     if p is None or p.resultado != "APROVA" or saida not in p.saidas_permitidas:
-        raise RegraViolada(f"Saída '{saida}' não é permitida pelo parecer. Permitidas: "
-                           f"{', '.join(p.saidas_permitidas) if p else 'nenhuma'}.", regra="saida_permitida")
+        permitidas = [rotulos.SAIDAS.get(x, x).lower() for x in (p.saidas_permitidas if p else [])]
+        raise RegraViolada(f"A forma de recebimento \"{rotulos.SAIDAS.get(saida, saida).lower()}\" não é "
+                           f"permitida pelo parecer. Permitidas: {', '.join(permitidas) or 'nenhuma'}.",
+                           regra="saida_permitida")
     q.saida_escolhida = saida
     oferta = mercado.sincronizar_escolha(sessao, sb, q, ator.id)  # venda: o cartório oferta o quinhão
     sim = next(s for s in simular_saidas(sessao, q) if s["saida"] == saida)
@@ -1011,25 +1029,30 @@ def condicoes_execucao(sessao: Session, q: Quinhao) -> list[dict]:
     benef = sessao.get(Pessoa, q.beneficiario_id)
     menor = _menor(sessao, benef)
     prazo = utc(q.prazo_fim) if q.prazo_fim else None
+    abertas = _contestacoes_abertas(sessao, q)
     condicoes = [
         {"condicao": "caso_em_partilha", "ok": caso.estado == "EM_PARTILHA",
-         "detalhe": f"Caso em {caso.estado} (não pode estar suspenso nem revogado)."},
+         "detalhe": f"Situação do caso: {_estado('caso', caso.estado)} (não pode estar suspenso nem revogado)."},
         {"condicao": "evento_confirmado", "ok": conf >= caso.confirmacoes_necessarias,
          "detalhe": f"{conf} de {caso.confirmacoes_necessarias} guardiões distintos confirmaram."},
         {"condicao": "parecer_aprova", "ok": bool(p and p.resultado == "APROVA"),
-         "detalhe": f"Último parecer: {p.resultado if p else 'nenhum'}."},
+         "detalhe": f"Último parecer: {rotulos.RESULTADOS_PARECER.get(p.resultado, p.resultado).lower() if p else 'nenhum'}."},
         {"condicao": "revisao_concluida", "ok": bool(revisao_item and revisao_item["status"] == "cumprido"),
-         "detalhe": "Revisão humana concluída ou dispensada quando permitido."},
+         "detalhe": "Revisão humana concluída (ou dispensada, quando a regra permite)."
+                    if revisao_item and revisao_item["status"] == "cumprido" else "Falta a revisão humana da analista."},
         {"condicao": "prazo_vencido", "ok": bool(prazo and momento >= prazo),
          "detalhe": f"Prazo de contestação até {formatar_brasilia(prazo)}." if prazo else
                     "O prazo de contestação ainda não começou.",
          "prazo_fim": prazo.isoformat() if prazo else None},
-        {"condicao": "sem_contestacao_aberta", "ok": not _contestacoes_abertas(sessao, q),
-         "detalhe": "Nenhuma contestação aberta atinge este quinhão."},
+        {"condicao": "sem_contestacao_aberta", "ok": not abertas,
+         "detalhe": "Nenhuma contestação aberta atinge este quinhão." if not abertas else
+                    f"Contestação {', '.join(f'#{c.id}' for c in abertas)} aberta: aguarda a decisão da analista."},
         {"condicao": "saida_escolhida", "ok": bool(q.saida_escolhida and p and q.saida_escolhida in p.saidas_permitidas),
-         "detalhe": f"Saída escolhida: {q.saida_escolhida or 'nenhuma'}."},
+         "detalhe": f"Forma de recebimento escolhida: "
+                    f"{rotulos.SAIDAS.get(q.saida_escolhida, q.saida_escolhida).lower() if q.saida_escolhida else 'nenhuma'}."},
         {"condicao": "menor_em_custodia", "ok": (not menor) or q.saida_escolhida == "custodia_menor",
-         "detalhe": "Beneficiário menor só recebe em custódia."},
+         "detalhe": "Beneficiário maior de idade: não se aplica." if not menor else
+                    "Beneficiário menor: recebe só em conta de custódia."},
         _condicao_mercado(sessao, q),
     ]
     for c in condicoes:
@@ -1070,7 +1093,7 @@ def executar(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, chave_idem
     if q.estado != "PRONTO" or pendentes:
         extra = {"codigo_bloqueio": c["codigo_bloqueio"] for c in pendentes if c.get("codigo_bloqueio")}
         raise RegraViolada("Execução bloqueada: " + "; ".join(c["detalhe"] for c in pendentes) if pendentes
-                           else f"Execução bloqueada: quinhão em {q.estado}.",
+                           else f"Execução bloqueada: o quinhão está na etapa \"{_estado('quinhao', q.estado)}\".",
                            regra="condicoes_execucao", pendentes=[c["condicao"] for c in pendentes], **extra)
     pos = sessao.scalars(select(Posicao).where(Posicao.titular_id == caso.titular_id)).first()
     valores = penalidade.calcular(q.saida_escolhida, q.cotas, pos.data_aplicacao, hoje(sessao, sb),
@@ -1079,6 +1102,7 @@ def executar(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, chave_idem
     movimento = mercado.executar_saida(sessao, sb, q, q.saida_escolhida, valores, ator.id)
     if q.saida_escolhida == "venda_secundario":
         valores = valores | movimento | {"preco_referencia_usd": valores["preco_referencia_usd"]}
+        valores |= _conta_da_venda(valores)
     else:
         valores = valores | {"movimento": movimento}
     ex = Execucao(sandbox_id=sb, quinhao_id=q.id, chave_idempotencia=chave_idempotencia,
@@ -1092,6 +1116,21 @@ def executar(sessao: Session, sb: str, ator: Pessoa, quinhao_id: int, chave_idem
                           "liquido_usd": valores["liquido_usd"], "penalidade_usd": valores["penalidade_usd"]})
     _talvez_encerrar(sessao, caso)
     return ex
+
+
+def _conta_da_venda(v: dict) -> dict:
+    """A conta da venda com o preço da proposta ACEITA (não o de referência do simulador)."""
+    preco, tela = v["preco_por_cota_usd"], v["cotacao_tela_usd"]
+    u, n = penalidade.usd, penalidade.num
+    desagio_pct = round((tela - preco) * 100 / tela, 2) if tela else 0.0
+    return {
+        "desagio_percentual": desagio_pct,
+        "explicacao": (
+            f"Venda de {n(v['cotas'])} cotas a {u(preco)} por cota (a proposta que você aceitou) = "
+            f"{u(v['bruto_venda_usd'])}; menos o spread da estrutura ({u(v['spread_usd'])}) e a tarifa "
+            f"({u(v['tarifa_usd'])}) = {u(v['liquido_usd'])} líquidos. A cotação de tela era {u(tela)} por cota "
+            f"(deságio de {penalidade.pct(desagio_pct)}); quem comprou herdou a carência que faltava. FICTÍCIO."),
+    }
 
 
 def _talvez_encerrar(sessao: Session, caso: Caso) -> None:

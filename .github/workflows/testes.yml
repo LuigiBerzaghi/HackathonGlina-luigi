@@ -1,0 +1,50 @@
+# Roda a suíte inteira em todo push e pull request: API (pytest), front (regressão em Node) e contratos (Foundry).
+# Para exigir que passe antes do merge: Settings → Branches → Add rule → main → "Require status checks to pass"
+# e marque os três jobs abaixo.
+name: testes
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+
+  front:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node frontend/tests/startup.mjs
+      - name: dist é cópia de src (o que o FastAPI serve)
+        run: |
+          for f in index.html styles.css app.js; do
+            cmp frontend/src/$f frontend/dist/$f || { echo "frontend/dist/$f diferente de frontend/src/$f: copie src para dist"; exit 1; }
+          done
+
+  contratos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+      - run: forge test
