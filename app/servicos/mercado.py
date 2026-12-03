@@ -19,6 +19,7 @@ o beneficiário aceita; a execução liquida.
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
@@ -41,6 +42,46 @@ SAIDAS_PARA_CUSTODIANTE = ("portabilidade_custodiante", "custodia_menor")
 def endereco_ficticio(sb: str, rotulo: str) -> str:
     """Endereço pseudônimo e determinístico por sandbox. Não deriva de nenhum dado pessoal."""
     return "0x" + hashlib.sha256(f"lina:{sb}:{rotulo}".encode()).hexdigest()[:40]
+
+
+def normalizar_endereco(endereco: str) -> str:
+    """Validação estrutural EVM, não prova de posse ou consulta à blockchain."""
+    valor = (endereco or "").strip()
+    if not re.fullmatch(r"0x[0-9a-fA-F]{40}", valor) or int(valor[2:], 16) == 0:
+        raise RegraViolada("Informe um endereço de carteira de teste válido: 0x e 40 dígitos hexadecimais.",
+                           regra="carteira_invalida", campo="carteira")
+    return valor.lower()
+
+
+def vincular_carteira_titular(sessao: Session, sb: str, ator: Pessoa, endereco: str, *, existente: bool = False) -> Carteira:
+    """Vincula o endereço uma vez, sem alterar saldo, aprovação ou histórico de outra carteira."""
+    endereco = normalizar_endereco(endereco)
+    c = carteira_da_pessoa(sessao, ator.id)
+    outra = sessao.scalar(select(Carteira).where(Carteira.sandbox_id == sb, Carteira.endereco == endereco))
+    if outra is not None and (c is None or outra.id != c.id):
+        raise RegraViolada("Esta carteira já está vinculada a outra pessoa ou à estrutura.",
+                           regra="carteira_duplicada", campo="carteira")
+    if c is not None and c.endereco == endereco:
+        return c
+    if c is not None:
+        tem_movimentos = sessao.scalar(select(MovimentoMercado.id).where(
+            (MovimentoMercado.de_id == c.id) | (MovimentoMercado.para_id == c.id)).limit(1)) is not None
+        tem_ofertas = sessao.scalar(select(OfertaMercado.id).where(
+            (OfertaMercado.vendedor_id == c.id) | (OfertaMercado.recebedor_id == c.id)).limit(1)) is not None
+        tem_propostas = sessao.scalar(select(PropostaMercado.id).where(
+            PropostaMercado.comprador_id == c.id).limit(1)) is not None
+        if existente or c.aprovada or c.em_sucessao or c.cotas or c.reservado or c.centavos or tem_movimentos or tem_ofertas or tem_propostas:
+            raise RegraViolada("A carteira já possui titularidade ou histórico. Informe seu endereço atual.",
+                               regra="carteira_vinculada", campo="carteira")
+    else:
+        c = criar_carteira(sessao, sb, ator.chave, ator.id)
+    anterior = c.endereco
+    c.endereco = endereco
+    sessao.flush()
+    auditoria.registrar(sessao, sb, objeto=f"carteira:{c.id}", acao="vincular_carteira", papel="titular",
+                        ator_id=ator.id, detalhe={"endereco_anterior": anterior, "endereco": endereco,
+                                                "validacao": "formato_evm", "posse_verificada": False})
+    return c
 
 
 def referencia_do_quinhao(sb: str, quinhao_id: int) -> str:

@@ -274,6 +274,11 @@ class DadosTitularIn(BaseModel):
     nome: str = Field(min_length=3, max_length=120)
     jurisdicao: str = Field(min_length=1, max_length=8)
     cpf: str = Field(min_length=11, max_length=24)
+    carteira: str = Field(min_length=42, max_length=42)
+
+
+class AtivarTitularIn(BaseModel):
+    carteira: str = Field(min_length=42, max_length=42)
 
 
 class AbrirTitularIn(DadosTitularIn):
@@ -284,6 +289,7 @@ class AbrirTitularIn(DadosTitularIn):
 def abrir_titular(corpo: AbrirTitularIn, request: Request):
     nome = _nome_titular(corpo.nome)
     cpf = _cpf_valido(corpo.cpf)
+    endereco = mercado.normalizar_endereco(corpo.carteira)
     origem = sandboxes.hash_origem(sandboxes.ip_da_requisicao(request.headers,
                                                               request.client.host if request.client else None))
     # A chave aleatória da conta torna uma repetição da abertura idempotente.
@@ -303,34 +309,32 @@ def abrir_titular(corpo: AbrirTitularIn, request: Request):
             s.flush()
             s.add(Posicao(sandbox_id=sb, titular_id=titular.id, cotas=0,
                           data_aplicacao=agora.date(), ultimo_acesso=agora))
-            mercado.criar_carteira(s, sb, titular.chave, titular.id)
+            mercado.vincular_carteira_titular(s, sb, titular, endereco)
             auditoria.registrar(s, sb, objeto="posicao", acao="abrir_posicao", papel="titular", ator_id=titular.id)
         sandboxes.conferir_ativo(s, sb)
         titular = cartorio.pessoa(s, sb, "titular-portal")
         if (titular.nome.casefold(), titular.jurisdicao) != (nome.casefold(), corpo.jurisdicao):
             raise RegraViolada("A solicitação já está associada a outros dados de cadastro.")
         _registrar_cpf_titular(s, sb, titular, cpf)
+        mercado.vincular_carteira_titular(s, sb, titular, endereco, existente=True)
         return {"sandbox": sb, "personas": consultas.personas(s, sb), **consultas.expiracao(s, sb)}
 
 
 @r.post("/portal/titulares/ativar", tags=["titular"], summary="Adiciona titularidade ao cliente fictício sem perder sua identidade")
-def ativar_titular(corpo: DadosTitularIn, request: Request, sb: str = SB, persona: str = PERSONA):
-    nome = _nome_titular(corpo.nome)
-    cpf = _cpf_valido(corpo.cpf)
-
+def ativar_titular(corpo: AtivarTitularIn, request: Request, sb: str = SB, persona: str = PERSONA):
     def ativar(s, ator):
         if ator.tipo != "cliente" or (ator.data_nascimento and relogio.idade(ator.data_nascimento, relogio.hoje(s, sb)) < 18):
             raise PermissaoNegada("A titularidade demonstrativa está disponível para clientes adultos.")
-        nome_cadastrado = re.sub(r"\s*\([^)]*\)\s*$", "", ator.nome)
-        if nome.casefold() != nome_cadastrado.casefold() or corpo.jurisdicao != ator.jurisdicao:
-            raise RegraViolada("Use o nome e a jurisdição do seu perfil já vinculado.")
-        motor_regras.vigente(s, sb, corpo.jurisdicao, relogio.hoje(s, sb))
-        _registrar_cpf_titular(s, sb, ator, cpf)
+        _nome_titular(re.sub(r"\s*\([^)]*\)\s*$", "", ator.nome))
+        # Os personagens semeados já possuem identidade fictícia. Novos clientes precisam
+        # ter concluído o cadastro documental, sem redigitar o CPF/RG nesta etapa.
+        if (ator.chave not in rotulos.PERSONAS and s.get(DocumentoIndicado, ator.id) is None
+                and s.get(CpfTitular, ator.id) is None):
+            raise RegraViolada("Conclua seu cadastro de identidade antes de abrir a titularidade.")
+        motor_regras.vigente(s, sb, ator.jurisdicao, relogio.hoje(s, sb))
         pos = s.scalar(select(Posicao).where(Posicao.titular_id == ator.id))
+        carteira = mercado.vincular_carteira_titular(s, sb, ator, corpo.carteira, existente=pos is not None)
         if pos is None:
-            carteira = mercado.carteira_da_pessoa(s, ator.id)
-            if carteira is None:
-                carteira = mercado.criar_carteira(s, sb, ator.chave, ator.id)
             s.add(Posicao(sandbox_id=sb, titular_id=ator.id, cotas=carteira.cotas,
                           data_aplicacao=carteira.carencia_inicio or relogio.hoje(s, sb), ultimo_acesso=relogio.agora(s, sb)))
             auditoria.registrar(s, sb, objeto="posicao", acao="abrir_posicao", papel="titular", ator_id=ator.id)

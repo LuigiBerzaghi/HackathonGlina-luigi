@@ -556,9 +556,10 @@
 
   function ownerStartForm() {
     if (!canOpenOwner()) return '';
-    const p = isUnlinkedAccount(portalAccount()) ? null : state.personas.find(p => p.chave === state.persona);
+    const p = state.personas.find(p => p.chave === state.persona);
     const jur = p?.jurisdicao || '';
-    return `<div class="card owner-start"><h2>Abrir meu perfil de titular</h2><p>${p ? 'Adicione titularidade sem perder suas funções de cidadão nem os vínculos existentes.' : 'Comece com zero cotas e registre suas próprias instruções.'} Use somente dados fictícios. Os registros duram até a expiração do ambiente de demonstração.</p><form data-form="openOwner"><div class="form-grid"><label class="field">Nome completo fictício<input name="nome" required minlength="5" maxlength="120" autocomplete="off" value="${esc(p ? cleanName(p.nome) : '')}" ${p?'readonly':''}></label><label class="field">CPF fictício<input name="cpf" required minlength="11" maxlength="14" inputmode="numeric" autocomplete="off" placeholder="000.000.000-00"><small>Informe apenas um CPF de teste com dígitos verificadores válidos. Nunca use CPF real.</small></label><label class="field full">Jurisdição de residência<select name="jurisdicao" required>${jur ? `<option value="${esc(jur)}">${esc(rotulo('jurisdicoes',jur))}</option>` : '<option value="">Selecione</option><option value="A">Aurora</option><option value="B">Bruma</option>'}</select></label></div><div class="form-actions"><button class="button button-dark" type="submit">Abrir perfil de titular</button></div></form></div>`;
+    const current = p?.carteira?.endereco;
+    return `<div class="card owner-start"><h2>Abrir meu perfil de titular</h2><p>Adicione titularidade sem perder suas funções de cidadão. Sua identidade cadastrada será reutilizada. Use somente endereços de teste.</p><div class="data-row"><span>Identidade cadastrada</span><strong>${esc(cleanName(p?.nome || ''))}</strong></div><div class="data-row"><span>Jurisdição de residência</span><strong>${esc(rotulo('jurisdicoes',jur))}</strong></div><form data-form="openOwner"><div class="form-grid"><label class="field full">Endereço da carteira digital (EVM)<input name="carteira" required minlength="42" maxlength="42" pattern="0x[0-9a-fA-F]{40}" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="0x…"><small>Informe 0x seguido de 40 caracteres hexadecimais. Não envie chave privada ou frase de recuperação. O sistema valida o formato e o vínculo no ambiente de teste, não a posse da carteira.</small></label></div>${current ? `<p class="help-text">Carteira simulada atual: ${copyChip(current)}. Se já houver histórico financeiro, utilize o endereço atual.</p>` : ''}<div class="form-actions"><button class="button button-dark" type="submit">Abrir perfil de titular</button></div></form></div>`;
   }
   function renderLanding() {
     if (state.mode === 'sandbox' && state.sandbox) {
@@ -1785,21 +1786,12 @@
           const accounts = readAccounts();
           const account = accounts[email];
           if (!canOpenOwner()) throw new Error('O perfil atual não pode abrir uma titularidade.');
-          const nome = String(get('nome') || '').trim().replace(/\s+/g,' ');
-          if (nome.length < 5 || nome.split(' ').length < 2 || !NOME_COMPLETO.test(nome)) throw new Error('Informe nome e sobrenome fictícios, sem números.');
-          const cpf = String(get('cpf') || '').replace(/[.\s-]/g,'');
-          if (!/^[0-9]{11}$/.test(cpf) || new Set(cpf).size === 1 || [9,10].some(n => Number(cpf[n]) !== (Array.from(cpf.slice(0,n)).reduce((sum,d,i)=>sum+Number(d)*(n+1-i),0)*10%11)%10)) throw new Error('Informe um CPF fictício válido, com 11 dígitos e dígitos verificadores corretos.');
-          const unlinked = isUnlinkedAccount(account);
-          if (unlinked && !account.ownerRequest) {
-            account.ownerRequest = window.crypto.randomUUID().replaceAll('-','');
-            window.localStorage.setItem('cd.accounts.v1',JSON.stringify(accounts));
-          }
-          const data = await api(unlinked ? '/portal/titulares' : '/portal/titulares/ativar', {
-            method:'POST', noSandbox:unlinked, noPersona:unlinked,
-            body:{nome,cpf,jurisdicao:get('jurisdicao'),...(unlinked?{chave_pedido:account.ownerRequest}:{})}});
+          const carteira = String(get('carteira') || '').trim();
+          if (!/^0x[0-9a-fA-F]{40}$/.test(carteira) || /^0x0{40}$/.test(carteira)) throw new Error('Informe um endereço EVM válido, diferente do endereço zero.');
+          const data = await api('/portal/titulares/ativar', {method:'POST',body:{carteira}});
           const current = readAccounts();
           if (email !== state.accountEmail || current[email]?.digest !== account.digest || current[email]?.role !== account.role || current[email]?.key !== account.key) throw new Error('Sua conta mudou. Entre novamente.');
-          const key = unlinked ? 'titular-portal' : account.key;
+          const key = account.key;
           current[email] = {...current[email],role:'owner',key,workspace:data.sandbox,guardian:accountCanUseRole(account,'guardian')};
           window.localStorage.setItem('cd.accounts.v1', JSON.stringify(current));
           adoptSandbox(data.sandbox,data.personas,data.expira_em);

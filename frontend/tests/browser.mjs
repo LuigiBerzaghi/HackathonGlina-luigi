@@ -148,6 +148,9 @@ try {
   await page.reload();
   await visible(page.getByRole('heading',{name:'Bem-vindo, António Almeida',exact:true}));
   await page.goto(base+'/#/owner');
+  await page.locator('.page-loading').waitFor({state:'detached'});
+  assert.equal(await page.getByText('Sua sucessão hoje').count(),0);
+  await page.goto(base+'/#/home');
   await visible(page.getByRole('heading',{name:'Bem-vindo, António Almeida',exact:true}));
   await page.locator('#exitPortal').click();
   await page.locator('#enterPortal').click();
@@ -217,7 +220,9 @@ try {
     await visible(beneficiaryPage.locator('.service-list-item[data-page="home"]').filter({hasText:'Tornar-me titular'}));
     await beneficiaryPage.locator('.service-list-item[data-page="home"]').filter({hasText:'Tornar-me titular'}).click();
     await visible(beneficiaryPage.locator('[data-form="openOwner"]'));
-    await beneficiaryPage.locator('[name="cpf"]').fill('12345678909');
+    assert.equal(await beneficiaryPage.locator('[data-form="openOwner"] [name="cpf"]').count(),0);
+    assert.equal(await beneficiaryPage.locator('[data-form="openOwner"] [name="documento"]').count(),0);
+    await beneficiaryPage.locator('[data-form="openOwner"] [name="carteira"]').fill('0x'+'a'.repeat(40));
     await beneficiaryPage.locator('[data-form="openOwner"] button[type="submit"]').click();
     await visible(beneficiaryPage.getByText('Sua sucessão hoje'));
     assert.equal(await beneficiaryPage.evaluate(()=>sessionStorage.getItem('cd.sandbox')),portalId);

@@ -68,7 +68,7 @@ def test_cache_nao_reutiliza_sessao_expirada(tmp_path):
 
 def test_titular_do_portal_tem_posicao_propria(tmp_path):
     api = TestClient(criar_app(f"sqlite:///{tmp_path / 'titular.db'}"))
-    pedido = {"nome": "Maria Exemplo", "jurisdicao": "B", "cpf": "12345678909", "chave_pedido": "a" * 32}
+    pedido = {"nome": "Maria Exemplo", "jurisdicao": "B", "cpf": "12345678909", "carteira": "0x" + "1" * 40, "chave_pedido": "a" * 32}
     resposta = api.post("/api/portal/titulares", json=pedido)
     assert resposta.status_code == 200, resposta.text
     dados = resposta.json()

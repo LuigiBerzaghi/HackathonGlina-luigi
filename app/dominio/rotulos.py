@@ -121,6 +121,7 @@ ACOES = {
     "ancorar_trilha": "Hash da trilha ancorado na rede de teste",
     "abrir_posicao": "Posição de titular aberta",
     "cadastrar_cidadao": "Cadastro de cidadão criado",
+    "vincular_carteira": "Endereço de carteira vinculado",
     "criar_sandbox": "Sandbox de demonstração criado",
     "avancar_relogio_demo": "Relógio da demo adiantado",
     "voltar_relogio_demo": "Relógio da demo voltou ao presente",
