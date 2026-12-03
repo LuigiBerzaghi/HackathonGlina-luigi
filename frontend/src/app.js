@@ -814,17 +814,14 @@
     } else if (data.caso_ativo) {
       alert = `<div class="notice"><span class="notice-icon">ⓘ</span><div><strong>Caso sucessório em andamento</strong><br>Protocolo ${esc(data.caso_ativo.protocolo||('#'+data.caso_ativo.id))} · ${esc(est('caso', data.caso_ativo.estado))}. Um quinhão deste caso já foi executado, então a prova de vida pelo portal não está mais disponível: desfazer exige um processo com a equipe da estrutura.</div></div>`;
     }
-    const me = personaInfo(state.persona);
-    const sameFamily = p => !me.familia || personaInfo(p.chave).familia === me.familia;
-    const candidates = state.personas.filter(p => p.tipo === 'cliente' && p.chave !== state.persona).sort((x,y)=>Number(sameFamily(y))-Number(sameFamily(x)));
+    state.residencias = data.residencias || {};
     const frozen = data.instrucao_congelada;
     const creating = !current;
-    const guardOptions = people => people.filter(p => p.idade >= 18).map(p => `<label class="guard-option"><input type="checkbox" name="guardioes" value="${esc(p.chave)}" ${selectedGuards.includes(p.chave)?'checked':''}><span><strong>${esc(cleanName(p.nome))}</strong><small>${esc(shortRole(p.chave))}</small></span></label>`).join('');
     const content = `${alert}<div class="stat-grid mt-16"><div class="stat"><span>Posição de cotas</span><strong>${fmtNum(data.posicao.cotas)}</strong></div><div class="stat"><span>Valor da posição</span><strong>${fmtUsd(data.posicao.valor_usd)}</strong><small>≈ ${brlEstimate(data.posicao.valor_usd)} · câmbio fictício de R$ ${fmtNum(demoBrlPerUsd)} por US$ 1</small></div><div class="stat"><span>Instrução vigente</span><strong>${current ? 'v' + current.versao : 'Nenhuma'}</strong></div></div>
       <div class="card"><div class="card-head"><div><h2>Sua sucessão hoje</h2><p>${current ? `Versão ${current.versao} · soma ${fmtNum(indications.reduce((a,i)=>a+Number(i.percentual),0))}%` : 'Você não tem uma instrução de sucessão vigente. Ninguém recebe nada por ela até você criar uma.'}</p></div>${badge(current ? est('instrucao', current.estado) : 'Sem sucessão', current ? 'success' : 'warning')}</div>${indications.map(i => `<div class="data-row"><span>${esc(cleanName(personName(i.beneficiario)))}${i.representante ? `<small class="representative-summary">Representante: ${esc(cleanName(personName(i.representante)))}</small>` : ''}</span><strong>${fmtNum(i.percentual)}% <small class="data-detail">≈ ${brlEstimate(data.posicao.valor_usd * i.percentual / 100)}</small></strong></div>`).join('')}${current ? `<div class="data-row"><span>Guardiões</span><strong>${(current.guardioes || []).map(personName).map(cleanName).map(esc).join(', ')}</strong></div>` : ''}${current && !frozen ? `<div class="form-actions">${button('Cancelar sucessão', 'revokeInstruction', 'danger')}</div><p class="help-text">Cancelar revoga a instrução vigente. O histórico continua guardado e você pode criar outra quando quiser.</p>` : ''}</div>
       <div class="card"><div class="card-head"><div><h2>Histórico de versões</h2><p>As versões anteriores permanecem disponíveis para consulta.</p></div></div>${versions || '<p class="muted small">Nenhuma versão publicada.</p>'}</div>
       <div class="card" id="instructionCard"><div class="card-head"><div><h2>${creating ? 'Criar sucessão' : 'Alterar sucessão (nova versão)'}</h2><p>${creating ? 'Indique quem recebe e quanto, e escolha três pessoas de confiança para confirmar o evento.' : 'A versão atual continua no histórico; a nova passa a valer quando você salvar.'}</p></div></div>${frozen ? `<div class="notice warning"><span class="notice-icon">!</span><div><strong>Instrução congelada.</strong> Há um caso aberto: a versão vigente no evento é a que vale, e nenhuma alteração entra até o caso terminar.</div></div>` : ''}<form data-form="newInstruction"><fieldset class="instruction-fields" ${frozen?'disabled':''}><legend class="form-step">1. Quem recebe</legend><div id="beneficiaryRows">${draft.map(item=>beneficiaryRow(item)).join('')}</div><button type="button" class="button button-outline mt-12" data-action="addBeneficiary">+ Adicionar beneficiário</button><div class="notice mt-16" id="percentNotice" role="status">Soma dos percentuais: ${fmtNum(draft.reduce((n,i)=>n+Number(i.percentual),0))}%.</div></fieldset>
-      <fieldset class="instruction-fields mt-16" ${frozen?'disabled':''}><legend class="form-step">2. Pessoas de confiança (guardiões)</legend><p class="muted small">Escolha <strong>três</strong>. Elas confirmam o falecimento (2 de 3 bastam em Aurora e Bruma) e não podem ser beneficiárias. Escolha entre as pessoas da ${esc(familyName(me.familia))} ou inclua alguém de fora.</p><div id="guardGrid"><div class="guard-grid">${guardOptions(candidates.filter(sameFamily))}</div><details ${candidates.some(p => !sameFamily(p) && selectedGuards.includes(p.chave)) ? 'open' : ''}><summary>Buscar outra pessoa</summary><div class="guard-grid">${guardOptions(candidates.filter(p => !sameFamily(p)))}</div></details></div><p class="help-text" id="guardCount" role="status"></p></fieldset>
+      <fieldset class="instruction-fields mt-16" ${frozen?'disabled':''}><legend class="form-step">2. Pessoas de confiança (guardiões)</legend><p class="muted small">Escolha <strong>três</strong>. Elas confirmam o falecimento (2 de 3 bastam em Aurora e Bruma) e não podem ser beneficiárias. Use dados fictícios.</p><div id="guardGrid">${[0,1,2].map(i=>`<fieldset data-guardian><legend>Guardião ${i+1}</legend>${indicatedPerson(selectedGuards[i], 'guardian')}</fieldset>`).join('')}</div></fieldset>
       <fieldset class="instruction-fields mt-16" ${frozen?'disabled':''}><legend class="form-step">3. Observação desta versão (opcional)</legend><div class="field"><label for="instructionNote">Por que você está criando ou mudando a sucessão</label><input id="instructionNote" name="observacao" type="text" maxlength="500" value="${esc(current?.observacao || '')}" placeholder="Ex.: incluí meu filho Pedro"></div></fieldset>
       <div class="form-actions"><button class="button button-dark" type="submit" ${frozen?'disabled':''}>${creating ? 'Criar sucessão' : 'Salvar nova versão'}</button></div></form></div>`;
     const ownerSwitch = state.mode === 'sandbox' ? `<div class="owner-switch" role="group" aria-label="Ver como titular">${OWNERS.map(k => `<button type="button" class="${state.persona === k ? 'selected' : ''}" aria-pressed="${state.persona === k}" data-action="ownerAs:${k}">${esc(cleanName(personName(k)))}</button>`).join('')}</div>` : '';
@@ -842,22 +839,46 @@
       `<optgroup label="Outras pessoas" data-external ${others.some(p => p.chave === selected) ? '' : 'hidden disabled'}>${group(others)}</optgroup>`;
 
   }
+  function indicatedPerson(key, role) {
+    if (key) return `<div data-person data-key="${esc(key)}" data-role="${role}"><strong>${esc(cleanName(personName(key)))}</strong> ${button('Substituir pessoa','replacePerson','outline')}</div>`;
+    const options = Object.entries(state.residencias || {}).map(([key,name])=>`<option value="${esc(key)}">${esc(name)}</option>`).join('');
+    return `<div data-person data-role="${role}" class="form-grid">
+      <label class="field full">Nome completo<input name="nome" required maxlength="120"></label>
+      <label class="field">Tipo de documento<select name="tipo_documento"><option>CPF</option><option>RG</option></select></label>
+      <label class="field">Número do documento<input name="documento" required maxlength="24"></label>
+      <label class="field">Data de nascimento<input name="data_nascimento" type="date" required></label>
+      <label class="field">Jurisdição de residência<select name="jurisdicao" required><option value="">Selecione</option>${options}</select></label>
+      <p class="help-text full">Informe pelo menos um contato fictício.</p>
+      <label class="field">E-mail<input type="email" name="email" maxlength="120"></label>
+      <label class="field">Telefone com DDD<input type="tel" name="telefone" maxlength="40"></label>
+    </div>`;
+  }
+
+  function readIndicatedPerson(container) {
+    const section = container.querySelector('[data-person]');
+    if (section.dataset.key) return section.dataset.key;
+    const person = Object.fromEntries(Array.from(section.querySelectorAll('[name]'), el=>[el.name,el.value.trim()]));
+    if (!person.email && !person.telefone) {
+      section.querySelector('[name=email]').focus();
+      throw new Error('Informe um e-mail ou telefone para ' + person.nome + '.');
+    }
+    return person;
+  }
+
   function beneficiaryRow(item = {}) {
     const id = ++state.beneficiaryRowId;
     const minor = state.personas.find(p=>p.chave===item.beneficiario)?.idade < 18;
     const canais = item.canais || ['email','sms'];
-    return `<div class="beneficiary-row" data-beneficiary-row><div class="beneficiary-row-head"><strong data-row-title>Beneficiário</strong><button type="button" class="button button-danger button-small" data-action="removeBeneficiary">Remover</button></div><div class="form-grid beneficiary-main"><div class="field"><label for="beneficiary-${id}">Nome</label><select id="beneficiary-${id}" name="beneficiary" required>${beneficiaryOptions(item.beneficiario)}</select><button type="button" class="portal-link" data-action="externalPeople:beneficiary">Buscar outra pessoa</button></div><div class="field"><label for="percent-${id}">Percentual (%)</label><input id="percent-${id}" name="percent" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" value="${esc(item.percentual ?? '')}" required></div><div class="field full" data-representative-field ${minor||item.representante?'':'hidden'}><label for="representative-${id}">Representante legal ${minor?'(obrigatório)':''}</label><select id="representative-${id}" name="representative" ${minor?'required':''}>${beneficiaryOptions(item.representante,true)}</select><button type="button" class="portal-link" data-action="externalPeople:representative">Buscar outra pessoa</button><small>Um adulto, diferente do beneficiário. A representação é comprovada no processo.</small></div></div><details class="beneficiary-extra" ${item.observacao ? 'open' : ''}><summary>Recado e canais de aviso</summary><div class="form-grid"><div class="field full"><label for="note-${id}">Recado para esta pessoa (opcional)</label><textarea id="note-${id}" name="individualNote" maxlength="500" rows="2" placeholder="Só ela lê, e só depois de provar quem é.">${esc(item.observacao||'')}</textarea></div><div class="field full"><span class="field-label" id="channels-${id}">Por onde avisar</span><div class="checkbox-row" role="group" aria-labelledby="channels-${id}">${['email','sms','whatsapp'].map(c=>`<label><input type="checkbox" name="channel" value="${c}" ${canais.includes(c)?'checked':''}>${esc(rotulo('canais', c))}</label>`).join('')}</div></div></div></details></div>`;
+    return `<div class="beneficiary-row" data-beneficiary-row><div class="beneficiary-row-head"><strong data-row-title>Beneficiário</strong><button type="button" class="button button-danger button-small" data-action="removeBeneficiary">Remover</button></div><div class="form-grid beneficiary-main"><div class="field full">${indicatedPerson(item.beneficiario, 'beneficiary')}</div><div class="field"><label for="percent-${id}">Percentual (%)</label><input id="percent-${id}" name="percent" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" value="${esc(item.percentual ?? '')}" required></div><div class="field full" data-representative-field ${minor||item.representante?'':'hidden'}><label for="representative-${id}">Representante legal ${minor?'(obrigatório)':''}</label><select id="representative-${id}" name="representative" ${minor?'required':''}>${beneficiaryOptions(item.representante,true)}</select><button type="button" class="portal-link" data-action="externalPeople:representative">Buscar outra pessoa</button><small>Um adulto, diferente do beneficiário. A representação é comprovada no processo.</small></div></div><details class="beneficiary-extra" ${item.observacao ? 'open' : ''}><summary>Recado e canais de aviso</summary><div class="form-grid"><div class="field full"><label for="note-${id}">Recado para esta pessoa (opcional)</label><textarea id="note-${id}" name="individualNote" maxlength="500" rows="2" placeholder="Só ela lê, e só depois de provar quem é.">${esc(item.observacao||'')}</textarea></div><div class="field full"><span class="field-label" id="channels-${id}">Por onde avisar</span><div class="checkbox-row" role="group" aria-labelledby="channels-${id}">${['email','sms','whatsapp'].map(c=>`<label><input type="checkbox" name="channel" value="${c}" ${canais.includes(c)?'checked':''}>${esc(rotulo('canais', c))}</label>`).join('')}</div></div></div></details></div>`;
   }
   function updateBeneficiaryRows() {
     const rows = $$('[data-beneficiary-row]');
     let points = 0;
-    const chosen = [];
     rows.forEach((row, i)=>{
-      const key = $('[name="beneficiary"]',row).value;
-      if (key) chosen.push(key);
+      const key = $('[data-person]',row).dataset.key;
       const minor = state.personas.find(p=>p.chave===key)?.idade < 18;
       const field = $('[data-representative-field]',row), select = $('[name="representative"]',row);
-      field.hidden = !minor && !select.value;
+      field.hidden = Boolean(key) && !minor && !select.value;
       select.required = minor;
       $('label',field).textContent = 'Representante legal'+(minor?' (obrigatório)':'');
       $('[data-action="removeBeneficiary"]',row).disabled = rows.length<=1;
@@ -866,16 +887,6 @@
     });
     const notice = $('#percentNotice');
     if(notice) { notice.textContent='Soma dos percentuais: '+(points/100).toLocaleString('pt-BR')+'%. '+(points===10000?'Tudo certo.':'A soma precisa ser 100%.'); notice.classList.toggle('warning',points!==10000); }
-    updateGuardians(chosen);
-  }
-  // Guardião não pode ser beneficiário e são exatamente três: a tela já impede o erro antes de enviar.
-  function updateGuardians(chosen = $$('[name="beneficiary"]').map(s => s.value).filter(Boolean)) {
-    const boxes = $$('#guardGrid input[name="guardioes"]');
-    if (!boxes.length) return;
-    boxes.forEach(b => { if (chosen.includes(b.value)) b.checked = false; });
-    const marked = boxes.filter(b => b.checked).length;
-    boxes.forEach(b => { const blocked = chosen.includes(b.value); b.disabled = blocked || (!b.checked && marked >= 3); b.closest('label')?.classList.toggle('is-disabled', b.disabled); b.title = blocked ? 'É beneficiário nesta versão' : ''; });
-    const count = $('#guardCount'); if (count) count.textContent = `${marked} de 3 selecionados${marked === 3 ? ' — tudo certo.' : '.'}${chosen.length ? ' Beneficiários aparecem desativados.' : ''}`;
   }
   function validateIndications(indications, guards, people) {
     if (!indications.length) throw new Error('Indique ao menos um beneficiário.');
@@ -1373,6 +1384,16 @@
         return openPage(role.home);
       }
       if (name === 'login') return openLogin(parts[0], parts[1] || '');
+      if (name === 'replacePerson') {
+        const section = element.closest('[data-person]');
+        const parent = section.parentElement;
+        const row = section.closest('[data-beneficiary-row]');
+        if (row) row.querySelector('[name=representative]').value = '';
+        section.outerHTML = indicatedPerson(null, section.dataset.role);
+        parent.querySelector('[name=nome]').focus();
+        updateBeneficiaryRows();
+        return;
+      }
       if (name === 'externalPeople') {
         const select = element.closest('.field').querySelector('select');
         const group = select.querySelector('[data-external]');
@@ -1585,15 +1606,19 @@
           toast('Escolha registrada. A execução depende das demais condições.', 'success'); state.quinhaoId = id; state.page = 'quinhao'; break;
         }
         case 'newInstruction': {
-          const guards = fd.getAll('guardioes');
+          const guards = $$('[data-guardian]',form).map(readIndicatedPerson);
           const indications = $$('[data-beneficiary-row]',form).map(row=>{
             const data = new FormData();
             $$('input,select,textarea',row).forEach(el=>{if(el.type!=='checkbox'||el.checked)data.append(el.name,el.value);});
-            return {beneficiario:data.get('beneficiary'),percentual:Number(data.get('percent')),representante:data.get('representative')||null,observacao:data.get('individualNote')||null,canais:data.getAll('channel')};
+            return {beneficiario:readIndicatedPerson(row),percentual:Number(data.get('percent')),representante:data.get('representative')||null,observacao:data.get('individualNote')||null,canais:data.getAll('channel')};
           });
+          for (const item of indications) {
+            if (typeof item.beneficiario === 'object') item.canais = [item.beneficiario.email && 'email', item.beneficiario.telefone && 'sms'].filter(Boolean);
+          }
           validateIndications(indications,guards,state.personas);
           const creating = !$('#instructionCard')?.querySelector('h2')?.textContent.startsWith('Alterar');
           await api('/titular/instrucoes', {method:'POST',body:{indicacoes:indications,guardioes:guards,observacao:get('observacao')||null}});
+          state.personas = await api('/demo/personas', {noPersona:true});
           toast(creating ? 'Sucessão criada e registrada.' : 'Nova versão publicada e registrada.','success'); state.page='owner'; break;
         }
         case 'findContest': {
@@ -1701,14 +1726,7 @@
     if (actionButton) { event.preventDefault(); if(actionButton.disabled||actionButton.dataset.busy==='1')return;actionButton.dataset.busy='1';doAction(actionButton.dataset.action, actionButton).finally(()=>{actionButton.dataset.busy='';}); }
   });
   document.addEventListener('input',event=>{ if(event.target.matches('[name="percent"]') && event.target.closest('[data-beneficiary-row]')) updateBeneficiaryRows(); });
-  document.addEventListener('change',event=>{
-    if(event.target.matches('[name="beneficiary"]') && event.target.closest('[data-beneficiary-row]')){
-      const row=event.target.closest('[data-beneficiary-row]');
-      $('[name="representative"]',row).value='';
-      updateBeneficiaryRows();
-    }
-    if(event.target.matches('#guardGrid input[name="guardioes"]')) updateGuardians();
-  });
+
   document.addEventListener('submit', event => {
     const form = event.target.closest('form[data-form]'); if (!form) return;
     event.preventDefault();

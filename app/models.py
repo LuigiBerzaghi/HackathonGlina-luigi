@@ -46,6 +46,15 @@ class Pessoa(Base):
     tipo: Mapped[str] = mapped_column(String(20), default="cliente")
 
 
+class DocumentoIndicado(Base):
+    """Identificador normalizado para reconhecer a mesma pessoa dentro da cópia."""
+    __tablename__ = "documento_indicado"
+    __table_args__ = (UniqueConstraint("sandbox_id", "resumo"),)
+    pessoa_id: Mapped[int] = mapped_column(ForeignKey("pessoa.id"), primary_key=True)
+    sandbox_id: Mapped[str] = mapped_column(ForeignKey("sandbox.id"), index=True)
+    resumo: Mapped[str] = mapped_column(String(64))
+
+
 class ConvitePortal(Base):
     """Um convite fictício ativo por destinatário, somente o hash fica na base."""
     __tablename__ = "convite_portal"
