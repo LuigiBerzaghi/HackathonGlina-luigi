@@ -92,7 +92,21 @@ try {
   const portal = await browser.newContext({viewport:{width:390,height:844}});
   const page = await portal.newPage();
   await page.goto(base);
-  await page.getByRole('button',{name:'Entrar no portal',exact:true}).click();
+  await page.setViewportSize({width:1920,height:1080});
+  await page.locator('#contrastToggle').click();
+  await visible(page.locator('.portal-hero-art'));
+  await auditPage(page,'portal','início em alto contraste');
+  for (const [label, route] of [
+    ['Acho que sou beneficiário','publicBeneficiary'],
+    ['Ajuda e perguntas frequentes','faq'],
+    ['Entrar na minha conta','login']
+  ]) {
+    await page.locator('.main-nav [data-page="services"]').click();
+    await page.getByRole('button',{name:new RegExp(label)}).and(page.locator('.service-list-item')).click();
+    await page.waitForURL('**/#/'+route);
+  }
+  await page.locator('#contrastToggle').click();
+  await page.setViewportSize({width:390,height:844});
   await page.getByRole('button',{name:'Criar conta',exact:true}).click();
   await page.locator('#loginEmail').fill('titular@cartorio.test');
   await page.locator('#loginPassword').fill('senha-de-teste');
@@ -109,6 +123,28 @@ try {
   await auditPage(page,'sandbox','entrada');
   await page.locator('#demoAccount').selectOption('ana');
   await page.locator('[data-form="demoAccount"] button').click();
+  await page.setViewportSize({width:1920,height:1080});
+  await page.locator('#contrastToggle').click();
+  for (const [route, title] of [
+    ['assessor','Nenhuma busca ativa pendente'],
+    ['analyst','Nenhum caso aguardando análise'],
+    ['executor','Nenhum quinhão aguardando execução'],
+    ['cases','Nenhum caso registrado']
+  ]) {
+    await page.locator('.side-panel [data-page="'+route+'"]').click();
+    await visible(page.getByText(title,{exact:true}));
+    assert.equal(await page.locator('.side-panel [aria-current="page"]').getAttribute('data-page'),route);
+    await auditPage(page,'equipe',route);
+  }
+  const layout = await page.locator('.page-layout').boundingBox();
+  assert(layout.width >= 1920 * .92);
+  const activeLink = page.locator('.side-panel [aria-current="page"]');
+  const darkSize = await activeLink.boundingBox();
+  await page.locator('#contrastToggle').click();
+  const lightSize = await activeLink.boundingBox();
+  assert.equal(darkSize.height,lightSize.height);
+  assert.equal(darkSize.width,lightSize.width);
+  await page.setViewportSize({width:390,height:844});
   await page.locator('#sideJump').selectOption('machines');
   await visible(page.locator('.transition-table').first());
   await auditPage(page,'sandbox','transições');
