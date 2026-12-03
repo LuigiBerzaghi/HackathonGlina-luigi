@@ -283,3 +283,40 @@ def test_indicacao_por_documento_e_contato(api):
     assert api.post(url, headers=headers, json=corpo).json()["indicacoes"] == resultado.json()["indicacoes"]
     corpo["guardioes"][-1] = dados
     assert api.post(url, headers=headers, json=corpo).status_code == 422
+
+
+def test_novo_titular_cadastra_representante_na_mesma_instrucao(api):
+    dados = api.post("/api/portal/titulares", json={
+        "nome": "Davi Exemplo", "jurisdicao": "A", "chave_pedido": "e" * 32,
+    }).json()
+    headers = _h(dados["sandbox"], "titular-portal")
+
+    def pessoa(nome, rg, **campos):
+        return dict(nome=nome, tipo_documento="RG", documento=rg,
+                    jurisdicao="A", data_nascimento="1980-01-01", **campos)
+
+    menor = pessoa("Maria Exemplo", "10001", telefone="11912345678")
+    menor["data_nascimento"] = (agora_real().date() - timedelta(days=365 * 10)).isoformat()
+    adulto = pessoa("Paulo Exemplo", "10002", email="paulo@exemplo.test")
+    corpo = {
+        "indicacoes": [{"beneficiario": menor, "percentual": 100}],
+        "guardioes": [pessoa(nome, rg, email=email) for nome, rg, email in [
+            ("Ana Exemplo", "10003", "ana@exemplo.test"),
+            ("Joana Exemplo", "10004", "joana@exemplo.test"),
+            ("Marcos Exemplo", "10005", "marcos@exemplo.test"),
+        ]],
+    }
+    url = "/api/titular/instrucoes"
+    assert api.post(url, headers=headers, json=corpo).status_code == 422
+    corpo["indicacoes"][0]["representante"] = adulto
+    for valor in (1e308, -1e308):
+        corpo["indicacoes"][0]["percentual"] = valor
+        percentual = api.post(url, headers=headers, json=corpo)
+        assert percentual.status_code == 422
+        assert percentual.json()["regra"] == "percentual_invalido"
+    corpo["indicacoes"][0]["percentual"] = 100
+    resposta = api.post(url, headers=headers, json=corpo)
+    assert resposta.status_code == 200, resposta.text
+    indicacao = resposta.json()["indicacoes"][0]
+    assert indicacao["representante"].startswith("ind-")
+    assert indicacao["canais"] == ["email"]
