@@ -309,10 +309,11 @@ def test_novo_titular_cadastra_representante_na_mesma_instrucao(api):
     url = "/api/titular/instrucoes"
     assert api.post(url, headers=headers, json=corpo).status_code == 422
     corpo["indicacoes"][0]["representante"] = adulto
-    corpo["indicacoes"][0]["percentual"] = 1e308
-    percentual = api.post(url, headers=headers, json=corpo)
-    assert percentual.status_code == 422
-    assert percentual.json()["regra"] == "percentual_invalido"
+    for valor in (1e308, -1e308):
+        corpo["indicacoes"][0]["percentual"] = valor
+        percentual = api.post(url, headers=headers, json=corpo)
+        assert percentual.status_code == 422
+        assert percentual.json()["regra"] == "percentual_invalido"
     corpo["indicacoes"][0]["percentual"] = 100
     resposta = api.post(url, headers=headers, json=corpo)
     assert resposta.status_code == 200, resposta.text

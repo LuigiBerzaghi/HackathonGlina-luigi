@@ -145,10 +145,12 @@ def publicar_instrucao(
 
     pbs = []
     for i in indicacoes:
-        if not isfinite(float(i["percentual"])) or float(i["percentual"]) > 100:
+        percentual = float(i["percentual"])
+        if not isfinite(percentual) or not 0 < percentual <= 100:
             raise RegraViolada("Percentual inválido.", regra="percentual_invalido")
-        pb = round(float(i["percentual"]) * 100)
-        if abs(float(i["percentual"]) * 100 - pb) > 1e-6 or pb <= 0:
+        pontos = percentual * 100
+        pb = round(pontos)
+        if abs(pontos - pb) > 1e-6 or pb <= 0:
             raise RegraViolada("Percentuais devem ser positivos e ter no máximo duas casas decimais.")
         pbs.append(pb)
     if sum(pbs) != 10000:
