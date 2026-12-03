@@ -686,9 +686,9 @@ Antes da submissão, a equipe deverá confirmar se houve uso de outras ferrament
 
 | Integrante | Responsabilidade |
 |---|---|
-| **Luigi** | Backend — desenvolvimento da API, lógica do sistema e integração das regras de sucessão. |
-| **Davi** | Frontend — desenvolvimento da interface, experiência do usuário, responsividade, acessibilidade e identidade visual. |
-| **Eduardo** | Testes e colaboração transversal — validação dos fluxos, identificação de falhas e apoio às demais etapas do desenvolvimento. |
+| **Luigi Berzaghi Hernandes Sespedes** | Backend — desenvolvimento da API, lógica do sistema e integração das regras de sucessão. |
+| **Davi Henrique Vianna Braum** | Frontend — desenvolvimento da interface, experiência do usuário, responsividade, acessibilidade e identidade visual. |
+| **Eduardo Grossi Prequero** | Testes e colaboração transversal — validação dos fluxos, identificação de falhas e apoio às demais etapas do desenvolvimento. |
 
 **Hacklab Glina 2026 — Desafio 06: Cartório Digital.** A equipe confirma a obtenção do bônus de 10 pontos relativo ao check-in da live de 27/11/2026.
 
