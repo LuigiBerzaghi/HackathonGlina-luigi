@@ -237,3 +237,30 @@ def test_personas_trazem_a_familia_para_o_front_nao_misturar(api):
     assert ps["ines"]["familia"] == "mercado" and ps["ana"]["familia"] == "equipe"
     rot = api.get("/api/demo/rotulos").json()
     assert rot["campos_execucao"]["liquido_usd"] and rot["familias"]["almeida"] == "Família Almeida"
+
+
+def test_convite_individual_substituicao_e_consumo_concorrente(api):
+    from concurrent.futures import ThreadPoolExecutor
+
+    sb = api.post("/api/demo/sandbox").json()["sandbox"]
+    emitir = "/api/demo/convites"
+    aceitar = "/api/portal/convites/aceitar"
+    assert api.post(emitir, headers=_h(sb, "ana")).status_code == 403
+    antigo = api.post(emitir, headers=_h(sb, "antonio")).json()
+    atual = api.post(emitir, headers=_h(sb, "antonio")).json()
+    assert api.post(aceitar, json=antigo).status_code == 422
+    assert api.post(aceitar, json={**atual, "email": "sofia@exemplo.ficticio"}).status_code == 422
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        respostas = list(pool.map(lambda _: api.post(aceitar, json=atual), range(2)))
+    assert sorted(r.status_code for r in respostas) == [200, 422]
+    assert next(r.json() for r in respostas if r.status_code == 200) == {"key": "antonio", "role": "owner"}
+
+
+def test_convite_expira_com_o_sandbox(app, api):
+    sb = api.post("/api/demo/sandbox").json()["sandbox"]
+    convite = api.post("/api/demo/convites", headers=_h(sb, "sofia")).json()
+    with transacao(app.state.fabrica) as s:
+        s.get(Sandbox, sb).criado_em = agora_real() - timedelta(days=365)
+    resposta = api.post("/api/portal/convites/aceitar", json=convite)
+    assert resposta.status_code == 422
+    assert "expirou" in resposta.json()["mensagem"]
