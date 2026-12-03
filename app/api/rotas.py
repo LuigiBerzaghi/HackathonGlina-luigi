@@ -339,9 +339,97 @@ def ativar_titular(corpo: DadosTitularIn, request: Request, sb: str = SB, person
     return _acao(request, sb, persona, "abrir_posicao", "posicao", ativar)
 
 
+class IdentidadePortalIn(BaseModel):
+    nome: str = Field(min_length=3, max_length=120)
+    tipo_documento: Literal["CPF", "RG"]
+    documento: str = Field(min_length=5, max_length=24)
+    data_nascimento: date
+    jurisdicao: str = Field(min_length=1, max_length=8)
+
+
+class CidadaoPortalIn(IdentidadePortalIn):
+    email: str = Field(max_length=120)
+    chave_pedido: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+def _documento_portal(dados: IdentidadePortalIn) -> str:
+    _validar_contato_publico(dados.nome, dados.data_nascimento.isoformat())
+    numero = re.sub(r"[.\s-]", "", dados.documento).upper()
+    if dados.tipo_documento == "CPF":
+        return _cpf_valido(numero)
+    if not re.fullmatch(r"(?=.*[0-9])[A-Z0-9]{5,14}", numero):
+        raise RegraViolada("Informe o RG fictício com 5 a 14 letras ou dígitos.")
+    return numero
+
+
+def _conferir_identidade_portal(s, pessoa: Pessoa, dados: IdentidadePortalIn, *, registrar: bool) -> None:
+    numero = _documento_portal(dados)
+    nome = re.sub(r"\s*\([^)]*\)\s*$", "", pessoa.nome)
+    if (" ".join(dados.nome.split()).casefold() != nome.casefold()
+            or dados.jurisdicao != pessoa.jurisdicao
+            or pessoa.data_nascimento != dados.data_nascimento):
+        raise RegraViolada("Os dados de identidade não correspondem ao cadastro fictício.")
+    resumo = hashlib.scrypt(f"{dados.tipo_documento}:{numero}".encode(), salt=pessoa.sandbox_id.encode(),
+                            n=2**14, r=8, p=1, dklen=32).hex()
+    registro = s.get(DocumentoIndicado, pessoa.id)
+    if registro is not None:
+        if registro.resumo != resumo:
+            raise RegraViolada("O documento não corresponde ao cadastro fictício.")
+        return
+    cpf = s.get(CpfTitular, pessoa.id)
+    if cpf is not None and dados.tipo_documento == "CPF" and cpf.resumo == resumo:
+        return
+    if not registrar:
+        raise RegraViolada("Documento ainda não cadastrado.")
+    for modelo in (DocumentoIndicado, CpfTitular):
+        outro = s.scalar(select(modelo).where(modelo.sandbox_id == pessoa.sandbox_id, modelo.resumo == resumo))
+        if outro is not None and outro.pessoa_id != pessoa.id:
+            raise RegraViolada("Este documento identifica outra pessoa neste ambiente.")
+    s.add(DocumentoIndicado(pessoa_id=pessoa.id, sandbox_id=pessoa.sandbox_id, resumo=resumo))
+    if dados.tipo_documento == "CPF":
+        _registrar_cpf_titular(s, pessoa.sandbox_id, pessoa, numero)
+    s.flush()
+
+
+@r.post("/portal/cidadaos", tags=["publico"], summary="Cadastra cidadão fictício com identidade, sem exigir convite")
+def cadastrar_cidadao(corpo: CidadaoPortalIn, request: Request):
+    nome = _nome_titular(corpo.nome)
+    _documento_portal(corpo)
+    email = corpo.email.strip().lower()
+    if not re.fullmatch(r"[^\s@]+@(?:[^\s@]+\.test|exemplo\.ficticio)", email):
+        raise RegraViolada("Use somente e-mail fictício.")
+    origem = sandboxes.hash_origem(sandboxes.ip_da_requisicao(request.headers,
+                                                              request.client.host if request.client else None))
+    sb = hashlib.sha256(("cidadao:" + corpo.chave_pedido).encode()).hexdigest()[:32]
+    with transacao(_f(request)) as s:
+        if s.get(Sandbox, sb) is None:
+            sandboxes.conferir_limite(s, origem)
+            agora = relogio.agora_real()
+            s.add(Sandbox(id=sb, criado_em=agora, origem_hash=origem))
+            s.flush()
+            for regra in motor_regras.regras_padrao():
+                motor_regras.salvar(s, sb, regra)
+            motor_regras.vigente(s, sb, corpo.jurisdicao, agora.date())
+            pessoa = Pessoa(sandbox_id=sb, chave="cidadao-portal", nome=nome, tipo="cliente",
+                            jurisdicao=corpo.jurisdicao, data_nascimento=corpo.data_nascimento, email=email)
+            s.add(pessoa)
+            s.flush()
+            mercado.criar_carteira(s, sb, pessoa.chave, pessoa.id)
+            _conferir_identidade_portal(s, pessoa, corpo, registrar=True)
+            auditoria.registrar(s, sb, objeto="cadastro_portal", acao="cadastrar_cidadao", papel="cliente", ator_id=pessoa.id)
+        sandboxes.conferir_ativo(s, sb)
+        pessoa = cartorio.pessoa(s, sb, "cidadao-portal")
+        if pessoa.email != email:
+            raise RegraViolada("A solicitação já está associada a outro cadastro.")
+        _conferir_identidade_portal(s, pessoa, corpo, registrar=False)
+        return {"key": pessoa.chave, "role": "citizen", "workspace": sb}
+
+
 class AceitarConviteIn(BaseModel):
     codigo: str = Field(min_length=1, max_length=128)
     email: str = Field(min_length=1, max_length=160)
+    identidade: IdentidadePortalIn | None = None
+    origem_cidadao: str | None = Field(default=None, max_length=36)
 
 
 def _resumo_convite(codigo: str) -> str:
@@ -405,6 +493,16 @@ def aceitar_convite(corpo: AceitarConviteIn, request: Request):
             sandboxes.conferir_ativo(s, convite.sandbox_id)
         except SandboxExpirado as erro:
             raise RegraViolada("O convite expirou. Gere outro no sandbox.", regra="convite_invalido") from erro
+        if corpo.identidade is not None:
+            if corpo.origem_cidadao:
+                sandboxes.conferir_ativo(s, corpo.origem_cidadao)
+                origem = cartorio.pessoa(s, corpo.origem_cidadao, "cidadao-portal")
+                if origem.email != pessoa.email or s.scalar(select(Posicao).where(Posicao.titular_id == origem.id)) is not None:
+                    raise RegraViolada("O vínculo não pode substituir uma titularidade existente.")
+                _conferir_identidade_portal(s, origem, corpo.identidade, registrar=False)
+            _conferir_identidade_portal(s, pessoa, corpo.identidade, registrar=True)
+        elif corpo.origem_cidadao:
+            raise RegraViolada("Informe os dados de identidade para vincular a conta.")
         if pessoa.chave.startswith("ind-"):
             papeis = {_papel_indicado(inst, pessoa.id) for inst in s.scalars(
                 select(Instrucao).where(Instrucao.sandbox_id == convite.sandbox_id, Instrucao.estado == "VIGENTE"))}
@@ -418,7 +516,7 @@ def aceitar_convite(corpo: AceitarConviteIn, request: Request):
         auditoria.registrar(s, convite.sandbox_id, objeto="convite_portal", acao="aceitar_convite",
                             papel=pessoa.tipo, ator_id=pessoa.id)
         s.delete(convite)
-        return {"key": pessoa.chave, "role": papel, **({"workspace": pessoa.sandbox_id} if pessoa.chave.startswith("ind-") else {})}
+        return {"key": pessoa.chave, "role": papel, **({"workspace": pessoa.sandbox_id} if pessoa.chave.startswith("ind-") or corpo.identidade is not None else {})}
 
 
 @r.get("/demo/personas", tags=["demo"])

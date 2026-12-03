@@ -428,3 +428,41 @@ def test_cidadao_pode_virar_titular_no_mesmo_ambiente(api):
     assert api.get("/api/meus-quinhoes", headers=h).status_code == 200
     assert api.post(url, headers=_h(sb, "luca"), json={**corpo, "nome": "Luca Moretti"}).status_code == 403
     assert api.post(url, headers=_h(sb, "sofia"), json={**corpo, "nome": "Sofia Almeida", "jurisdicao": "B"}).status_code == 422
+
+
+def test_cadastro_cidadao_com_documento_obrigatorio(api):
+    url = "/api/portal/cidadaos"
+    corpo = {"nome": "Maria Exemplo", "email": "maria@cartorio.test", "tipo_documento": "RG",
+             "documento": "RG12345", "data_nascimento": "1990-01-01", "jurisdicao": "A",
+             "chave_pedido": "c" * 32}
+    for campo in ("documento", "tipo_documento", "nome", "data_nascimento"):
+        assert api.post(url, json={k: v for k, v in corpo.items() if k != campo}).status_code == 422
+    assert api.post(url, json={**corpo, "nome": "Maria11 Exemplo"}).status_code == 422
+    assert api.post(url, json={**corpo, "documento": "abcde"}).status_code == 422
+    assert api.post(url, json={**corpo, "tipo_documento": "CPF", "documento": "11111111111"}).status_code == 422
+    resp = api.post(url, json=corpo)
+    assert resp.status_code == 200, resp.text
+    dados = resp.json()
+    assert dados["role"] == "citizen" and dados["key"] == "cidadao-portal"
+    assert api.post(url, json=corpo).json() == dados
+    h = _h(dados["workspace"], dados["key"])
+    assert api.get("/api/meus-quinhoes", headers=h).status_code == 200
+    assert api.get("/api/caixa-de-entrada", headers=h).status_code == 200
+    assert api.get("/api/titular/sucessao", headers=h).status_code == 403
+    assert api.post("/api/portal/titulares/ativar", headers=h,
+                    json={"nome": corpo["nome"], "jurisdicao": "A", "cpf": "12345678909"}).status_code == 200
+    assert api.get("/api/titular/sucessao", headers=h).status_code == 200
+    assert api.post(url, json={**corpo, "documento": "RG54321"}).status_code == 422
+
+
+def test_cadastro_cidadao_com_cpf_preserva_identidade(api):
+    corpo = {"nome": "Joana Exemplo", "email": "joana@cartorio.test", "tipo_documento": "CPF",
+             "documento": "123.456.789-09", "data_nascimento": "1990-01-01", "jurisdicao": "B",
+             "chave_pedido": "d" * 32}
+    resposta = api.post("/api/portal/cidadaos", json=corpo)
+    assert resposta.status_code == 200, resposta.text
+    h = _h(resposta.json()["workspace"], resposta.json()["key"])
+    dados = {"nome": corpo["nome"], "jurisdicao": "B", "cpf": "11144477735"}
+    assert api.post("/api/portal/titulares/ativar", headers=h, json=dados).status_code == 422
+    dados["cpf"] = corpo["documento"]
+    assert api.post("/api/portal/titulares/ativar", headers=h, json=dados).status_code == 200
