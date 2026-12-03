@@ -154,7 +154,7 @@ try {
   await page.locator('[data-action="enterArea:owner"]').click();
   await visible(page.getByText('Sua sucessão hoje'));
   assert.match(await page.locator('.data-row').first().innerText(), /R\$/);
-  await page.locator('.side-panel [data-page="services"]').click();
+  await page.locator('#sideJump').selectOption('services');
   await visible(page.locator('.service-list-item[data-page="owner"]'));
   for (const id of ['access','inbox','myShares','reportDeath','protocol','publicBeneficiary','contest','market']) {
     await visible(page.locator('.service-list-item[data-page="'+id+'"]'));
@@ -207,7 +207,7 @@ try {
     assert.equal(await beneficiaryPage.evaluate(()=>sessionStorage.getItem('cd.sandbox')),portalId);
     await beneficiaryPage.reload();
     await visible(beneficiaryPage.getByText('Sua sucessão hoje'));
-    await beneficiaryPage.locator('.side-panel [data-page="services"]').click();
+    await beneficiaryPage.locator('#sideJump').selectOption('services');
     await visible(beneficiaryPage.locator('.service-list-item[data-page="owner"]'));
     await visible(beneficiaryPage.locator('.service-list-item[data-page="myShares"]'));
   } finally { await beneficiaryContext.close(); }
