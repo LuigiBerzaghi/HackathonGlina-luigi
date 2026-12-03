@@ -20,7 +20,7 @@ from app.api.erros_http import RESPOSTAS_ERRO, ErroOut
 from app.db import transacao
 from app.dominio import estados, rotulos
 from app.dominio.erros import PermissaoNegada, RegraViolada, SandboxExpirado
-from app.models import ConvitePortal, DocumentoIndicado, Pessoa
+from app.models import ConvitePortal, DocumentoIndicado, Pessoa, Posicao, Sandbox
 from app.motor import parecer as motor_parecer
 from app.motor import regras as motor_regras
 from app.servicos import auditoria, cartorio, consultas, mercado, relogio, sandboxes, seeds
@@ -235,6 +235,41 @@ def criar_sandbox(request: Request):
         sandboxes.conferir_limite(s, origem)
         sb = seeds.criar_sandbox(s, origem_hash=origem)
         return {"sandbox": sb, **consultas.expiracao(s, sb), "personas": consultas.personas(s, sb)}
+
+
+class AbrirTitularIn(BaseModel):
+    nome: str = Field(min_length=3, max_length=120)
+    jurisdicao: str = Field(min_length=1, max_length=8)
+    chave_pedido: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+@r.post("/portal/titulares", tags=["titular"], summary="Abre uma posição fictícia própria, inicialmente sem cotas")
+def abrir_titular(corpo: AbrirTitularIn, request: Request):
+    nome = " ".join(corpo.nome.split())
+    if len(nome.split()) < 2:
+        raise RegraViolada("Informe nome e sobrenome fictícios.")
+    origem = sandboxes.hash_origem(sandboxes.ip_da_requisicao(request.headers,
+                                                              request.client.host if request.client else None))
+    # A chave aleatória da conta torna uma repetição da abertura idempotente.
+    sb = hashlib.sha256(("titular:" + corpo.chave_pedido).encode()).hexdigest()[:32]
+    with transacao(_f(request)) as s:
+        if s.get(Sandbox, sb) is None:
+            sandboxes.conferir_limite(s, origem)
+            agora = relogio.agora_real()
+            s.add(Sandbox(id=sb, criado_em=agora, origem_hash=origem))
+            s.flush()
+            for regra in motor_regras.regras_padrao():
+                motor_regras.salvar(s, sb, regra)
+            motor_regras.vigente(s, sb, corpo.jurisdicao, agora.date())
+            titular = Pessoa(sandbox_id=sb, chave="titular-portal", nome=nome, tipo="cliente",
+                             jurisdicao=corpo.jurisdicao)
+            s.add(titular)
+            s.flush()
+            s.add(Posicao(sandbox_id=sb, titular_id=titular.id, cotas=0,
+                          data_aplicacao=agora.date(), ultimo_acesso=agora))
+            auditoria.registrar(s, sb, objeto="posicao", acao="abrir_posicao", papel="titular", ator_id=titular.id)
+        sandboxes.conferir_ativo(s, sb)
+        return {"sandbox": sb, "personas": consultas.personas(s, sb), **consultas.expiracao(s, sb)}
 
 
 class AceitarConviteIn(BaseModel):

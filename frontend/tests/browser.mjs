@@ -127,8 +127,8 @@ try {
   await page.locator('#demoAccount').selectOption('antonio');
   await page.getByText('Convite para testar o cadastro',{exact:true}).click();
   await page.locator('[data-action="demoInvite"]').click();
-  await page.waitForFunction(()=>document.querySelector('#demoInviteResult')?.textContent.includes('Código:'));
-  const invitation = (await page.locator('#demoInviteResult').innerText()).split('Código: ')[1];
+  await visible(page.getByRole('button',{name:'Copiar código'}));
+  const invitation = await page.locator('#inviteValue').inputValue();
   await page.locator('#exitPortal').click();
   await page.locator('#enterPortal').click();
   await page.getByRole('button',{name:'Criar conta',exact:true}).click();

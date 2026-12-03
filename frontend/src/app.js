@@ -120,7 +120,7 @@
   const roleInfo = {
     unlinked: { label: 'Conta sem vínculo', description: 'Acesse os serviços públicos e solicite atendimento.', keys: [], pages: ['publicBeneficiary'], home: 'home' },
     citizen: { label: 'Cidadão / beneficiário', description: 'Consulte comunicações, acesse seu processo de sucessão ou informe um falecimento.', keys: ['sofia','pedro','chiara','marco','luca','marta','paolo','ines','otto'], pages: ['access','inbox','myShares','quinhao','simulation','publicBeneficiary','reportDeath','protocol','contest','market'], home: 'services' },
-    owner: { label: 'Titular', description: 'Organize suas instruções, beneficiários e pessoas de confiança.', keys: ['antonio','giulia'], pages: ['owner'], home: 'owner' },
+    owner: { label: 'Titular', description: 'Organize suas instruções, beneficiários e pessoas de confiança.', keys: ['antonio','giulia','titular-portal'], pages: ['owner'], home: 'owner' },
     guardian: { label: 'Guardião', description: 'Acompanhe solicitações de confirmação e registre sua manifestação.', keys: ['helena','rui','joana','beatriz','paolo','elena','bianchi'], pages: ['guardian','protocol'], home: 'guardian' }
   };
   const isUnlinkedAccount = account => account?.role === 'unlinked' && account.key === '';
@@ -264,7 +264,7 @@
     return data;
   }
 
-  // Avisos: os de sucesso somem sozinhos; os de erro ficam na tela até a pessoa fechar (×).
+  // A leitura pode ser pausada com o ponteiro ou o teclado.
   function toast(message, type = '') {
     const host = $('#toastRegion');
     const node = document.createElement('div');
@@ -281,7 +281,18 @@
       node.appendChild(close);
     }
     host.appendChild(node);
-    if (type !== 'error') window.setTimeout(() => node.remove(), 4800);
+    const duration = type === 'error' ? 9000 : 4800;
+    const schedule = () => window.setTimeout(() => node.remove(), duration);
+    let timer = schedule();
+    const pause = () => clearTimeout(timer);
+    const resume = () => {
+      pause();
+      if (!node.matches(':hover, :focus-within')) timer = schedule();
+    };
+    node.addEventListener('mouseenter', pause);
+    node.addEventListener('focusin', pause);
+    node.addEventListener('mouseleave', resume);
+    node.addEventListener('focusout', () => window.setTimeout(resume, 0));
   }
 
   // Cartão "Por que não deu": recusas (409/422) explicadas na própria tela, com a regra e o que falta.
@@ -361,6 +372,11 @@
   let recoveringSandbox=false;
   async function recoverExpiredSandbox() {
     if(recoveringSandbox)return;
+    if (state.mode === 'portal' && readAccounts()[state.accountEmail]?.workspace) {
+      releaseExpiredWorkspace(state.accountEmail,state.sandbox);
+      state.sandbox=''; state.personas=[]; state.role='unlinked'; state.persona=''; state.page='home';
+      saveState(); await render(); toast('O período desta posição de demonstração terminou.', 'info'); return;
+    }
     recoveringSandbox=true;
     const previous={mode:state.mode,role:state.role,persona:state.persona,accountEmail:state.accountEmail};
     state.sandbox='';state.expiresAt='';state.caseId=null;state.quinhaoId=null;state.tour=null;saveState();
@@ -417,7 +433,7 @@
       }
       if (!data) data = await requestSandbox();
       if (version !== renderVersion) return;
-      if (fromPortal) storage.setItem('cd.portalSandbox', previous.sandbox || '');
+      if (fromPortal) storage.setItem('cd.portalSandbox', readAccounts()[previous.accountEmail]?.workspace ? '' : previous.sandbox || '');
       if (fromPortal || data.sandbox !== state.sandbox) {
         adoptSandbox(data.sandbox, data.personas, data.expira_em || '');
         state.tour = null;
@@ -538,7 +554,7 @@
       return shell('Início do sandbox','Ambiente de testes isolado. Explore as jornadas das famílias Almeida e Moretti.', '<div class="service-grid service-grid-quick">'+shortcuts.map(([id,title,desc])=>'<button class="service-card" data-page="'+id+'"><span class="service-icon">'+iconFor(id)+'</span><span><h3>'+title+'</h3><p>'+desc+'</p><span class="card-arrow">Acessar →</span></span></button>').join('')+'</div>','home','Demonstração');
     }
     if (state.role === 'unlinked' && activeRole()) {
-      return shell('Minha conta', 'Sua conta está criada. Você pode usar os serviços públicos sem convite.', `<div class="card"><h2>Conta sem vínculo</h2><p class="muted">${esc(state.accountEmail)}</p><p>Se acredita ter sido indicado como beneficiário, envie uma solicitação de contato. Nenhuma informação patrimonial é revelada antes da verificação.</p><div class="form-actions">${button('Acho que sou beneficiário','publicBeneficiary','dark')}${button('Ajuda e perguntas frequentes','faq','outline')}</div></div><div class="card"><h2>Vincular perfil (opcional)</h2><p>Recebeu um convite depois do cadastro? Use o código associado ao e-mail da sua conta. O convite apenas facilita o vínculo a um perfil fictício existente.</p><form data-form="portalLinkInvite"><div class="field"><label for="linkInvite">Código do convite</label><input id="linkInvite" name="invite" required maxlength="128" autocomplete="off"></div><div class="form-actions"><button type="submit" class="button button-dark">Vincular perfil</button></div></form><p class="help-text">Sem convite, sua conta continua ativa. Os serviços privados exigem um vínculo verificado.</p></div>`, 'home');
+      return shell('Minha conta', 'Escolha como deseja usar sua conta.', `<div class="card owner-start"><h2>Abrir meu perfil de titular</h2><p>Comece com zero cotas e registre suas próprias instruções. Use dados fictícios. Os registros duram até a expiração do ambiente de demonstração.</p><form data-form="openOwner"><div class="form-grid"><label class="field">Nome completo fictício<input name="nome" required maxlength="120"></label><label class="field">Jurisdição de residência<select name="jurisdicao" required><option value="">Selecione</option><option value="A">Aurora</option><option value="B">Bruma</option></select></label></div><div class="form-actions"><button class="button button-dark">Abrir perfil de titular</button></div></form></div><div class="card"><h2>Conta sem vínculo</h2><p class="muted">${esc(state.accountEmail)}</p><p>Se acredita ter sido indicado como beneficiário, envie uma solicitação de contato. Nenhuma informação patrimonial é revelada antes da verificação.</p><div class="form-actions">${button('Acho que sou beneficiário','publicBeneficiary','dark')}${button('Ajuda e perguntas frequentes','faq','outline')}</div></div><div class="card"><h2>Vincular perfil (opcional)</h2><p>Recebeu um convite depois do cadastro? Use o código associado ao e-mail da sua conta. O convite apenas facilita o vínculo a um perfil fictício existente.</p><form data-form="portalLinkInvite"><div class="field"><label for="linkInvite">Código do convite</label><input id="linkInvite" name="invite" required maxlength="128" autocomplete="off"></div><div class="form-actions"><button type="submit" class="button button-dark">Vincular perfil</button></div></form><p class="help-text">Sem convite, sua conta continua ativa. Os serviços privados exigem um vínculo verificado.</p></div>`, 'home');
     }
     if (activeRole()) {
       const areas = Object.entries(roleInfo).filter(([, role]) => role.keys.includes(state.persona));
@@ -612,10 +628,10 @@
 
   function renderServices() {
     if (state.role === 'unlinked' && activeRole()) {
-      return shell('Serviços disponíveis', 'Sua conta não precisa de convite para acessar os serviços públicos.', `<div class="card"><div class="service-list"><button class="service-list-item" data-page="publicBeneficiary"><span class="service-list-icon">${glyph('user')}</span><span class="service-list-copy"><strong>Acho que sou beneficiário</strong><small>Envie uma solicitação de contato.</small></span></button><button class="service-list-item" data-page="home"><span class="service-list-icon">${glyph('key')}</span><span class="service-list-copy"><strong>Minha conta</strong><small>Vincule um perfil se tiver recebido um convite.</small></span></button><button class="service-list-item" data-page="faq"><span class="service-list-icon">${iconFor('faq')}</span><span class="service-list-copy"><strong>Ajuda e perguntas frequentes</strong></span></button></div></div>`, 'services');
+      return shell('Meus serviços', 'Sua conta não precisa de convite para acessar os serviços públicos.', `<div class="card"><div class="service-list"><button class="service-list-item" data-page="publicBeneficiary"><span class="service-list-icon">${glyph('user')}</span><span class="service-list-copy"><strong>Acho que sou beneficiário</strong><small>Envie uma solicitação de contato.</small></span></button><button class="service-list-item" data-page="home"><span class="service-list-icon">${glyph('key')}</span><span class="service-list-copy"><strong>Gerenciar minha conta</strong><small>Abra seu perfil de titular ou use um convite recebido.</small></span></button><button class="service-list-item" data-page="faq"><span class="service-list-icon">${iconFor('faq')}</span><span class="service-list-copy"><strong>Ajuda e perguntas frequentes</strong></span></button></div></div>`, 'services');
     }
     if (!activeRole() && state.mode !== 'sandbox') {
-      return shell('Serviços disponíveis','Escolha o atendimento desejado.', `<div class="card"><div class="service-list">
+      return shell('Serviços disponíveis','Escolha o atendimento desejado.', `<div class="public-catalog"><div class="service-list">
         <button class="service-list-item" data-action="login:citizen"><span class="service-list-icon">${glyph('key')}</span><span class="service-list-copy"><strong>Entrar na minha conta</strong><small>Acesse os serviços dos seus perfis vinculados.</small></span></button>
         <button class="service-list-item" data-page="publicBeneficiary"><span class="service-list-icon">${glyph('user')}</span><span class="service-list-copy"><strong>Acho que sou beneficiário</strong><small>Envie uma solicitação de contato.</small></span></button>
         <button class="service-list-item" data-page="faq"><span class="service-list-icon">${iconFor('faq')}</span><span class="service-list-copy"><strong>Ajuda e perguntas frequentes</strong><small>Consulte documentos e etapas do atendimento.</small></span></button>
@@ -1162,7 +1178,7 @@
       const steps = j.passos.map((s,i)=>`<li class="${i < done ? 'done' : i === done ? 'next' : ''}"><strong>${i+1}. ${esc(s.persona?cleanName(personName(s.persona)):'Sistema')}</strong><p>${esc(s.descricao)}</p><small>${s.espera?.status >= 400 ? 'A regra deve recusar (resposta esperada ' + s.espera.status + ')' : 'Deve dar certo'}</small></li>`).join('');
       return `<article class="journey-run ${active ? 'is-active' : ''}"><div class="journey-run-head"><h3>${esc(j.titulo)}</h3>${badge(p?.concluida ? 'Concluída' : p ? `Passo ${done} de ${j.passos.length}` : 'Não iniciada', p?.concluida ? 'success' : p ? 'info' : 'muted')}</div><div class="progress-track" role="progressbar" aria-label="Passos concluídos de ${esc(j.titulo)}" aria-valuemin="0" aria-valuemax="${j.passos.length}" aria-valuenow="${done}"><span style="width:${done/Math.max(1,j.passos.length)*100}%"></span></div>${aviso ? `<div class="notice warning mt-12"><div>${esc(aviso)}</div></div>` : ''}${p?.concluida ? '<p class="help-text">Jornada concluída. Explore as telas ou recomece.</p>' : !aviso && p && next ? `<p class="journey-next"><span>Próximo passo</span>${esc(next.descricao || '')}${next.persona_nome ? ` <small>· ${esc(cleanName(next.persona_nome))}</small>` : ''}</p>` : ''}<div class="form-actions">${p?.concluida || aviso ? '' : button(`${glyph('play')} ${p ? 'Executar próximo passo' : 'Começar'}`, 'tourNext:' + j.id, 'dark')}${p ? button('Recomeçar', 'tourRestart:' + j.id, 'outline') : ''}</div><details><summary>Ver roteiro completo (${j.passos.length} passos)</summary><p>${esc(j.resumo)}</p><ol class="tour-list">${steps}</ol></details></article>`;
     }).join('');
-    const content = `<div class="card"><h2>Entrar com conta de teste</h2><label for="demoAccount">Pessoa fictícia</label><form data-form="demoAccount" class="form-actions"><select id="demoAccount" name="persona">${personaOptions()}</select><button class="button button-dark">Acessar conta</button></form><details><summary>Convite para testar o cadastro</summary><p>Selecione um cliente acima para simular o recebimento. Um novo convite substitui o anterior.</p>${button('Gerar convite para a pessoa selecionada','demoInvite','outline')}<p id="demoInviteResult" class="hash" role="status"></p></details></div>
+    const content = `<div class="card"><h2>Entrar com conta de teste</h2><label for="demoAccount">Pessoa fictícia</label><form data-form="demoAccount" class="form-actions"><select id="demoAccount" name="persona">${personaOptions()}</select><button class="button button-dark">Acessar conta</button></form><details><summary>Convite para testar o cadastro</summary><p>Selecione um cliente acima para simular o recebimento. Um novo convite substitui o anterior.</p>${button('Gerar convite para a pessoa selecionada','demoInvite','outline')}<div id="demoInviteResult" class="invite-result" role="status"></div></details></div>
       <div class="card start-card" id="comeceAqui"><h2>Jornadas guiadas</h2><div class="journey-runs">${cards}</div></div>
       <details class="card advanced"><summary>Ferramentas do sandbox</summary>
       <div class="card"><div class="card-head"><div><h2>Relógio da demonstração</h2><p>Horário de Brasília · permite avançar prazos sem esperar.</p></div>${badge(`${fmtNum(clock.adiantado_em_dias || 0)} dias adiantados`, 'info')}</div><div class="data-row"><span>Agora (Brasília)</span><strong>${fmtDate(clock.agora_brasilia)}</strong></div><div class="form-actions">${button('+1 dia', 'advanceClock:1', 'outline')}${button('+7 dias', 'advanceClock:7', 'outline')}${button('+30 dias', 'advanceClock:30', 'outline')}${button('Voltar ao presente', 'resetClock', 'light')}</div></div>
@@ -1445,7 +1461,13 @@
         const key = $('#demoAccount').value;
         const invite = await api('/demo/convites', {method:'POST', headers:{'X-Persona':key}});
         const output = $('#demoInviteResult');
-        if (output) output.textContent = 'E-mail: ' + invite.email + ' · Código: ' + invite.codigo;
+        if (output) output.innerHTML = `<strong>Convite para ${esc(invite.email)}</strong><label for="inviteValue">Código do convite</label><input id="inviteValue" readonly value="${esc(invite.codigo)}"><button class="button button-outline" data-action="copyInvite">Copiar código</button>`;
+        return;
+      }
+      if (name === 'copyInvite') {
+        const field = $('#inviteValue');
+        try { await navigator.clipboard.writeText(field.value); toast('Código copiado.', 'success'); }
+        catch { field.focus(); field.select(); toast('Código selecionado. Use a opção Copiar do dispositivo.', 'info'); }
         return;
       }
       if (name === 'authView') { state.authView=parts[0]==='register'?'register':'login'; return render(); }
@@ -1454,6 +1476,9 @@
       if (name === 'addBeneficiary' && state.page==='owner') { $('#beneficiaryRows').insertAdjacentHTML('beforeend',beneficiaryRow()); updateBeneficiaryRows(); return; }
       if (name === 'removeBeneficiary' && state.page==='owner') { const rows=$$('[data-beneficiary-row]'); if(rows.length>1) element.closest('[data-beneficiary-row]').remove(); updateBeneficiaryRows(); return; }
       if (name === 'exitPortal') {
+        if (state.mode === 'portal' && readAccounts()[state.accountEmail]?.workspace) {
+          state.sandbox = ''; state.personas = []; storage.setItem('cd.portalSandbox','');
+        }
         if (state.mode === 'sandbox') {
           storage.setItem('cd.demoSandbox', state.sandbox || '');
           adoptSandbox(storage.getItem('cd.portalSandbox') || '', []);
@@ -1575,7 +1600,25 @@
     return ['ines','otto'].includes(key)?'market':'services';
   }
 
+  function releaseExpiredWorkspace(email, workspace) {
+    const accounts = readAccounts();
+    if (!workspace || accounts[email]?.workspace !== workspace) return;
+    const {salt,digest} = accounts[email];
+    accounts[email] = {role:'unlinked',key:'',salt,digest};
+    window.localStorage.setItem('cd.accounts.v1',JSON.stringify(accounts));
+  }
+
   async function finishPortalLogin(email, account) {
+    if (account.workspace) {
+      const personas = await api('/demo/personas', {noPersona:true,headers:{'X-Sandbox':account.workspace}}).catch(error => {
+        if (error.status === 410) {
+          releaseExpiredWorkspace(email,account.workspace);
+          throw new Error('A posição de demonstração expirou. Entre novamente para abrir outra.');
+        }
+        throw error;
+      });
+      adoptSandbox(account.workspace, personas);
+    }
     if (!isUnlinkedAccount(account)) {
       if (state.sandbox && !state.personas.some(p => p.chave === account.key)) {
         try { state.personas = await api('/demo/personas', {noPersona:true, timeout:STARTUP_TIMEOUT}); }
@@ -1606,6 +1649,24 @@
             : await authenticateAccount(email,password);
           await finishPortalLogin(email, account);
           toast(form.dataset.form==='portalRegister'?'Conta criada. Bem-vindo ao portal!':'Acesso autorizado.','success'); break;
+        }
+        case 'openOwner': {
+          const email = state.accountEmail;
+          const accounts = readAccounts();
+          if (state.mode !== 'portal' || !isUnlinkedAccount(accounts[email])) throw new Error('Entre com sua conta sem vínculo.');
+          if (!accounts[email].ownerRequest) {
+            accounts[email].ownerRequest = window.crypto.randomUUID().replaceAll('-','');
+            window.localStorage.setItem('cd.accounts.v1',JSON.stringify(accounts));
+          }
+          const data = await api('/portal/titulares', {method:'POST', noSandbox:true, noPersona:true,
+            body:{nome:get('nome'),jurisdicao:get('jurisdicao'),chave_pedido:accounts[email].ownerRequest}});
+          const current = readAccounts();
+          if (email !== state.accountEmail || current[email]?.digest !== accounts[email].digest || !isUnlinkedAccount(current[email])) throw new Error('Sua conta mudou. Entre novamente.');
+          current[email] = {...current[email],role:'owner',key:'titular-portal',workspace:data.sandbox};
+          window.localStorage.setItem('cd.accounts.v1', JSON.stringify(current));
+          adoptSandbox(data.sandbox,data.personas,data.expira_em);
+          state.persona='titular-portal'; state.role='owner'; state.page='owner';
+          break;
         }
         case 'portalLinkInvite': {
           if (state.mode !== 'portal' || state.role !== 'unlinked' || !activeRole()) throw new Error('Entre na sua conta para vincular um perfil.');
@@ -1784,6 +1845,33 @@
   });
   document.addEventListener('input',event=>{ if(event.target.matches('[name="percent"]') && event.target.closest('[data-beneficiary-row]')) updateBeneficiaryRows(); });
 
+  let errorIndex = 0;
+  document.addEventListener('invalid', event => {
+    const field = event.target;
+    if (!field.form?.dataset.form) return;
+    event.preventDefault();
+    if (field !== field.form.querySelector(':invalid')) return;
+    let note = field.nextElementSibling;
+    if (!note?.classList.contains('field-feedback')) {
+      note = document.createElement('span');
+      note.className = 'field-feedback'; note.id = 'field-feedback-' + ++errorIndex;
+      note.setAttribute('role','alert'); field.after(note);
+      field.setAttribute('aria-describedby', [field.getAttribute('aria-describedby'),note.id].filter(Boolean).join(' '));
+    }
+    field.setAttribute('aria-invalid','true');
+    note.textContent = field.validity.typeMismatch && field.type === 'email'
+      ? 'Informe um e-mail completo, como nome@cartorio.test.' : field.validity.valueMissing
+      ? 'Preencha este campo para continuar.' : field.validationMessage;
+    field.focus();
+  }, true);
+  document.addEventListener('input', event => {
+    const field = event.target;
+    const note = field.nextElementSibling;
+    if (!note?.classList.contains('field-feedback') || !field.validity.valid) return;
+    const ids = field.getAttribute('aria-describedby').split(' ').filter(id => id !== note.id);
+    if (ids.length) field.setAttribute('aria-describedby',ids.join(' ')); else field.removeAttribute('aria-describedby');
+    field.removeAttribute('aria-invalid'); note.remove();
+  });
   document.addEventListener('submit', event => {
     const form = event.target.closest('form[data-form]'); if (!form) return;
     event.preventDefault();
