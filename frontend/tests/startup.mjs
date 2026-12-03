@@ -22,14 +22,46 @@ async function checkStartup(source) {
     };
     const accounts = new Map(Object.entries(saved.accounts || {}));
     const win = { crypto: webcrypto, localStorage: {getItem(k){return accounts.get(k)||null;},setItem(k,v){accounts.set(k,v);}}, sessionStorage: { getItem(k) { return saved[k] || null; }, setItem(k,v) { saved[k]=v; } }, setTimeout() {} };
-    let calls = [];
-    const fetch = async path => { calls.push(path); return {ok:true,text:async()=>JSON.stringify(Object.hasOwn(responses,path)?responses[path]:path.endsWith('/personas')?[{chave:'pedro',nome:'Pedro',tipo:'cliente'}]:{})}; };
-    const start = source.replace('  loadSession().catch(error => {','  return { loadSession, openLogin, render, state, validateIndications, beneficiaryRow, renderLanding, renderLogin, applyAccessibility, registerAccount, authenticateAccount, renderAccess, renderOffer, renderMarket, renderOwner, renderQuinhao, renderRules, renderDemo, alignTeamPersona, allowedPage, titleCase, pageForPersona, tourPage, renderMachines, renderAudit, renderContest, renderReceipt, refusalHtml, rotulo, est, validatePublicContact, renderPublicBeneficiary, renderAnalyst, renderExecutor };\n  loadSession().catch(error => {');
+    let calls = [], timeouts = [];
+    const fetch = async (path, options) => {
+      calls.push(path);
+      let body = Object.hasOwn(responses,path)?responses[path]:path.endsWith('/personas')?[{chave:'pedro',nome:'Pedro',tipo:'cliente'}]:{};
+      if (typeof body === 'function') body = await body(options);
+      const status = body?.httpStatus || 200;
+      return {ok:status>=200&&status<300,status,text:async()=>JSON.stringify(body)};
+    };
+    const start = source.replace('  loadSession().catch(error => {','  return { loadSession, enterDemo, openLogin, render, state, validateIndications, beneficiaryRow, renderLanding, renderLogin, applyAccessibility, registerAccount, authenticateAccount, renderAccess, renderOffer, renderMarket, renderOwner, renderQuinhao, renderRules, renderDemo, alignTeamPersona, allowedPage, titleCase, pageForPersona, tourPage, renderMachines, renderAudit, renderContest, renderReceipt, refusalHtml, rotulo, est, validatePublicContact, renderPublicBeneficiary, renderAnalyst, renderExecutor };\n  loadSession().catch(error => {');
     if (start === source) throw Error('Test hook missing');
-    const app = new Function('document','window','fetch','AbortController','setTimeout','clearTimeout','TextEncoder',start.replace('(() => {','return (() => {'))(doc,win,fetch,class {signal={};abort(){}},()=>1,()=>{},TextEncoder);
-    return {app,root:els['#mainContent'],footer,calls};
+    const app = new Function('document','window','fetch','AbortController','setTimeout','clearTimeout','TextEncoder',start.replace('(() => {','return (() => {'))(doc,win,fetch,class {signal={};abort(){}},(_fn,ms)=>{timeouts.push(ms);return 1;},()=>{},TextEncoder);
+    return {app,root:els['#mainContent'],footer,calls,timeouts};
   }
   function assert(ok, msg) { if (!ok) throw Error(msg); }
+  const demoPeople = [{chave:'pedro',nome:'Pedro',tipo:'cliente'}];
+  const ready = {'/api/saude':{ok:true},'/api/demo/sandbox':{sandbox:'novo',personas:demoPeople},'/api/demo/relogio':{},'/api/demo/roteiro':{jornadas:[]}};
+  const boot = fixture({},ready);
+  const first = boot.app.enterDemo();
+  assert(boot.root.innerHTML.includes('Preparando seu ambiente'),'Feedback de inicialização ausente');
+  const second = boot.app.enterDemo();
+  assert(first===second,'Inicialização duplicada');
+  await Promise.all([first,second]);
+  assert(boot.calls.filter(p=>p==='/api/demo/sandbox').length===1,'POST de criação duplicado');
+  assert(boot.calls.indexOf('/api/saude')<boot.calls.indexOf('/api/demo/sandbox')&&boot.timeouts.includes(90000)&&boot.timeouts.includes(60000),'Aquecimento e timeout ausentes');
+  assert(boot.root.innerHTML.includes('Ambiente de demonstração')&&boot.app.state.mode==='sandbox','Sandbox não abriu');
+  const unavailable = fixture({}, {...ready,'/api/saude':{httpStatus:503,mensagem:'Servidor indisponível'}});
+  await unavailable.app.enterDemo();
+  assert(unavailable.root.innerHTML.includes('Tentar novamente')&&!unavailable.root.innerHTML.includes('page-loading')&&!unavailable.calls.includes('/api/demo/sandbox'),'Falha do servidor sem recuperação visual');
+  const invalid = fixture({}, {...ready,'/api/demo/sandbox':{}});
+  await invalid.app.enterDemo();
+  assert(invalid.root.innerHTML.includes('Não foi possível abrir o sandbox')&&!invalid.app.state.sandbox,'Resposta inválida adotada');
+  const cached = fixture({'cd.demoSandbox':'antigo'},{...ready,'/api/demo/personas':{httpStatus:410,mensagem:'Expirado'}});
+  await cached.app.enterDemo();
+  assert(cached.app.state.sandbox==='novo'&&cached.calls.filter(p=>p==='/api/demo/sandbox').length===1,'Sandbox expirado não foi substituído');
+  const reusable = fixture({'cd.demoSandbox':'valido'},{...ready,'/api/demo/personas':demoPeople});
+  await reusable.app.enterDemo();
+  assert(reusable.app.state.sandbox==='valido'&&!reusable.calls.includes('/api/demo/sandbox'),'Sessão válida não foi reaproveitada');
+  const recurring = fixture({'cd.sandbox':'antigo','cd.mode':'sandbox','cd.page':'demo'},{...ready,'/api/demo/relogio':{httpStatus:410,mensagem:'Expirado'}});
+  await recurring.app.loadSession();
+  assert(!recurring.root.innerHTML.includes('page-loading')&&recurring.root.innerHTML.includes('Tentar novamente')&&recurring.calls.filter(p=>p==='/api/demo/sandbox').length===1,'410 repetido deixou carregamento infinito');
   const fresh = fixture();
   await fresh.app.loadSession();
   assert(fresh.root.innerHTML.includes('Proteja o futuro.'),'Página inicial não renderizou');
@@ -99,7 +131,7 @@ async function checkStartup(source) {
   assert(f.app.pageForPersona('marco')==='access','Marco redirecionado incorretamente');
   f.app.state.mode='portal';f.app.state.role='citizen';assert(f.app.allowedPage('market')&&!f.app.allowedPage('audit'),'Permissão visual cidadão incorreta');
   assert(f.app.est('quinhao','EM_REVISAO')==='Em revisão por analista'&&f.app.rotulo('acoes','recusado:executar')==='Tentativa recusada: executar o quinhão'&&f.app.rotulo('canais','whatsapp')==='WhatsApp','Rótulo sem acento');
-  return ['Recibo da execução','Auditoria após adulteração','Contestação já registrada','Cartão “Por que não deu”','Validação do contato público','Estou bem após execução','Código de acesso','Mercado e propostas','Prova de vida','Resultado da execução e parecer','Cora','Tour guiado','Máquinas de estados','Persona da equipe','Marco e permissões de mercado','Rótulos','Cadastro e login','Rejeição de senha e perfil incorretos','E-mail duplicado','Beneficiário único','Representante obrigatório','Início sandbox','Cadastro','Página inicial sem API','Filtragem dos links','Entrada por perfil','Sessão existente restaurada'];
+  return ['Inicialização e cliques concorrentes','Aquecimento do Render','Falha e resposta inválida','Reutilização e expiração','410 repetido sem carregamento infinito','Recibo da execução','Auditoria após adulteração','Contestação já registrada','Cartão “Por que não deu”','Validação do contato público','Estou bem após execução','Código de acesso','Mercado e propostas','Prova de vida','Resultado da execução e parecer','Cora','Tour guiado','Máquinas de estados','Persona da equipe','Marco e permissões de mercado','Rótulos','Cadastro e login','Rejeição de senha e perfil incorretos','E-mail duplicado','Beneficiário único','Representante obrigatório','Início sandbox','Cadastro','Página inicial sem API','Filtragem dos links','Entrada por perfil','Sessão existente restaurada'];
 }
 
 const source = await readFile(new URL('../src/app.js', import.meta.url), 'utf8');
