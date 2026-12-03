@@ -67,6 +67,12 @@ async function checkStartup(source) {
   const reusable = fixture({'cd.demoSandbox':'valido'},{...ready,'/api/demo/personas':demoPeople});
   await reusable.app.enterDemo();
   assert(reusable.app.state.sandbox==='valido'&&!reusable.calls.includes('/api/demo/sandbox'),'Sessão válida não foi reaproveitada');
+  const isolated = fixture({'cd.demoSandbox':'vinculado','cd.sandbox':'vinculado','cd.role':'owner','cd.persona':'antonio','cd.accountEmail':'titular@cartorio.test',accounts:{'cd.accounts.v1':JSON.stringify({'titular@cartorio.test':{role:'owner',key:'antonio',workspace:'vinculado'}})}},ready);
+  await isolated.app.enterDemo();
+  assert(isolated.app.state.sandbox==='novo'&&isolated.calls.includes('/api/demo/sandbox')&&!isolated.requests.some(r=>r.headers['X-Sandbox']==='vinculado'),'Demonstração reutilizou ambiente de conta vinculada');
+  const isolatedLogout = fixture({'cd.demoSandbox':'vinculado',accounts:{'cd.accounts.v1':JSON.stringify({'titular@cartorio.test':{role:'owner',key:'antonio',workspace:'vinculado'}})}},ready);
+  await isolatedLogout.app.enterDemo();
+  assert(isolatedLogout.app.state.sandbox==='novo','Logout permitiu reutilizar ambiente vinculado');
   const recurring = fixture({'cd.sandbox':'antigo','cd.mode':'sandbox','cd.page':'demo'},{...ready,'/api/demo/relogio':{httpStatus:410,mensagem:'Expirado'}});
   await recurring.app.loadSession();
   assert(!recurring.root.innerHTML.includes('page-loading')&&recurring.root.innerHTML.includes('Tentar novamente')&&recurring.calls.filter(p=>p==='/api/demo/sandbox').length===1,'410 repetido deixou carregamento infinito');

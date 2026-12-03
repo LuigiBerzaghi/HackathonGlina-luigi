@@ -234,7 +234,8 @@ try {
   } finally { await beneficiaryContext.close(); }
   await openSandboxFromHeader(page);
   await visible(page.locator('#demoAccount'));
-  assert.notEqual(await page.evaluate(()=>sessionStorage.getItem('cd.sandbox')),portalId);
+  assert.notEqual(await page.evaluate(()=>sessionStorage.getItem('cd.sandbox')),portalId,'O sandbox livre não pode reutilizar o ambiente da conta vinculada');
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('cd.demoSandbox')),await page.evaluate(()=>sessionStorage.getItem('cd.sandbox')));
   const breadcrumb = page.getByRole('navigation',{name:'Caminho de navegação'});
   const current = breadcrumb.getByRole('link',{name:'Ambiente de demonstração'});
   assert.equal(await current.getAttribute('href'),'#/demo');

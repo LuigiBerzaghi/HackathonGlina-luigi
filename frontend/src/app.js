@@ -423,7 +423,11 @@
     const fromPortal = state.mode === 'portal';
     const version = ++renderVersion;
     const previous = { ...state };
-    const cached = fromPortal ? storage.getItem('cd.demoSandbox') || '' : state.sandbox;
+    const candidate = fromPortal ? storage.getItem('cd.demoSandbox') || '' : state.sandbox;
+    // Um convite pode vincular uma conta à antiga demonstração. Não reutilize
+    // esse ambiente com o seletor livre de personagens, nem depois do logout.
+    const linkedWorkspaces = new Set(Object.values(readAccounts()).map(a => a?.workspace).filter(Boolean));
+    const cached = linkedWorkspaces.has(candidate) ? '' : candidate;
     root.innerHTML = '<div class="page-loading" role="status"><span class="loader" aria-hidden="true"></span><span>Preparando seu ambiente de demonstração… O servidor pode precisar de alguns instantes para iniciar.</span></div>';
     try {
       let data = null;
@@ -1735,6 +1739,7 @@
         throw error;
       });
       adoptSandbox(account.workspace, personas);
+      if (storage.getItem('cd.demoSandbox') === account.workspace) storage.setItem('cd.demoSandbox', '');
     }
     if (!isUnlinkedAccount(account)) {
       if (state.sandbox && !state.personas.some(p => p.chave === account.key)) {
