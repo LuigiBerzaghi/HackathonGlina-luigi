@@ -264,3 +264,22 @@ def test_convite_expira_com_o_sandbox(app, api):
     resposta = api.post("/api/portal/convites/aceitar", json=convite)
     assert resposta.status_code == 422
     assert "expirou" in resposta.json()["mensagem"]
+
+
+def test_indicacao_por_documento_e_contato(api):
+    sb = api.post("/api/demo/sandbox").json()["sandbox"]
+    headers = _h(sb, "antonio")
+    dados = dict(nome="Maria Exemplo", tipo_documento="RG", documento="RG-123456",
+                 data_nascimento="1990-04-01", jurisdicao="A")
+    guardiao = dict(dados, nome="Lucas Exemplo", documento="RG-123457", email="lucas@exemplo.test")
+    corpo = dict(indicacoes=[dict(beneficiario=dados, percentual=100)], guardioes=["rui", "helena", guardiao])
+    url = "/api/titular/instrucoes"
+    assert api.post(url, headers=headers, json=corpo).status_code == 422
+    dados["telefone"] = "+55 11 90000-0000"
+    resultado = api.post(url, headers=headers, json=corpo)
+    assert resultado.status_code == 200, resultado.text
+    assert resultado.json()["indicacoes"][0]["canais"] == ["sms"]
+    assert resultado.json()["guardioes"][-1].startswith("ind-")
+    assert api.post(url, headers=headers, json=corpo).json()["indicacoes"] == resultado.json()["indicacoes"]
+    corpo["guardioes"][-1] = dados
+    assert api.post(url, headers=headers, json=corpo).status_code == 422
