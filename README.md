@@ -2,14 +2,16 @@
 
 > Hacklab Glina 2026 · Desafio D-6 (Cartório digital) · protótipo educacional · **Licença:** MIT
 >
-> 🔧 **PREENCHER — Demo:** `<link da demo no Render>` · 🔧 **PREENCHER — Vídeo pitch (até 3 min):** `<link do YouTube não listado>`
+> **Demo:** <https://cartorio-digital-p2f1.onrender.com> (sem cadastro: botão **"Experimentar agora"** ou contas de teste prontas) · **API:** <https://cartorio-digital-p2f1.onrender.com/docs> · **Vídeo pitch (até 3 min):** link do YouTube (não listado) a incluir na entrega
+>
+> [![testes](https://github.com/dugrossi/HackathonGlina/actions/workflows/testes.yml/badge.svg)](https://github.com/dugrossi/HackathonGlina/actions/workflows/testes.yml)
 
 Um cartório digital para a estrutura fictícia **Lina Global**:
 - o titular cadastra e altera beneficiários, com percentuais, instruções individuais e histórico;
 - quando alguém comunica o falecimento, guardiões de confiança confirmam o evento (ou discordam dele);
 - o beneficiário, mesmo quem não sabia de nada, é avisado com discrição pelos canais que o titular escolheu (e-mail, SMS, WhatsApp), localizado pelo assessor se não responder, prova quem é e recebe um **parecer explicado**;
 - um motor de múltiplas jurisdições aplica a regra certa antes de qualquer portabilidade, resgate ou venda no mercado secundário;
-- o **mercado secundário** (ponte com o D-9) é fechado às carteiras aprovadas: uma cota só se move se as duas carteiras estiverem na lista e as regras permitirem, e na rede uma carteira aprovada é só um endereço com um sim ou um não. Contratos em Solidity, testados com Foundry, e o mesmo comportamento espelhado no cartório.
+- a ligação com o mercado de cotas tokenizadas (D-9) é uma **Interface de Sucessão** de quatro chamadas: aprovar a carteira do herdeiro, bloquear a do titular, mover as cotas na execução e desbloquear na prova de vida. Qualquer cota permissionada que implemente `ISucessao` se liga ao cartório; a nossa `CotaLina` é a implementação de referência, e a venda no mercado secundário, fechado às carteiras aprovadas, é um uso a mais. Na rede, uma carteira aprovada é só um endereço com um sim ou um não. Contratos em Solidity, testados com Foundry, e o mesmo comportamento espelhado no cartório.
 
 Tudo fica numa trilha de auditoria à prova de adulteração, que pode ser ancorada numa rede de teste.
 
@@ -44,7 +46,11 @@ Tudo fica numa trilha de auditoria à prova de adulteração, que pode ser ancor
 
 ## Como testar a demo em 5 minutos
 
-Não precisa instalar nada nem criar conta. Ao abrir a demo, você recebe uma **cópia só sua** das duas famílias (sandbox por visitante). No topo, escolha **"Você está vendo como: …"** para trocar de persona.
+Não precisa instalar nada nem criar conta. Ao abrir a demo, você recebe uma **cópia só sua** das duas famílias (sandbox por visitante).
+
+**O jeito mais rápido:** na página inicial, clique em **"Experimentar agora no sandbox"** e, em **"Jornadas guiadas"**, escolha uma das três jornadas. A cada clique em **"Executar próximo passo"**, o servidor executa um passo de verdade (mesmas regras e permissões de uma chamada normal), a tela troca sozinha para a pessoa e a página daquele passo, e o painel **"Modo apresentação"** mostra o que aconteceu, inclusive as recusas esperadas, com a regra que recusou.
+
+**Para explorar à mão:** no topo, escolha **"Você está vendo como: …"** (as pessoas aparecem separadas por família, com o papel de cada uma na história) e siga:
 
 1. **Família Almeida → persona Pedro:** comunique o falecimento de António (o atestado fictício já vem anexado).
 2. **Personas Helena e Rui (guardiões):** confirmem o evento. Teste confirmar duas vezes como Helena: conta uma só.
@@ -53,14 +59,14 @@ Não precisa instalar nada nem criar conta. Ao abrir a demo, você recebe uma **
 5. **Persona Ana (analista):** conclua a revisão, obrigatória em B.
 6. **Persona Sofia:** compare portabilidade, resgate e venda no mercado secundário no simulador, e escolha **vender**.
 7. **Mercado secundário:** como **Otto** (sem cadastro), tente comprar e veja o bloqueio; como **Inês**, proponha US$ 9,49 (abaixo do piso) e depois US$ 9,75; como **Sofia**, aceite.
-8. Clique em **"Avançar o prazo"** (30 dias). **Persona Eduardo (executor):** execute (é a liquidação da venda) e tente clicar duas vezes.
+8. Na página **Demonstração**, no **Relógio da demonstração**, clique em **"+30 dias"**. **Persona Eduardo (executor):** execute (é a liquidação da venda) e tente clicar duas vezes.
 9. Abra a **Trilha de auditoria** e clique em **"Verificar integridade"**.
 
 Depois, repita com a **Família Moretti** (menor de idade e contestação) e abra a tela **Regras**, onde a Jurisdição C entra sem mudar código.
 
-**Pelo portal:** acesse a página inicial e clique em “Acessar ambiente de demonstração”. O front cria uma sandbox isolada para a sessão; no seletor do cabeçalho, altere a persona para percorrer as jornadas.
+**Pelo portal:** entre com o e-mail de teste e a senha cadastrada neste navegador. No primeiro acesso, use “Criar conta” e escolha o convite fictício. Após entrar, selecione um perfil vinculado. As contas prontas e o relógio de teste ficam no sandbox.
 
-**Pela API:** abra `/docs`. `GET /api/demo/roteiro` lista os passos das jornadas (Sofia, Moretti e extras), com persona, rota, corpo pronto e resultado esperado. O teste de fluxo também percorre a jornada principal.
+**Pela API:** abra `/docs`. `GET /api/demo/roteiro` lista os passos das jornadas (Sofia, Moretti e extras), com persona, rota, corpo pronto, resultado esperado e a tela do front. Para o servidor executar um passo por vez, chame `POST /api/demo/roteiro/{jornada}/passos/{n}`: o passo 1 cria um sandbox novo, e cada passo seguinte chama a rota de verdade e confere o resultado. Os testes executam as três jornadas inteiras dos dois jeitos.
 
 ---
 
@@ -181,6 +187,19 @@ A penalidade cai em linha reta conforme a carência passa. Na **venda no mercado
 | Luca (70%, menor) | 1.400 | 14.000 | 4/24 | **Vedado** | **Vedada** | Obrigatória, para custódia |
 
 Os valores são fictícios e a cota fica em US$ 10 na demo. **O valor é calculado na data da execução**, então pode diferir do simulado no dia da escolha. A escolha, a conta, a versão da fórmula, a autorização e a execução vão para a trilha.
+
+### Interface de Sucessão (a ligação com o D-9)
+
+O D-6 pede portabilidade e resgate **ligados** ao mercado de cotas do D-9. A ligação cabe em quatro chamadas do cartório para a cota (detalhes em [`docs/interface-sucessao.md`](docs/interface-sucessao.md)):
+
+| Momento no cartório | Na cota (`contracts/src/ISucessao.sol`) | Equivalente no ERC-3643 |
+|---|---|---|
+| Identidade do herdeiro verificada | a carteira entra na lista de aprovados (`RegistroCarteiras.aprovar`) | registro de identidades |
+| Falecimento comunicado | `abrirSucessao`: a carteira do titular só se move pelo cartório | congelar o endereço |
+| Execução do quinhão, depois do parecer e do prazo | `transferirPorSucessao` ou `resgatarPorSucessao`, com a referência do quinhão usada uma vez | transferência forçada ou queima |
+| Prova de vida ou arquivamento | `encerrarSucessao` | descongelar |
+
+Qualquer cota permissionada que implemente `ISucessao` (e a anuncie pelo ERC-165) pode ser ligada ao cartório. A `CotaLina` é a implementação de referência. A venda no mercado secundário, abaixo, é um uso a mais. No `/docs`, essas rotas também aparecem no grupo **"interface de sucessão"**.
 
 ### Mercado secundário fechado às carteiras aprovadas
 
@@ -337,17 +356,17 @@ Cada evento registra: caso, ator, papel, ação, instante, estado anterior e nov
 **Erros:** todo erro tem o corpo `{"erro", "mensagem", ...}` em português. 403, 404, 409 e 422 estão documentados em todas as rotas do `/docs`, e o 500 nunca mostra stack trace.
 
 ```
-app/dominio/             estados (como dados) e erros
+app/dominio/             estados (como dados), erros e rótulos em português
 app/motor/               regras, parecer (função pura), penalidade e venda, mercado (espelho dos contratos)
-app/servicos/            cartorio (ações), mercado, transicoes, auditoria, invariantes, ancora, roteiro, sandboxes, seeds
+app/servicos/            cartorio (ações), mercado, transicoes, auditoria, invariantes, ancora, roteiro, tour, sandboxes, seeds
 app/api/                 rotas REST e modelo de erro
 regras/                  A.yaml, B.yaml, estrutura.yaml, exemplos/C.yaml
 tests/                   testes + cliente ASGI próprio
 api_tester.py            testador de ponta a ponta contra a API no ar
-contracts/src/           AncoraAuditoria, RegistroCarteiras, CotaLina, DolarTeste, MercadoSecundario, Bloqueios
+contracts/src/           ISucessao, AncoraAuditoria, RegistroCarteiras, CotaLina, DolarTeste, MercadoSecundario, Bloqueios
 contracts/test/          testes Foundry (por regra, fuzz e invariantes)
 contracts/demo/          roteiro na rede de teste com operações aprovadas e bloqueadas
-docs/                    invariantes, o que resolve, mercado secundário, guia de teste do D-9, licenças
+docs/                    invariantes, o que resolve, Interface de Sucessão, mercado secundário, guia de teste do D-9, licenças
 render.yaml              deploy
 ```
 
@@ -363,14 +382,17 @@ render.yaml              deploy
 | `app/motor/parecer.py` | Função **pura**: regra + fatos → APROVA, NEGA, PEDE_DOCUMENTOS ou PENDENTE, com a fala da Lina | Explicável e fácil de testar |
 | `app/motor/penalidade.py` | Penalidade e simulação das saídas | `8% × meses restantes / 24` |
 | `app/servicos/cartorio.py` | Todas as ações: permissão → condição → transição | O coração do sistema |
-| `app/servicos/invariantes.py` | Verificador **independente** das 11 invariantes (3 do mercado) | Prova que nada sai fora das regras |
+| `app/servicos/invariantes.py` | Verificador **independente** das 12 invariantes (inclui conservação da partilha) | Prova que nada sai fora das regras |
 | `app/motor/mercado.py` | Regras de transferência e de preço do mercado secundário, **espelho dos contratos** | Mesmo código e mesmo motivo na rede e no cartório |
 | `app/servicos/mercado.py` | Carteiras aprovadas, ofertas, propostas, liquidação e a ponte com a sucessão | Na rede, uma carteira aprovada é um endereço com um sim ou um não |
 | `app/servicos/documentos.py` | Documentos fictícios assinados (Ed25519) | Autenticidade ≠ validade ≠ autorização |
 | `app/servicos/seeds.py` | As duas famílias e a "gaveta" de documentos de cada persona | Os dados da demo |
 | `app/api/rotas.py` | Rotas REST | O contrato com o front |
 | `app/api/erros_http.py` | Modelo único de erro e tratadores (422, 404, 500…) | Todo erro fala português e nunca mostra stack trace |
-| `app/servicos/roteiro.py` | As jornadas da demo como dados (`GET /api/demo/roteiro`) | O tour guiado e o vídeo saem daqui |
+| `app/servicos/roteiro.py` | As jornadas da demo como dados (`GET /api/demo/roteiro`), com a tela de cada passo | O tour guiado e o vídeo saem daqui |
+| `app/servicos/tour.py` | O servidor executa um passo do roteiro por vez, em ordem, com trava contra dois cliques | O front só mostra o passo e um botão |
+| `app/dominio/rotulos.py` | Nomes em português de estados, ações, documentos e condições (`GET /api/demo/rotulos`) | Um teste quebra se surgir ação sem rótulo |
+| `contracts/src/ISucessao.sol` | A Interface de Sucessão: as 4 chamadas do cartório para a cota | Qualquer cota permissionada se liga ao cartório |
 | `app/servicos/sandboxes.py` | Limite por IP e limpeza dos sandboxes | Demo pública que aguenta a banca |
 | `app/servicos/ancora.py` + `contracts/` | Âncora opcional na Sepolia | A trilha pode ser provada fora do nosso servidor |
 | `tests/cliente.py` | Cliente de testes ASGI sem dependências | Evita o `httpx` (certifi é MPL-2.0) |
@@ -391,12 +413,17 @@ O mesmo serviço entrega o portal em `http://localhost:8000` e a API em `http://
 
 ## Testes
 
+A candidata `front-integrado` preserva a interface de Luigi e incorpora verificações de saldo, versões normativas, comprovante e bloqueio de repetição incerta. O CI desta branch inclui três jornadas no Chromium com API real; confira os resultados do SHA efetivamente entregue antes de anunciar a validação.
+
 ```bash
-pytest                               # 219 testes, cerca de 2 minutos
-cd contracts && forge test -vv       # 86 testes Foundry: âncora e mercado secundário (unitários, fuzz e invariantes)
+python -m pytest -q                  # suíte Python (contagem varia por commit)
+node frontend/tests/startup.mjs      # regressão do front (DOM e API simulados)
+(cd contracts && forge test -vv)      # suíte Foundry
 python api_tester.py --base-url http://localhost:8000 --include-destructive
-                                     # testador de ponta a ponta contra a API no ar (561 checagens, só biblioteca padrão)
+                                     # testador de ponta a ponta contra a API no ar (649 checagens, só biblioteca padrão)
 ```
+
+O GitHub Actions (`.github/workflows/testes.yml`) roda os três (API, front e contratos) em todo push e pull request.
 
 Os testes cobrem:
 
@@ -416,15 +443,16 @@ Os testes cobrem:
   - consulta e execução concordando em sequências aleatórias;
   - e um teste de paridade que lê os `.sol` e confere códigos, motivos, ordem das regras e parâmetros.
 - **Auditoria:** gatilho recusa UPDATE e DELETE; adulteração quebra a cadeia; trilha sem dados pessoais; recusas registradas; âncora com nó RPC simulado.
-- **API e demo:** matriz de permissões (OWASP), modelo único de erro e OpenAPI, erro 500 sem stack trace, relógio, limite e limpeza de sandboxes, `DEMO_MODE`, `render.yaml` coerente, nenhuma dependência copyleft, e o **roteiro da demo executado passo a passo**.
-- **Invariantes:** 30 sequências × 60 ações aleatórias (guiadas e caóticas, incluindo recusas, arquivamento, busca ativa, relógio voltando e o mercado secundário), com as 11 invariantes conferidas **depois de cada ação** por um verificador independente. As 3 últimas são do mercado: ninguém fora da lista movimenta, tudo se conserva, e cada quinhão move cotas uma vez, junto com a execução. Na rede, o teste de invariantes do Foundry faz o mesmo com 128 rodadas × 60 ações. Para rodar mais: `INVARIANTES_SEQUENCIAS=300 pytest tests/test_invariantes.py`.
+- **API e demo:** matriz de permissões (OWASP), modelo único de erro e OpenAPI, erro 500 sem stack trace, relógio, limite e limpeza de sandboxes, **expiração do sandbox (`expira_em` e 410 em toda rota com `X-Sandbox`, vencido ou desconhecido, sem executar nem gravar nada)**, `DEMO_MODE`, `render.yaml` coerente, nenhuma dependência copyleft, e o **roteiro da demo executado passo a passo**.
+- **Tour e front:** as três jornadas inteiras pelo tour do servidor; passos em ordem, sem repetir e sem dois cliques simultâneos; limite por IP também no tour; o progresso sai junto com o sandbox; toda tabela com `sandbox_id` entra na limpeza; rótulos para todo estado e toda ação da trilha; a Chiara vê o caso e contesta; o "Estou bem" com caso aberto; condições com data em Brasília; código de acesso sem hífen.
+- **Invariantes:** 30 sequências × 60 ações aleatórias (guiadas e caóticas, incluindo recusas, arquivamento, busca ativa, relógio voltando e o mercado secundário), com as 12 invariantes conferidas **depois de cada ação** por um verificador independente. As invariantes 9 a 11 são do mercado; a 12 verifica a conservação da partilha: ninguém fora da lista movimenta, tudo se conserva, e cada quinhão move cotas uma vez, junto com a execução. Na rede, o teste de invariantes do Foundry faz o mesmo com 128 rodadas × 60 ações. Para rodar mais: `INVARIANTES_SEQUENCIAS=300 pytest tests/test_invariantes.py`.
 
 O verificador de invariantes também está na API: `GET /api/auditoria/invariantes`.
 
 **Testador externo (`api_tester.py`):**
 - Conta as histórias de verdade contra a API no ar (local ou no Render) e gera `report.md` e `report.json`.
 - Lê o `/openapi.json` e acusa qualquer rota que nenhum teste chamou.
-- Blocos: jornada, concorrência, contestação, titular, regras, segurança, validação de corpo em todas as rotas, auditoria, assessor, recusas, demo, roteiro e mercado secundário.
+- Blocos: jornada, concorrência, contestação, titular, regras, segurança, validação de corpo em todas as rotas, auditoria, assessor, recusas, demo, roteiro, mercado secundário e front (tour, rótulos e campos para as telas).
 - Suba a API com `SANDBOX_LIMITE_POR_HORA=1000` para ele poder criar vários sandboxes.
 
 ---
@@ -435,14 +463,16 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 
 | Tela | Rotas |
 |---|---|
-| Início da demo | `GET /api/demo/roteiro`, `POST /api/demo/sandbox`, `GET /api/demo/personas`, `GET /api/demo/relogio`, `POST /api/demo/relogio/avancar`, `POST /api/demo/relogio/voltar` |
+| Início da demo | `GET /api/demo/roteiro`, `POST /api/demo/sandbox`, `GET /api/demo/personas` (com `papel` e `tela_inicial`), `GET /api/demo/relogio`, `POST /api/demo/relogio/avancar`, `POST /api/demo/relogio/voltar`, `GET /api/demo/rotulos` |
+| Tour guiado | `POST /api/demo/roteiro/{jornada}/passos/{n}`, `GET /api/demo/roteiro/{jornada}/progresso` |
 | Minha sucessão (titular) | `GET /api/titular/sucessao`, `POST /api/titular/instrucoes`, `POST /api/titular/prova-de-vida` |
-| Comunicar falecimento | `POST /api/eventos`, `POST /api/casos/{id}/documentos` |
+| Comunicar falecimento e acompanhar protocolo | `POST /api/eventos`, `POST /api/casos/{id}/documentos`, `GET /api/meus-casos`, `GET /api/casos/{id}` |
 | Caixa de entrada | `GET /api/caixa-de-entrada` |
 | Assessor (busca ativa) | `GET /api/assessor/fila`, `POST /api/quinhoes/{id}/contatos`, `POST /api/sistema/busca-ativa` |
 | Portal do beneficiário | `POST /api/acesso`, `GET /api/quinhoes/{id}`, `POST .../identidade`, `POST .../documentos`, `GET .../simulacao`, `POST .../escolha` |
 | Acho que sou beneficiário | `POST /api/publico/sou-beneficiario` (responde sempre a mesma coisa) |
-| Guardião | `GET /api/casos/{id}`, `POST /api/casos/{id}/confirmacoes`, `POST /api/casos/{id}/recusas` |
+| Guardião | `GET /api/meus-casos`, `GET /api/casos/{id}`, `POST /api/casos/{id}/confirmacoes`, `POST /api/casos/{id}/recusas` |
+| Contestar | `GET /api/meus-casos` (`pode_contestar`, `prazo_contestacao`), `POST /api/casos/{id}/contestacoes` |
 | Analista | `GET /api/analista/fila`, `POST /api/quinhoes/{id}/revisao`, `POST /api/contestacoes/{id}/decisao`, `POST /api/casos/{id}/arquivamento` |
 | Executor | `GET /api/executor/fila` (com a lista de condições), `POST /api/quinhoes/{id}/executar` + `Idempotency-Key` |
 | Mercado secundário | `GET /api/mercado`, `GET /api/mercado/carteiras`, `GET /api/mercado/minha-carteira`, `GET /api/mercado/ofertas/{id}`, `GET /api/mercado/simulacao`, `POST /api/mercado/verificar`, `POST /api/mercado/transferencias`, `POST /api/mercado/ofertas`, `POST /api/mercado/ofertas/{id}/propostas`, `POST /api/mercado/propostas/{id}/aceite`, `POST /api/mercado/propostas/{id}/liquidacao`, `POST .../cancelamento`, `POST /api/mercado/carteiras/{endereco}/aprovacao` (analista), `GET /api/mercado/codigos` |
@@ -454,12 +484,46 @@ Cabeçalhos em toda chamada: `X-Sandbox` (vem de `POST /api/demo/sandbox`) e `X-
 
 ### Detalhes do contrato
 
+- **Tour guiado pelo servidor:** `POST /api/demo/roteiro/{jornada}/passos/{n}` executa o passo `n` chamando a própria rota do passo, com as mesmas permissões e regras de uma chamada normal, e confere o resultado com o `espera` do roteiro.
+  - **O passo 1 cria um sandbox novo** e devolve o id em `sandbox`; os passos seguintes usam esse id no `X-Sandbox`.
+  - A resposta traz:
+    - `passo` (com `tela`, a página do front, e `fala`);
+    - `resposta` (status e corpo);
+    - `confere` e `divergencias`;
+    - `variaveis` guardadas (`caso_id`, `codigo`, `quinhao`…);
+    - `proximo_passo`.
+  - Pular, repetir ou dois cliques ao mesmo tempo dão **409** com o `proximo` passo. Enquanto o passo roda, o servidor renova a trava a cada 10 s (batimento): um passo lento nunca é executado de novo por outro clique. Só a trava sem batimento há mais de 60 s (servidor caiu no meio) é liberada.
+  - **A jornada só avança quando o passo confere** com o roteiro. Um resultado inesperado (um 500, um 403 onde se esperava 200, um campo diferente) fica no histórico com as `divergencias`, `avancou` vem `false` e o próximo clique é no mesmo passo (ou recomece pelo passo 1).
+  - `GET /api/demo/roteiro/{jornada}/progresso` diz onde o visitante parou, para retomar depois de recarregar a página.
+  - O limite de sandboxes por IP vale também aqui.
+- **Rótulos:** `GET /api/demo/rotulos` dá nomes em português para estados (por máquina), ações da trilha (inclusive `recusado:<acao>`), documentos, saídas, condições de execução, itens e resultados do parecer, papéis, canais e jurisdições. Assim o front não precisa inventar nomes nem perder acentos.
+- **Meus casos:** `GET /api/meus-casos` lista os protocolos que a persona pode acompanhar:
+  - os que ela comunicou;
+  - os em que é guardiã da instrução congelada;
+  - **os em que é parte interessada**: beneficiária ou representante de qualquer versão, como a Chiara;
+  - todos, para o assessor.
+
+  Cada caso (`GET /api/casos/{id}`) traz:
+  - `minha_relacao`;
+  - `pode_contestar` (as mesmas condições da rota de contestação);
+  - `prazo_contestacao` (`aberto`, `ate` e `ate_brasilia`);
+  - `contestacao_alcance`.
+- **"Estou bem" do titular:** `GET /api/titular/sucessao` traz `caso_ativo` (`id`, `protocolo`, `estado`, `comunicado_em`) e `pode_provar_vida`. Ele é verdadeiro com alerta de inatividade **ou** com caso aberto (alarme falso), e falso depois de qualquer execução, quando a API recusa. O campo `prova_de_vida_motivo` diz qual dos dois.
+- **Personas:** cada uma vem com `papel`, o papel na história (ex.: "Representante legal do Luca"), e `tela_inicial`, a página do front por onde começa.
+- **Executor:** cada item de `condicoes` tem `condicao`, `nome` legível, `ok` e `detalhe`. O prazo vem em horário de Brasília (`01/01/2027 14:26 (Brasília)`) e também em ISO, em `prazo_fim`.
+- **Código de acesso:** o formato é `XX-XXXX` (ex.: `6C-E8BE`). A API aceita também minúsculas, espaços e sem o hífen.
+- **Expiração do sandbox:** `POST /api/demo/sandbox`, `GET /api/demo/relogio` e as rotas de avançar e voltar o relógio trazem `expira_em` (criação + `SANDBOX_TTL_HORAS`, no relógio real) e `ttl_horas`.
+  - Adiantar o relógio da demo para pular prazos não encurta a vida do sandbox.
+  - Toda rota com `X-Sandbox` confere o sandbox **antes** de fazer qualquer coisa. Vencido ou desconhecido, ela responde 410 `sandbox_expirado`, com `motivo` e `expirou_em`. Nada é executado, e nem a tentativa vai para a trilha.
+  - Antes disso, um `X-Sandbox` desconhecido podia devolver 200 com dados vazios, ou 500 no relógio.
+  - O portal trata o 410 criando outro sandbox.
 - **Instrução por beneficiário:** cada item de `indicacoes` em `POST /api/titular/instrucoes` aceita `observacao` (até 500 caracteres). Ela aparece no histórico do titular (`GET /api/titular/sucessao`) e, para o beneficiário ou o representante, em `GET /api/quinhoes/{id}` → `instrucao_do_titular`, **só depois da identidade verificada**. O texto nunca entra na trilha; só o hash da instrução o cobre.
 - **Canais de aviso (e-mail, SMS, WhatsApp):** cada indicação aceita `canais` (padrão `["email", "sms"]`). O aviso discreto, e o reenvio do código na busca ativa, saem pelos canais que o **titular** cadastrou, para o beneficiário ou para o representante do menor. Nos seeds, a Sofia recebe por WhatsApp e e-mail. A caixa simulada (`GET /api/caixa-de-entrada`) mostra o `canal` de cada mensagem.
-- **Guardião discorda do evento:** `POST /api/casos/{id}/recusas {motivo}`. O motivo só aparece para o analista, na fila. Para sair de `ANALISE_HUMANA`, o analista arquiva com `POST /api/casos/{id}/arquivamento {justificativa, documento_externo}` (caso `ARQUIVADO`) ou o titular prova que está vivo (caso `REVOGADO`). `GET /api/analista/fila` traz `recusas` e `impasses`; `GET /api/casos/{id}` traz `recusas` e `minha_manifestacao`.
+- **Guardião discorda do evento:** `POST /api/casos/{id}/recusas {motivo}`. O motivo só aparece para o analista, na fila. Para sair de `ANALISE_HUMANA`, o analista arquiva com `POST /api/casos/{id}/arquivamento {justificativa, documento_externo}` (caso `ARQUIVADO`) ou o titular prova que está vivo (caso `REVOGADO`). `GET /api/analista/fila` traz `recusas` e `impasses` (com `recusas`, `confirmacoes_feitas` e `necessarias`); `GET /api/casos/{id}` traz `recusas` e `minha_manifestacao`.
 - **Busca ativa:** roda dentro de `sincronizar()` (chamado ao avançar o relógio, escolher e executar) e na rota `POST /api/sistema/busca-ativa`. O assessor registra cada tentativa em `POST /api/quinhoes/{id}/contatos {canal, resultado, nota?}`; a trilha guarda canal e resultado, nunca a nota. `localizado` reenvia o código e conclui a busca; usar o código ou sair de `NOTIFICADO` também a conclui. O contato vem do representante, se o beneficiário for menor.
 - **Mercado secundário (ponte com o D-9):**
   - **Carteiras.** `GET /api/demo/personas` traz `carteira: {endereco, aprovada}` para cada persona cliente. Titulares e a investidora Inês começam aprovados. O Otto nunca fez cadastro. Os beneficiários entram na lista quando o cartório verifica a identidade deles; o menor nunca entra.
+  - **Painel.** `GET /api/mercado` traz `ofertas_abertas`; cada oferta traz `quantidade` e o mesmo valor em `cotas`.
   - **Venda do quinhão.** Ao escolher `venda_secundario` (`POST /api/quinhoes/{id}/escolha`), o cartório cria a oferta: `GET /api/quinhoes/{id}` → `oferta_no_mercado`, com `faixa` (piso, tela, referência) e `historico` de propostas. Quem compra propõe (`POST /api/mercado/ofertas/{id}/propostas {preco_por_cota_usd}`) e o beneficiário aceita (`POST /api/mercado/propostas/{id}/aceite`). A liquidação acontece na execução do quinhão, e os `detalhes` trazem o preço, o spread, a tarifa, o líquido e o comprador. Sem proposta aceita, a execução fica bloqueada com o motivo; o beneficiário pode mudar a escolha enquanto nada foi executado.
   - **Outras saídas.** Em portabilidade, custódia e resgate, `detalhes.movimento` traz os endereços e a referência do quinhão.
   - **Bloqueios.** São 422 `regra_violada` com `codigo_bloqueio` (o mesmo número do contrato), `regra: "mercado:<nome>"` e a mensagem em português com o próximo passo. A lista completa está em `GET /api/mercado/codigos`.
@@ -479,6 +543,7 @@ Toda resposta de erro tem o corpo `{"erro": codigo, "mensagem": texto em portugu
 | 409 | `transicao_invalida`, `ja_executado` | A ação não existe no estado atual |
 | 422 | `regra_violada` | Regra de negócio (vem com `regra`, às vezes `pendentes` ou `codigo_bloqueio`) |
 | 422 | `dados_invalidos` | Corpo ou cabeçalho fora do formato (vem com `campos`) |
+| 410 | `sandbox_expirado` | O `X-Sandbox` não vale mais: passou de `SANDBOX_TTL_HORAS` (`motivo: "expirado"`, com `expirou_em`) ou o servidor não o conhece, porque foi limpo ou a demo reiniciou (`motivo: "nao_encontrado"`). Nada é executado: crie outro sandbox |
 | 429 | `limite_excedido` | Muitas demos criadas pelo mesmo IP na última hora |
 | 500 | `erro_interno` | Falha inesperada: sem stack trace na resposta, com `referencia` para achar o erro no log |
 
@@ -487,7 +552,7 @@ Toda resposta de erro tem o corpo `{"erro": codigo, "mensagem": texto em portugu
 | Variável | Padrão | Efeito |
 |---|---|---|
 | `SANDBOX_LIMITE_POR_HORA` | `20` | Máximo de `POST /api/demo/sandbox` por IP por hora (429 `limite_excedido` acima disso) |
-| `SANDBOX_TTL_HORAS` | `24` | Sandboxes mais velhos que isso são apagados no startup e em `POST /api/sistema/limpar-sandboxes` |
+| `SANDBOX_TTL_HORAS` | `24` | Validade de cada sandbox. `POST /api/demo/sandbox` e `GET /api/demo/relogio` devolvem `expira_em`. Depois disso, toda rota com `X-Sandbox` responde 410 `sandbox_expirado`, e o sandbox é apagado no startup e em `POST /api/sistema/limpar-sandboxes` |
 | `SANDBOX_SAL` | aleatório por processo | Sal do hash do IP. O IP em si nunca é guardado |
 | `DEMO_MODE` | `1` | Com `1`, `POST /api/demo/simular-adulteracao` funciona (e fica marcado na trilha como simulação). Com qualquer outro valor, responde 403 |
 
@@ -501,8 +566,8 @@ O arquivo `render.yaml`, na raiz do repositório, já descreve o serviço: Pytho
 2. Confira o resumo (um serviço web, plano free) e clique em **Apply**. O primeiro build leva poucos minutos.
 3. Abra `https://<nome>.onrender.com/docs` e crie um sandbox (`POST /api/demo/sandbox`). Se `/api/saude` responder `{"ok": true}`, está no ar.
 4. **Cold start:** o plano free "dorme" depois de 15 minutos sem acesso, e o primeiro acesso leva cerca de 1 minuto. Durante a avaliação (05 a 07/12), configure um ping gratuito (UptimeRobot, cron-job.org ou similar) em `GET /api/saude` a cada 10 minutos.
-5. **Banco:** o SQLite do plano free é apagado a cada deploy ou reinício. Isso não atrapalha, porque cada visitante cria o próprio sandbox; um link de sandbox antigo só deixa de funcionar.
-6. **Front (P2):** se o build gerar `frontend/dist`, o FastAPI o serve na raiz. Nesse caso, o `buildCommand` passa a ser algo como `pip install -r requirements-ancora.txt && cd frontend && npm ci && npm run build`.
+5. **Banco:** o SQLite do plano free é apagado a cada deploy ou reinício. Isso não atrapalha, porque cada visitante cria o próprio sandbox. Um sandbox antigo passa a responder 410 `sandbox_expirado`, e o portal cria outro sozinho, sem repetir a operação.
+6. **Front (P2):** o portal é estático (HTML, CSS e JS sem build) e vai no repositório em `frontend/dist`; o FastAPI o serve na raiz. Não precisa mudar o `buildCommand`.
 7. **Âncora na Sepolia (opcional):** preencha `SEPOLIA_RPC_URL`, `ANCORA_PRIVATE_KEY` e `ANCORA_CONTRATO` em **Environment** no painel. Elas nunca vão para o repositório.
 
 As variáveis da demo (`DEMO_MODE`, `SANDBOX_*`) já vêm no `render.yaml`; `SANDBOX_SAL` é gerado pelo Render.
@@ -526,7 +591,7 @@ Rotas com o prefixo `/api`. Os testes ficam em `tests/`.
 | Motor de jurisdições com parecer justificado | `GET /quinhoes/{id}` (parecer), `POST /motor/simular`, `GET /regras` | `test_14` a `test_19`, `test_parecer_guarda_versoes_das_regras` |
 | Portabilidade ou resgate com penalidade calculada e explicada | `GET /quinhoes/{id}/simulacao`, `POST /quinhoes/{id}/escolha`, `POST /quinhoes/{id}/executar` | `test_penalidade_e_explicada`, `test_fluxo_completo_almeida`, `test_conta_da_venda_da_sofia…` |
 | Trilha: quem registrou, confirmou, quando, regra e execução | `GET /auditoria`, `GET /auditoria/verificar` | `test_26`, `test_toda_transicao_gera_evento…`, `test_trilha_sem_dados_pessoais`, `test_recusa_fica_registrada` |
-| Duas famílias em países diferentes, com menor, conflito e regra local que impede recebimento direto | `POST /demo/sandbox`, `GET /demo/personas`, `GET /demo/roteiro` | `test_21`, `test_22`, `test_14`, `test_cada_passo_do_roteiro_funciona_de_verdade` |
+| Duas famílias em países diferentes, com menor, conflito e regra local que impede recebimento direto | `POST /demo/sandbox`, `GET /demo/personas`, `GET /demo/roteiro`, `POST /demo/roteiro/{jornada}/passos/{n}` | `test_21`, `test_22`, `test_14`, `test_cada_passo_do_roteiro_funciona_de_verdade`, `test_jornada_inteira_pelo_tour_confere_em_todos_os_passos` |
 | Estados e transições explícitos, com testes | `GET /maquinas` | `test_toda_transicao_gera_evento…`, `test_27_nenhuma_transferencia_fora_das_regras` |
 | Confirmações concorrentes e revogação | (serviço) | `test_11`, `test_24`, `test_25`, `test_concorrente_*` (4 testes) |
 | Documento sobre o que o sistema resolve e o que depende da lei | — | [`docs/o-que-resolve.md`](docs/o-que-resolve.md) |
@@ -551,7 +616,7 @@ Rotas com o prefixo `/api`. Os testes ficam em `tests/`.
 | Guardiões substituíveis | `POST /titular/instrucoes` | `test_07_substituir_guardiao` |
 | Beneficiário menor | `POST /acesso` (representante) | `test_21`, `test_21b`, `test_menor_nao_vende` |
 | País novo sem reprogramar | `GET /regras/exemplo-C`, `POST /regras` | `test_20`, `test_jurisdicao_C_ao_vivo` |
-| Portabilidade e resgate ligados ao mercado secundário do D-9 | `GET /quinhoes/{id}/simulacao`, `POST /quinhoes/{id}/escolha` (`venda_secundario`), `/api/mercado/*`, `POST /quinhoes/{id}/executar` | `tests/test_mercado_secundario.py`, `test_mercado_regras.py`, `test_mercado_api.py`, `test_mercado_paridade.py`, `contracts/test/MercadoSecundario.t.sol`, `CotaLina.t.sol`, `RegistroCarteiras.t.sol`, `Invariantes.t.sol` |
+| Portabilidade e resgate ligados ao mercado secundário do D-9 (Interface de Sucessão) | grupo "interface de sucessão" no `/docs`: `POST /eventos`, `POST /quinhoes/{id}/identidade`, `POST /quinhoes/{id}/executar`, `POST /titular/prova-de-vida`, `POST /casos/{id}/arquivamento`; e `GET /quinhoes/{id}/simulacao`, `POST /quinhoes/{id}/escolha` (`venda_secundario`), `/api/mercado/*` | `contracts/test/InterfaceSucessao.t.sol`, `tests/test_mercado_secundario.py`, `test_mercado_regras.py`, `test_mercado_api.py`, `test_mercado_paridade.py`, `contracts/test/MercadoSecundario.t.sol`, `CotaLina.t.sol`, `RegistroCarteiras.t.sol`, `Invariantes.t.sol` |
 | Testes que provam que nenhuma transferência acontece fora das regras | `GET /auditoria/invariantes` | `test_27`, `test_27b`, `test_27c`, `contracts/test/Invariantes.t.sol` |
 | Rede de teste (tag do desafio) | `GET /auditoria/ancora`, `POST /auditoria/ancorar`, `contracts/demo/demo-rede-de-teste.sh` | `tests/test_ancora.py`, `contracts/test/*.t.sol` |
 
@@ -580,7 +645,7 @@ Detalhes em [`docs/o-que-resolve.md`](docs/o-que-resolve.md).
 - **Documentos, emissores, custodiantes e canais de mensagem são simulados.** Não há integração com cartórios, registros civis, bancos, e-mail, SMS ou WhatsApp reais: tudo cai na caixa de entrada simulada.
 - **Demo temporária.** O banco SQLite do plano gratuito do Render é apagado a cada reinício, e os sandboxes expiram em 24 horas. O relógio da demo nunca volta para antes de um registro já feito.
 - **Âncora opcional.** Só funciona com o contrato implantado na Sepolia e as variáveis configuradas. A ancoragem é sob demanda, não automática.
-- 🔧 **PREENCHER:** o que mais não ficar pronto até a entrega (por exemplo, telas do front).
+- **Contas do portal só no navegador.** As contas de teste e as criadas com e-mail ficam no navegador de quem usa a demo (senha com PBKDF2 e sal). Não é autenticação de servidor: o que vale é a permissão conferida pela API a cada ação.
 
 ## Dependências e licenças
 
@@ -596,7 +661,8 @@ Só licenças permissivas, nada copyleft (sem GPL, LGPL, AGPL ou MPL). A lista c
 | Foundry (ferramenta do contrato) | MIT / Apache-2.0 |
 | OpenZeppelin Contracts 5.1 (copiados em `contracts/lib`) | MIT |
 | forge-std 1.9.4 (copiado em `contracts/lib`, usado sob MIT) | MIT ou Apache-2.0 |
-| React, Vite, TypeScript*, Tailwind CSS (front) | MIT (*TypeScript: Apache-2.0) |
+| Front (HTML, CSS e JavaScript próprios, sem dependências nem build) | MIT (este repositório) |
+| Fontes DM Sans e Manrope (carregadas do Google Fonts, não copiadas) | SIL Open Font License 1.1 |
 | Mascote Lina | Uso conforme orientações do Hacklab Glina |
 
 Os testes da API **não** usam `httpx`, porque ele depende do `certifi` (MPL-2.0). No lugar dele, usam um cliente ASGI próprio, só com a biblioteca padrão (`tests/cliente.py`).

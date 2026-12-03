@@ -91,5 +91,5 @@ def test_antes_da_identidade_nada_de_patrimonio(api):
 
 def test_pagina_publica_nunca_confirma(api):
     r = api["c"].post("/api/publico/sou-beneficiario", json={"nome": "Sofia Almeida", "data_nascimento": "1992-05-20"})
-    r2 = api["c"].post("/api/publico/sou-beneficiario", json={"nome": "Ninguém", "data_nascimento": "2000-01-01"})
+    r2 = api["c"].post("/api/publico/sou-beneficiario", json={"nome": "Fulano de Tal", "data_nascimento": "2000-01-01"})
     assert r.json() == r2.json()

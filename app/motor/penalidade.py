@@ -34,6 +34,11 @@ def usd(v: float) -> str:
     return "US$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def num(v: int) -> str:
+    """Inteiro com ponto de milhar: 3000 -> '3.000'."""
+    return f"{v:,}".replace(",", ".")
+
+
 def pct(v: float) -> str:
     return f"{v:.2f}".rstrip("0").rstrip(".").replace(".", ",") + "%"
 
@@ -96,7 +101,7 @@ def calcular(saida: str, cotas: int, data_aplicacao: date, hoje: date, est: Estr
                 f"No mercado secundário, fechado às carteiras aprovadas, o preço fica entre o piso e a cotação de "
                 f"tela. O piso é o valor de resgate de hoje: {usd(_q(c(tela)))} × (1 − {pct(_q(Decimal(pen_bps) / 100))} "
                 f"de penalidade que falta) = {usd(_q(c(piso)))}. A referência é o meio da faixa, {usd(_q(c(ref)))}: "
-                f"você e quem compra dividem a penalidade evitada. {cotas} cotas × {usd(_q(c(ref)))} = "
+                f"você e quem compra dividem a penalidade evitada. {num(cotas)} cotas × {usd(_q(c(ref)))} = "
                 f"{usd(_q(c(bruto_v)))}; menos o spread de {pct(_q(Decimal(par.spread_bps) / 100))} da estrutura "
                 f"({usd(_q(c(spread)))}) e a tarifa de {usd(_q(c(tarifa_v)))} = {usd(_q(c(liquido)))}. O preço final "
                 f"é o da proposta que você aceitar. Quem compra herda os {restantes} meses de carência. FICTÍCIO; "
@@ -108,7 +113,7 @@ def calcular(saida: str, cotas: int, data_aplicacao: date, hoje: date, est: Estr
         "penalidade_usd": 0.0,
         "liquido_usd": None,
         "explicacao": (
-            f"Você recebe as {cotas} cotas ({usd(_q(bruto))} hoje) sem penalidade, paga a tarifa de "
+            f"Você recebe as {num(cotas)} cotas ({usd(_q(bruto))} hoje) sem penalidade, paga a tarifa de "
             f"{usd(_q(tarifa))} e herda {restantes} meses de carência. Depois disso, o resgate sai sem penalidade."
         ),
     }

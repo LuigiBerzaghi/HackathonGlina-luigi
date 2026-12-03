@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_validator, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -119,11 +119,37 @@ def ler_yaml(texto: str) -> Regra:
     try:
         dados = yaml.safe_load(texto)
     except yaml.YAMLError as e:
-        raise RegraViolada(f"YAML inválido: {e}") from e
+        linha = getattr(getattr(e, "problem_mark", None), "line", None)
+        onde = f" (perto da linha {linha + 1})" if linha is not None else ""
+        raise RegraViolada(f"O texto não é um YAML válido{onde}. Confira a indentação e os dois-pontos.",
+                           regra="regra_yaml") from None
+    if not isinstance(dados, dict):
+        raise RegraViolada("A regra precisa ser um mapa YAML, com um campo por linha (por exemplo "
+                           "\"jurisdicao: C\", \"nome: Cora\", \"versao: ...\"). Use \"Carregar exemplo de Cora\" "
+                           "como modelo.", regra="regra_yaml")
     try:
         return Regra(**dados)
-    except Exception as e:  # pydantic.ValidationError
-        raise RegraViolada(f"Regra fora do formato esperado: {e}") from e
+    except ValidationError as e:
+        problemas = [f"{'.'.join(str(p) for p in err.get('loc', ())) or 'regra'}: {_problema(err)}"
+                     for err in e.errors()[:3]]
+        mais = len(e.errors()) - len(problemas)
+        raise RegraViolada("A regra está fora do formato esperado. " + "; ".join(problemas)
+                           + (f" (e mais {mais})." if mais > 0 else "."), regra="regra_formato",
+                           campos=problemas) from None
+    except TypeError:
+        raise RegraViolada("A regra está fora do formato esperado. Use \"Carregar exemplo de Cora\" como modelo.",
+                           regra="regra_formato") from None
+
+
+def _problema(err: dict) -> str:
+    """Mensagem curta em português para um erro de validação da regra."""
+    tipo = err.get("type", "")
+    return {"missing": "campo obrigatório ausente", "extra_forbidden": "campo desconhecido",
+            "int_parsing": "precisa ser um número inteiro", "float_parsing": "precisa ser um número",
+            "literal_error": "valor fora das opções permitidas", "dict_type": "precisa ser um mapa",
+            "list_type": "precisa ser uma lista", "string_type": "precisa ser um texto",
+            "date_from_datetime_parsing": "precisa ser uma data AAAA-MM-DD",
+            "date_parsing": "precisa ser uma data AAAA-MM-DD"}.get(tipo, err.get("msg", "valor inválido"))
 
 
 def regras_padrao() -> list[Regra]:

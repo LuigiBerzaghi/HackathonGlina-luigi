@@ -5,7 +5,8 @@ Tudo é FICTÍCIO e só roda em **rede de teste**. Nenhum dado pessoal vai para 
 | Contrato | Para quê |
 |---|---|
 | `RegistroCarteiras.sol` | A lista de aprovados: cada carteira é um endereço com um **sim** ou um **não**, e mais nada. Só o `GESTOR_ROLE` mexe (AccessControl da OpenZeppelin). |
-| `CotaLina.sol` | A cota tokenizada da Lina Global. É um ERC-20 permissionado, inspirado no ERC-3643: toda transferência confere as 8 regras abaixo. Tem as funções do cartório para a sucessão. |
+| `ISucessao.sol` | A **Interface de Sucessão**: as chamadas do cartório para a cota (abrir e encerrar a sucessão, transferir ou resgatar o quinhão). Qualquer cota permissionada que a implemente se liga ao cartório. Explicação em [`docs/interface-sucessao.md`](../docs/interface-sucessao.md). |
+| `CotaLina.sol` | A cota tokenizada da Lina Global. É um ERC-20 permissionado, inspirado no ERC-3643: toda transferência confere as 8 regras abaixo. É a implementação de referência da `ISucessao` e a anuncia pelo ERC-165. |
 | `DolarTeste.sol` | Dólar tokenizado de teste (2 casas), que só circula entre carteiras aprovadas. É a moeda do mercado. |
 | `MercadoSecundario.sol` | Oferta → proposta → aceite → liquidação, com histórico. Inclui a regra de preço (cotação de tela, spread da estrutura e penalidade de saída antecipada) e as ofertas de sucessão feitas pelo cartório. |
 | `Bloqueios.sol` | Os códigos de bloqueio e os motivos em português (estilo ERC-1404). O backend usa os mesmos (`app/motor/mercado.py`). |
@@ -33,7 +34,7 @@ São checadas nesta ordem; o primeiro bloqueio é o informado, com código e mot
 ```bash
 curl -L https://foundry.paradigm.xyz | bash && foundryup   # instala o forge
 cd contracts
-forge test                 # 86 testes
+forge test                 # 90 testes
 forge test --gas-report    # custo de gás por função
 ```
 
@@ -42,6 +43,7 @@ As dependências (OpenZeppelin 5.1.0 e forge-std 1.9.4, licença MIT) estão cop
 | Arquivo | O que prova |
 |---|---|
 | `test/RegistroCarteiras.t.sol` | Só o gestor aprova; o cartório não mexe na lista; o storage guarda só um bit por carteira |
+| `test/InterfaceSucessao.t.sol` | Uma sucessão inteira chamando só a interface (aprovar, abrir, transferir, resgatar, encerrar); eventos; ERC-165; ninguém sem o papel de cartório usa a interface |
 | `test/CotaLina.t.sol` | Cada regra com um teste que **permite** e um que **bloqueia** (código e motivo); sucessão só pelo cartório, com as duas carteiras aprovadas e a referência usada uma vez; fuzz: a consulta e a execução sempre concordam |
 | `test/MercadoSecundario.t.sol` | O exemplo da Sofia de ponta a ponta (US$ 28.947,50 contra US$ 28.490,00 no resgate); piso, teto e cotação vencida; quem pode aceitar, liquidar e cancelar; fuzz: conservação de valor, nenhuma arbitragem comprando e resgatando, preço fora da faixa sempre bloqueado |
 | `test/Invariantes.t.sol` | Ações aleatórias (128 rodadas × 60): ninguém fora da lista movimenta; o titular em sucessão só se move pelo cartório; cada quinhão executa uma vez; o preço fica sempre na faixa; a concentração é respeitada; tudo se conserva; as reservas ficam cobertas |

@@ -57,12 +57,12 @@ def test_duas_recusas_tornam_k_impossivel_e_o_caso_vai_para_analise_humana(demo)
     _recusar(demo, "rui", cid)
     assert demo.estado(Caso, cid) == "ANALISE_HUMANA"
     e = demo.recusa("helena", lambda s, a: c.confirmar_evento(s, demo.sb, a, cid), TransicaoInvalida)
-    assert "ANALISE_HUMANA" in e.mensagem
+    assert "em análise humana" in e.mensagem and "ANALISE_HUMANA" not in e.mensagem  # rótulo, não código cru
     with demo.s() as s:
         assert s.scalar(select(func.count()).select_from(Quinhao).where(Quinhao.caso_id == cid)) == 0
         fila = consultas.fila_analista(s, demo.sb, c.pessoa(s, demo.sb, "ana"))
         assert fila["impasses"] == [{"caso_id": cid, "protocolo": s.get(Caso, cid).protocolo,
-                                     "recusas": 2, "necessarias": 2}]
+                                     "recusas": 2, "confirmacoes_feitas": 0, "necessarias": 2}]
 
 
 def test_analista_arquiva_o_impasse_citando_documento_externo(demo):

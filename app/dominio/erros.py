@@ -43,3 +43,10 @@ class JaExecutado(ErroDominio):
 class LimiteExcedido(ErroDominio):
     status = 429
     codigo = "limite_excedido"
+
+
+class SandboxExpirado(ErroDominio):
+    """O X-Sandbox não vale mais: passou do prazo (SANDBOX_TTL_HORAS) ou o servidor não o conhece (foi limpo,
+    ou a demo reiniciou e o banco efêmero do Render começou do zero). Nada é executado: crie outro sandbox."""
+    status = 410
+    codigo = "sandbox_expirado"

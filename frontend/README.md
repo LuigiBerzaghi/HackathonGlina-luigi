@@ -30,4 +30,12 @@ cp frontend/src/app.js frontend/dist/app.js
 
 ## Limitações e auditoria
 
-A demonstração é acessível pelo botão **Entrar no sandbox**, sem login. X-Sandbox e X-Persona não são autenticação real; as contas locais não alteram isso. Em produção seria necessário código de uso único, verificação de identidade e autorização no servidor. A ação de adulteração é exclusiva do sandbox na interface e depende de DEMO_MODE na API. Consulte [AUDITORIA.md](AUDITORIA.md) para limitações de expiração e validação.
+A demonstração não exige cadastro: **"Experimentar agora"** na página inicial abre o sandbox com contas de teste e jornadas guiadas. O portal usa e-mail e senha locais. X-Sandbox e X-Persona não são autenticação real; as contas locais não alteram isso. Em produção seria necessário código de uso único, verificação de identidade e autorização no servidor. A ação de adulteração é exclusiva do sandbox na interface e depende de DEMO_MODE na API. Veja [AUDITORIA.md](AUDITORIA.md).
+
+## Testes
+
+```bash
+node frontend/tests/startup.mjs     # regressão com DOM e API simulados
+```
+
+Ao mudar `src/`, copie para `dist/` e suba o `?v=` do `index.html` (cache do navegador). O CI (`.github/workflows/testes.yml`) falha se `dist/` estiver diferente de `src/`.

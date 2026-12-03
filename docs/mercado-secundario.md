@@ -15,7 +15,7 @@ Este documento mostra como fizemos cada parte.
 | Dólar tokenizado de teste | `contracts/src/DolarTeste.sol` | `Carteira.centavos`, `mercado.mover_dolares` |
 | Oferta, proposta, aceite e liquidação | `contracts/src/MercadoSecundario.sol` | `mercado.ofertar/propor/aceitar/liquidar` |
 | Códigos e motivos em português | `contracts/src/Bloqueios.sol` | `motor/mercado.py` (o mesmo texto) |
-| Testes | `contracts/test/*.t.sol` (86 testes, com fuzz e invariantes) | `tests/test_mercado_*.py` e `test_invariantes.py` |
+| Testes | `contracts/test/*.t.sol` (90 testes, com fuzz e invariantes) | `tests/test_mercado_*.py` e `test_invariantes.py` |
 
 O backend é o **espelho** dos contratos para a demo sem carteira: mesmos códigos, mesma ordem de checagem, mesmos motivos e mesmos parâmetros. O teste `tests/test_mercado_paridade.py` lê os arquivos `.sol` e falha se um lado mudar sem o outro.
 
@@ -146,7 +146,8 @@ O cartório não mexe na lista, e o gestor não executa sucessão. Os parâmetro
 
 ## Testes: cada regra bloqueia e permite
 
-- **Foundry, 86 testes** (`cd contracts && forge test`):
+- **Foundry, 90 testes** (`cd contracts && forge test`):
+  - a **Interface de Sucessão** (`ISucessao`, [`interface-sucessao.md`](interface-sucessao.md)): uma sucessão inteira chamando só a interface, o anúncio pelo ERC-165 e nenhum atalho de permissão;
   - por regra, um teste que permite e um que bloqueia, conferindo o código e o motivo;
   - o exemplo numérico de ponta a ponta;
   - **fuzz**:
