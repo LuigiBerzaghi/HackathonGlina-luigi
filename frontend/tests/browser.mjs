@@ -170,6 +170,28 @@ try {
   await page.getByRole('button',{name:'Salvar nova versão'}).click();
   await visible(page.locator('.data-row').filter({hasText:'Maria Exemplo'}).first());
   const portalId = await page.evaluate(()=>sessionStorage.getItem('cd.sandbox'));
+  await page.locator('[data-form="ownerInvite"] button[type="submit"]').click();
+  await visible(page.locator('#ownerInviteResult #inviteValue'));
+  const beneficiaryInvite = await page.locator('#ownerInviteResult #inviteValue').inputValue();
+  const beneficiaryContext = await browser.newContext({viewport:{width:390,height:844}});
+  try {
+    const beneficiaryPage = await beneficiaryContext.newPage();
+    await beneficiaryPage.goto(base);
+    await beneficiaryPage.locator('#enterPortal').click();
+    await beneficiaryPage.getByRole('button',{name:'Criar conta',exact:true}).click();
+    await beneficiaryPage.locator('#loginEmail').fill('maria@exemplo.test');
+    await beneficiaryPage.locator('#loginPassword').fill('senha-de-teste');
+    await beneficiaryPage.locator('#confirmPassword').fill('senha-de-teste');
+    await beneficiaryPage.locator('#invite').fill(beneficiaryInvite);
+    await beneficiaryPage.locator('[data-form="portalRegister"] button[type="submit"]').click();
+    await visible(beneficiaryPage.locator('[data-action="enterArea:citizen"]'));
+    assert.equal(await beneficiaryPage.evaluate(()=>sessionStorage.getItem('cd.sandbox')),portalId);
+    await beneficiaryPage.reload();
+    await visible(beneficiaryPage.locator('[data-action="enterArea:citizen"]'));
+    await beneficiaryPage.locator('[data-action="enterArea:citizen"]').click();
+    await visible(beneficiaryPage.locator('#portalAccount'));
+    assert.match(await beneficiaryPage.locator('#portalAccount').innerText(),/Maria Exemplo/);
+  } finally { await beneficiaryContext.close(); }
   await openSandboxFromHeader(page);
   await visible(page.locator('#demoAccount'));
   assert.notEqual(await page.evaluate(()=>sessionStorage.getItem('cd.sandbox')),portalId);
