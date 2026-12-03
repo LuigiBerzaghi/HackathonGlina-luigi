@@ -162,7 +162,11 @@ try {
   await firstRow.getByLabel('Número do documento').fill('RG-123456');
   await firstRow.getByLabel('Data de nascimento').fill('1990-01-01');
   await firstRow.getByLabel('Jurisdição de residência').selectOption('A');
+  await firstRow.getByRole('button',{name:'WhatsApp',exact:true}).click();
   await firstRow.getByLabel('Telefone com DDD').fill('+55 11 90000-0000');
+  await firstRow.getByRole('button',{name:'E-mail',exact:true}).click();
+  await firstRow.getByLabel('E-mail',{exact:true}).fill('maria@exemplo.test');
+  assert.equal(await firstRow.getByLabel('Telefone com DDD').inputValue(),'+55 11 90000-0000');
   await page.getByRole('button',{name:'Salvar nova versão'}).click();
   await visible(page.locator('.data-row').filter({hasText:'Maria Exemplo'}).first());
   const portalId = await page.evaluate(()=>sessionStorage.getItem('cd.sandbox'));

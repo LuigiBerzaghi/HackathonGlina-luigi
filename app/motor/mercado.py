@@ -216,15 +216,14 @@ def liquidacao(preco_centavos: int, quantidade: int, spread_bps: int, tarifa_cen
     return bruto, spread, tarifa_centavos, liquido
 
 
-def cotas_minimas(preco_centavos: int, spread_bps: int, tarifa_centavos: int, limite: int = 1_000_000) -> int:
-    """Menor quantidade de cotas cujo valor, a esse preço por cota, cobre spread e tarifa (líquido > 0).
-    Devolve 0 se nem `limite` cotas bastam (preço zero, por exemplo)."""
-    if preco_centavos <= 0:
+def cotas_minimas(preco_centavos: int, spread_bps: int, tarifa_centavos: int, limite: int | None = None) -> int:
+    """Menor quantidade com líquido positivo; 0 se inviável ou acima de um limite explícito."""
+    # bruto - floor(bruto * spread / 10000) = ceil(bruto * (10000 - spread) / 10000).
+    # O líquido é positivo exatamente quando bruto * (10000 - spread) > tarifa * 10000.
+    if preco_centavos <= 0 or not 0 <= spread_bps < 10_000 or tarifa_centavos < 0:
         return 0
-    for q in range(1, limite + 1):
-        if liquidacao(preco_centavos, q, spread_bps, tarifa_centavos)[3] > 0:
-            return q
-    return 0
+    minimo = tarifa_centavos * 10_000 // (preco_centavos * (10_000 - spread_bps)) + 1
+    return minimo if limite is None or minimo <= limite else 0
 
 
 def checar_preco(preco_centavos: int, piso: int, teto: int) -> Bloqueio | None:

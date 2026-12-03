@@ -499,7 +499,11 @@ def publicar(corpo: InstrucaoIn, request: Request, sb: str = SB, persona: str = 
             ):
                 chave = indicacao["representante"] or indicacao["beneficiario"]
                 dados = cartorio.pessoa(s, sb, chave)
-                indicacao["canais"] = (["email"] if dados.email else []) + (["sms"] if dados.telefone else [])
+                disponiveis = (["email"] if dados.email else []) + (["sms", "whatsapp"] if dados.telefone else [])
+                canais = list(dict.fromkeys(c for c in item.canais if c in disponiveis))
+                if not canais:
+                    raise RegraViolada("Escolha um canal de aviso compatível com o contato do destinatário.")
+                indicacao["canais"] = canais
             indicacoes.append(indicacao)
         guardioes = [_resolver_indicado(s, sb, g) for g in corpo.guardioes]
         inst = cartorio.publicar_instrucao(s, sb, a, indicacoes, guardioes, corpo.observacao)

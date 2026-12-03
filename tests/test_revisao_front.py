@@ -281,6 +281,13 @@ def test_indicacao_por_documento_e_contato(api):
     assert resultado.json()["indicacoes"][0]["canais"] == ["sms"]
     assert resultado.json()["guardioes"][-1].startswith("ind-")
     assert api.post(url, headers=headers, json=corpo).json()["indicacoes"] == resultado.json()["indicacoes"]
+    corpo["indicacoes"][0]["canais"] = ["whatsapp"]
+    whatsapp = api.post(url, headers=headers, json=corpo)
+    assert whatsapp.status_code == 200, whatsapp.text
+    assert whatsapp.json()["indicacoes"][0]["canais"] == ["whatsapp"]
+    corpo["indicacoes"][0]["canais"] = ["email"]
+    assert api.post(url, headers=headers, json=corpo).status_code == 422
+    corpo["indicacoes"][0]["canais"] = ["sms"]
     corpo["guardioes"][-1] = dados
     assert api.post(url, headers=headers, json=corpo).status_code == 422
 

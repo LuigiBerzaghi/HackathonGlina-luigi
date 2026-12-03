@@ -299,11 +299,11 @@ def _minimo_de_cotas(sessao: Session, sb: str, vendedor: Carteira) -> int:
 
 
 def _exigir_venda_cobre_custos(sessao: Session, sb: str, vendedor: Carteira, quantidade: int) -> None:
-    """Oferta comum: se nem no piso da faixa o valor cobre spread e tarifa, nenhuma proposta válida seria possível
+    """Oferta comum: a venda deve cobrir spread e tarifa mesmo no piso da faixa
     (código 27 na proposta). Recusa já na oferta e diz o mínimo. Não vale para a oferta de sucessão: o quinhão
     é o que é, e o cartório não escolhe o tamanho."""
     minimo = _minimo_de_cotas(sessao, sb, vendedor)
-    if quantidade < minimo:
+    if minimo == 0 or quantidade < minimo:
         bloquear(m.bloqueio(m.VALOR_MENOR_QUE_CUSTOS), minimo_cotas=minimo, quantidade=quantidade)
 
 

@@ -75,6 +75,15 @@ def test_cotas_minimas_cobrem_spread_e_tarifa():
     assert m.cotas_minimas(920, 100, 1000) == 2
     assert m.liquidacao(1000, 1, 100, 1000)[3] == 0 and m.liquidacao(1000, 2, 100, 1000)[3] > 0
     assert m.cotas_minimas(0, 100, 1000) == 0
+    assert m.cotas_minimas(1000, 10_000, 0) == 0
+    assert m.cotas_minimas(1, 0, 1_000_000) == 1_000_001
+    assert m.cotas_minimas(1, 0, 1_000_000, limite=1_000_000) == 0
+    for preco in (1, 9, 920, 1000):
+        for spread in (0, 100, 9999):
+            for tarifa in (0, 1, 1000):
+                q = m.cotas_minimas(preco, spread, tarifa)
+                assert m.liquidacao(preco, q, spread, tarifa)[3] > 0
+                assert m.liquidacao(preco, q - 1, spread, tarifa)[3] == 0
 
 
 def test_mesmas_contas_do_exemplo_numerico():

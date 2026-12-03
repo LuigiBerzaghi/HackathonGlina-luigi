@@ -902,10 +902,11 @@
       <label class="field">Data de nascimento<input name="data_nascimento" type="date" required></label>
       <label class="field">Jurisdição de residência<select name="jurisdicao" required><option value="">Selecione</option>${options}</select></label>
       <div class="field full contact-picker" data-contact>
-        <span class="field-label" id="contact-label-${role}">Como avisar esta pessoa (contato fictício)</span>
-        <div class="contact-tabs" role="group" aria-labelledby="contact-label-${role}">
-          <button type="button" class="contact-tab" data-action="contactChannel:sms" data-contact-tab="sms" aria-pressed="false">SMS</button>
-          <button type="button" class="contact-tab" data-action="contactChannel:whatsapp" data-contact-tab="whatsapp" aria-pressed="false">WhatsApp</button>
+        <span class="field-label">${role === 'guardian' ? 'Contato fictício' : 'Como avisar esta pessoa (contato fictício)'}</span>
+        <small>Escolha um ou mais canais. Você pode informar e-mail e telefone.</small>
+        <div class="contact-tabs" role="group" aria-label="Canais de contato">
+          <button type="button" class="contact-tab" data-action="contactChannel:sms" data-contact-tab="sms" aria-pressed="false">${role === 'guardian' ? 'Telefone' : 'SMS'}</button>
+          ${role === 'guardian' ? '' : '<button type="button" class="contact-tab" data-action="contactChannel:whatsapp" data-contact-tab="whatsapp" aria-pressed="false">WhatsApp</button>'}
           <button type="button" class="contact-tab" data-action="contactChannel:email" data-contact-tab="email" aria-pressed="false">E-mail</button>
         </div>
         <label class="field" data-contact-field="email" hidden><span data-contact-label>E-mail</span><input type="email" name="email" maxlength="120" placeholder="nome@exemplo.com" disabled></label>
@@ -913,29 +914,34 @@
       </div>
     </div>`;
   }
+  function selectedContactChannels(section) {
+    return $$('[data-contact-tab][aria-pressed="true"]', section).map(b => b.dataset.contactTab);
+  }
   function setContactChannel(section, canal) {
+    if (!section) return;
+    const tab = $$('[data-contact-tab]', section).find(b => b.dataset.contactTab === canal);
+    if (!tab) return;
+    const active = tab.getAttribute('aria-pressed') !== 'true';
+    tab.setAttribute('aria-pressed', String(active));
+    tab.classList.toggle('selected', active);
+    const channels = selectedContactChannels(section);
     const kind = canal === 'email' ? 'email' : 'telefone';
-    section.querySelectorAll('[data-contact-tab]').forEach(b => {
-      const on = b.dataset.contactTab === canal;
-      b.setAttribute('aria-pressed', String(on));
-      b.classList.toggle('selected', on);
-    });
-    section.querySelectorAll('[data-contact-field]').forEach(f => {
-      const on = f.dataset.contactField === kind, input = f.querySelector('input');
+    $$('[data-contact-field]', section).forEach(f => {
+      const on = f.dataset.contactField === 'email' ? channels.includes('email') : channels.some(c => c === 'sms' || c === 'whatsapp');
+      const input = f.querySelector('input');
       f.hidden = !on;
       input.disabled = !on;
       input.required = on;
-      if (!on) input.value = '';
+      // Preserve draft values if the user temporarily deselects a channel.
     });
-    const label = section.querySelector('[data-contact-field="telefone"] [data-contact-label]');
-    if (label) label.textContent = canal === 'whatsapp' ? 'WhatsApp com DDD' : 'Celular com DDD (SMS)';
-    section.querySelector(`[data-contact-field="${kind}"] input`).focus();
+    if (active) section.querySelector(`[data-contact-field="${kind}"] input`).focus();
   }
+
 
   function readIndicatedPerson(container, role) {
     const section = container.querySelector(`[data-person][data-role="${role}"]`);
     if (section.dataset.key) return section.dataset.key;
-    const person = Object.fromEntries(Array.from(section.querySelectorAll('[name]'), el=>[el.name,el.value.trim()]));
+    const person = Object.fromEntries(Array.from(section.querySelectorAll('[name]:not(:disabled)'), el=>[el.name,el.value.trim()]));
     if (!person.email && !person.telefone) {
       section.querySelector('[data-contact-tab]').focus();
       throw new Error('Escolha SMS, WhatsApp ou e-mail e informe o contato de ' + (person.nome || 'cada pessoa') + '.');
@@ -1320,17 +1326,16 @@
   function offerLimits(market, wallet) {
     const par = market.parametros || {}, f = wallet.carencia || {};
     const piso = Number(f.piso_centavos) || 0;
-    const bps = Math.round((par.spread_percentual || 0) * 100), tarifa = Math.round((par.tarifa_usd || 0) * 100);
     const max = Math.max(Number(wallet.livre) || 0, 0);
-    let min = 1;
-    while (piso && min < 1000000) { const bruto = piso * min; if (bruto > Math.floor(bruto * bps / 10000) + tarifa) break; min++; }
-    if (Number.isInteger(wallet.oferta_minima_cotas) && wallet.oferta_minima_cotas > 0) min = wallet.oferta_minima_cotas;
+    // The backend is authoritative, including zero (no economically viable offer).
+    const min = Number.isSafeInteger(wallet.oferta_minima_cotas) && wallet.oferta_minima_cotas > 0 ? wallet.oferta_minima_cotas : 0;
     let motivo = '';
     const dias = Number(wallet.dias_de_permanencia_faltando) || 0;
     if (!wallet.aprovada) motivo = 'Sua carteira não está aprovada: só carteiras aprovadas podem ofertar.';
     else if (wallet.em_sucessao) motivo = 'Sua carteira está em sucessão: só o cartório movimenta as cotas.';
     else if (dias > 0) motivo = `Faltam ${dias} dia(s) de permanência mínima: ainda não é possível ofertar.`;
     else if (max < 1) motivo = 'Você não tem cotas livres para ofertar.';
+    else if (min === 0) motivo = 'Não há quantidade mínima viável para ofertar nas condições atuais. Atualize a página ou tente mais tarde.';
     else if (max < min) motivo = `Você tem ${max} cota(s) livre(s), e o mínimo para a venda cobrir o spread e a tarifa agora é ${min}.`;
     return { min, max, piso, spread: par.spread_percentual, tarifa: par.tarifa_usd, motivo };
   }
@@ -1342,9 +1347,9 @@
     const warn = wallet && !wallet.aprovada ? `<div class="notice warning"><span class="notice-icon">!</span><div><strong>Sua carteira não está aprovada.</strong> Você pode tentar comprar: o sistema vai recusar e mostrar o motivo (o mesmo código de bloqueio do contrato). Só carteiras da lista de aprovados negociam.</div></div>` : '';
     const own=wallet?`<div class="card"><div class="card-head"><div><h2>Minha carteira · ${esc(cleanName(personName(state.persona)))}</h2><p>${copyChip(wallet.endereco)}</p></div>${badge(wallet.aprovada?'Carteira aprovada':'Não aprovada',wallet.aprovada?'success':'danger')}</div><div class="data-row"><span>Cotas livres</span><strong>${fmtNum(wallet.livre)}</strong></div><div class="data-row"><span>Reservadas em ofertas</span><strong>${fmtNum(wallet.reservado_em_ofertas)}</strong></div><div class="data-row"><span>Saldo em dólares de teste</span><strong>${fmtUsd(wallet.dolares_usd)}</strong></div><h3>Movimentos</h3>${movements||'<p class="muted small">Sem movimentos.</p>'}</div>`:'';
     const lim=wallet?offerLimits(market,wallet):null;
-    const offerInfo=lim?(lim.motivo?`<p class="help-text offer-limits offer-blocked" role="alert">${esc(lim.motivo)}</p>`:`<p class="help-text offer-limits">Agora você pode ofertar de <strong>${fmtNum(lim.min)}</strong> a <strong>${fmtNum(lim.max)}</strong> cotas. Mínimo: abaixo disso o valor da venda, mesmo no menor preço da faixa (${fmtUsd(lim.piso/100)} por cota), não cobre o spread de ${fmtNum(lim.spread)}% e a tarifa de ${fmtUsd(lim.tarifa)}. Máximo: suas cotas livres.</p>`):'';
+    const offerInfo=lim?(lim.motivo?`<p class="help-text offer-limits offer-blocked" role="alert">${esc(lim.motivo)}</p>`:`<p class="help-text offer-limits">Agora você pode ofertar de <strong>${fmtNum(lim.min)}</strong> a <strong>${fmtNum(lim.max)}</strong> cotas. Mínimo: abaixo disso a venda não é viável no menor preço da faixa (${fmtUsd(lim.piso/100)} por cota), pois não cobre o spread de ${fmtNum(lim.spread)}% e a tarifa de ${fmtUsd(lim.tarifa)}. Máximo: suas cotas livres.</p>`):'';
     const operations=wallet?`<div class="card wallet-ops"><h2>Operações de carteira</h2>
-      <form data-form="marketOffer" class="wallet-op"><h3>Publicar oferta de venda</h3><div class="form-grid"><div class="field"><label for="offerCotas">Cotas à venda</label><input id="offerCotas" name="cotas" type="number" min="${lim.min}" max="${lim.max}" step="1" required ${lim.motivo?'disabled':''} aria-describedby="offerLimits"></div></div><div id="offerLimits">${offerInfo}</div><div class="form-actions"><button class="button button-dark" type="submit" ${lim.motivo?'disabled':''}>Publicar oferta</button></div></form>
+      <form data-form="marketOffer" class="wallet-op"><h3>Publicar oferta de venda</h3><div class="form-grid"><div class="field"><label for="offerCotas">Cotas à venda</label><input id="offerCotas" name="cotas" type="number" min="${lim.min || 1}" max="${lim.max}" step="1" required ${lim.motivo?'disabled':''} aria-describedby="offerLimits"></div></div><div id="offerLimits">${offerInfo}</div><div class="form-actions"><button class="button button-dark" type="submit" ${lim.motivo?'disabled':''}>Publicar oferta</button></div></form>
       <form data-form="marketTransfer" class="wallet-op"><h3>Transferir cotas para outra carteira</h3><div class="form-grid"><div class="field"><label for="transferPara">Carteira que recebe</label><input id="transferPara" name="para" required pattern="0x[0-9a-fA-F]{40}" placeholder="0x…"></div><div class="field"><label for="transferCotas">Cotas a transferir</label><input id="transferCotas" name="cotas" type="number" min="1" step="1" required></div></div><div class="form-actions"><button class="button button-outline" type="submit" value="verify">Verificar transferência</button><button class="button button-dark" type="submit" value="send">Transferir</button></div><input type="hidden" name="de" value="${esc(wallet.endereco)}"><div id="transferResult"></div></form></div>`:'';
     // A faixa de preço depende da carência que falta nas cotas de quem vende. Só carteiras aprovadas, com o nome do dono
     // (a lista de pessoas da demo já traz isso); a da pessoa escolhida no topo vem primeiro e já selecionada.
@@ -1793,12 +1798,12 @@
             $$('input,select,textarea',row).forEach(el=>{if(el.type!=='checkbox'||el.checked)data.append(el.name,el.value);});
             const selected = data.get('representative');
             const representative = selected === 'new' ? readIndicatedPerson(row,'representative') : selected || null;
-            return {beneficiario:readIndicatedPerson(row,'beneficiary'),percentual:Number(data.get('percent')),representante:representative,observacao:data.get('individualNote')||null,canais:data.getAll('channel')};
+            const beneficiary = readIndicatedPerson(row,'beneficiary');
+            const recipient = representative || beneficiary;
+            const recipientSection = $('[data-person][data-role="' + (representative ? 'representative' : 'beneficiary') + '"]', row);
+            const canais = typeof recipient === 'object' ? selectedContactChannels(recipientSection) : data.getAll('channel');
+            return {beneficiario:beneficiary,percentual:Number(data.get('percent')),representante:representative,observacao:data.get('individualNote')||null,canais};
           });
-          for (const item of indications) {
-            const recipient = item.representante || item.beneficiario;
-            if (typeof recipient === 'object') item.canais = [recipient.email && 'email', recipient.telefone && 'sms'].filter(Boolean);
-          }
           validateIndications(indications,guards,state.personas);
           const creating = !$('#instructionCard')?.querySelector('h2')?.textContent.startsWith('Alterar');
           await api('/titular/instrucoes', {method:'POST',body:{indicacoes:indications,guardioes:guards,observacao:get('observacao')||null}});
