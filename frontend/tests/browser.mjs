@@ -260,16 +260,21 @@ try {
   await visible(current);
   assert.equal(await page.evaluate(()=>sessionStorage.getItem('cd.sandbox')),demoId);
   await auditPage(page,'sandbox','entrada');
-  await page.locator('#demoAccount').selectOption('ana');
+  await page.locator('#demoAccount').selectOption('pedro');
   await page.locator('[data-form="demoAccount"] button').click();
   await page.setViewportSize({width:1920,height:1080});
+  await visible(page.locator('.service-list-item[data-page="myShares"]'));
+  for (const route of ['owner','guardian','assessor','analyst','executor','cases']) {
+    assert.equal(await page.locator('.side-panel [data-page="'+route+'"]').count(),0);
+  }
   await page.locator('#contrastToggle').click();
-  for (const [route, title] of [
-    ['assessor','Nenhuma busca ativa pendente'],
-    ['analyst','Nenhum caso aguardando análise'],
-    ['executor','Nenhum quinhão aguardando execução'],
-    ['cases','Nenhum caso registrado']
+  for (const [persona, route, title] of [
+    ['carlos','assessor','Nenhuma busca ativa pendente'],
+    ['ana','analyst','Nenhum caso aguardando análise'],
+    ['eduardo','executor','Nenhum quinhão aguardando execução'],
+    ['ana','cases','Nenhum caso registrado']
   ]) {
+    await page.locator('#personaSelect').selectOption(persona);
     await page.locator('.side-panel [data-page="'+route+'"]').click();
     await visible(page.getByText(title,{exact:true}));
     assert.equal(await page.locator('.side-panel [aria-current="page"]').getAttribute('data-page'),route);
