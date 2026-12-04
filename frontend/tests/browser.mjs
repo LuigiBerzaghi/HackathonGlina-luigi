@@ -118,12 +118,21 @@ try {
     ['Entrar na minha conta','login']
   ]) {
     await page.locator('.main-nav [data-page="services"]').click();
-    await page.getByRole('button',{name:new RegExp(label)}).and(page.locator('.service-list-item')).click();
+    await visible(page.locator('.public-catalog'));
+    assert.equal(await page.locator('.public-catalog .service-list-item').count(), 8);
+    const entries = page.locator('.public-catalog button, .content-column > .form-actions button');
+    await entries.and(page.getByRole('button',{name:new RegExp(label)})).click();
     await page.waitForURL('**/#/'+route);
   }
   await page.locator('#contrastToggle').click();
   await page.setViewportSize({width:390,height:844});
   await openSandboxFromHeader(page);
+  await page.getByRole('button',{name:'Consultar o guia das abas',exact:true}).click();
+  assert.equal(await page.evaluate(()=>document.activeElement?.id), 'guiaAbas');
+  await page.locator('#guiaAbas').getByText('Para o cidadão',{exact:true}).click();
+  await visible(page.locator('#guiaAbas').getByRole('button',{name:'Abrir caso com código',exact:true}));
+  await page.getByRole('button',{name:'Criar meu cenário',exact:true}).click();
+  assert.equal(await page.evaluate(()=>document.activeElement?.id), 'cenarioLivre');
   await page.locator('#demoAccount').selectOption('antonio');
   await page.getByText('Convite para testar o cadastro',{exact:true}).click();
   await page.locator('[data-action="demoInvite"]').click();
@@ -153,10 +162,14 @@ try {
   await page.goto(base+'/#/home');
   await visible(page.getByRole('heading',{name:'Bem-vindo, António Almeida',exact:true}));
   await page.locator('#exitPortal').click();
-  await page.locator('#enterPortal').click();
+  await page.goto(base+'/#/services');
+  await page.locator('.public-catalog [data-action="login:citizen:protocol"]').click();
   await page.locator('#loginEmail').fill('antonio@exemplo.ficticio');
   await page.locator('#loginPassword').fill('senha-de-teste');
   await page.locator('[data-form="portalLogin"] button[type="submit"]').click();
+  await page.waitForURL('**/#/protocol');
+  await visible(page.getByRole('heading',{name:'Acompanhar protocolo',exact:true}));
+  await page.goto(base+'/#/home');
   await visible(page.getByRole('heading',{name:'Bem-vindo, António Almeida',exact:true}));
   const vinculo = page.locator('[data-form="portalLinkInvite"]');
   await vinculo.locator('[name="tipo_documento"]').selectOption('RG');
