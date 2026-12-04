@@ -124,6 +124,19 @@ def test_personas_trazem_papel_e_tela_inicial(api):
     assert por["ana"]["tela_inicial"] == "analyst" and por["auditoria"]["tela_inicial"] == "audit"
 
 
+def test_perfis_atuais_isolados_no_sandbox(api):
+    sb = api.post("/api/demo/sandbox").json()["sandbox"]
+    def perfis():
+        return {p["chave"]: p for p in api.get("/api/demo/personas?incluir_perfis=true", headers=_h(sb)).json()}
+    pessoas = perfis()
+    assert pessoas["antonio"]["titular"] and pessoas["helena"]["guardiao"]
+    assert not pessoas["pedro"]["titular"] and not pessoas["pedro"]["guardiao"]
+    assert not pessoas["joana"]["guardiao"]
+    assert "titular" not in api.get("/api/demo/personas", headers=_h(sb)).json()[0]
+    assert api.post("/api/titular/instrucoes/revogar", headers=_h(sb, "antonio")).status_code == 200
+    assert not perfis()["helena"]["guardiao"]
+
+
 # ------------------------------------------------------------------ 5. rótulos
 def test_rotulos_cobrem_todos_os_estados_e_acoes(api):
     r = api.get("/api/demo/rotulos").json()

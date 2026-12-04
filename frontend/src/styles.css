@@ -908,3 +908,14 @@ input[name="percent"], input[name="price"], #offerCotas, #transferCotas, #simCot
 }
 /* Toque: botão de copiar com alvo de pelo menos 36 px. */
 @media (pointer: coarse) { .copy-button { width: 36px; height: 36px; } }
+
+/* Keep the native date picker inside its column on narrow Safari screens. */
+[data-form="portalRegister"] .form-grid { margin-top: 12px; }
+[data-form="portalRegister"] .field { grid-template-columns: minmax(0, 1fr); }
+[data-form="portalRegister"] input[type="date"] {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+}

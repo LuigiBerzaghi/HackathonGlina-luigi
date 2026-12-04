@@ -8,7 +8,7 @@ async function checkStartup(source) {
     classList: { toggle() {}, add() {}, remove() {} },
     setAttribute() {}, removeAttribute() {}, addEventListener() {}, focus() {}, appendChild() {},
     querySelector() { return null; },
-    querySelectorAll() { return [{dataset:{page:'owner'}},{dataset:{page:'faq'}}]; }
+    querySelectorAll(sel) { if (sel === '[data-sandbox-guardian]') return []; return [{dataset:{page:'owner'}},{dataset:{page:'faq'}}]; }
   });
   function fixture(saved = {}, responses = {}) {
     const required = ['mainContent','personaControl','demoRibbon','portalAccount','exitPortal','enterPortal','sandboxEntry','personaSelect','sandboxLabel','newSandbox','menuToggle','contrastToggle','fontUp','fontDown','toastRegion','mobileMenu'];
@@ -30,14 +30,14 @@ async function checkStartup(source) {
       const status = body?.httpStatus || 200;
       return {ok:status>=200&&status<300,status,text:async()=>JSON.stringify(body)};
     };
-    const start = source.replace('  loadSession().catch(error => {','  return { loadSession, enterDemo, openLogin, render, state, validateIndications, beneficiaryRow, renderLanding, renderLogin, applyAccessibility, registerAccount, authenticateAccount, linkAccount, finishPortalLogin, renderAccess, renderOffer, renderMarket, renderOwner, renderQuinhao, renderRules, renderDemo, alignTeamPersona, allowedPage, titleCase, pageForPersona, tourPage, renderMachines, renderAudit, renderContest, renderReceipt, refusalHtml, rotulo, est, validatePublicContact, renderPublicBeneficiary, renderAnalyst, renderExecutor };\n  loadSession().catch(error => {');
+    const start = source.replace('  loadSession().catch(error => {','  return { loadSession, enterDemo, openLogin, render, state, validateIndications, beneficiaryRow, renderLanding, renderLogin, applyAccessibility, registerAccount, authenticateAccount, linkAccount, finishPortalLogin, renderAccess, renderOffer, renderMarket, renderOwner, renderQuinhao, renderRules, renderDemo, allowedPage, titleCase, tourPage, renderMachines, renderAudit, renderContest, renderReceipt, refusalHtml, rotulo, est, validatePublicContact, renderPublicBeneficiary, renderAnalyst, renderExecutor };\n  loadSession().catch(error => {');
     if (start === source) throw Error('Test hook missing');
     const app = new Function('document','window','fetch','AbortController','setTimeout','clearTimeout','TextEncoder',start.replace('(() => {','return (() => {'))(doc,win,fetch,class {signal={};abort(){}},(_fn,ms)=>{timeouts.push(ms);return 1;},()=>{},TextEncoder);
     return {app,root:els['#mainContent'],footer,calls,timeouts,requests};
   }
   function assert(ok, msg) { if (!ok) throw Error(msg); }
   const demoPeople = [{chave:'pedro',nome:'Pedro',tipo:'cliente'}];
-  const ready = {'/api/saude':{ok:true},'/api/demo/sandbox':{sandbox:'novo',personas:demoPeople},'/api/demo/relogio':{},'/api/demo/roteiro':{jornadas:[]}};
+  const ready = {'/api/demo/personas?incluir_perfis=true':demoPeople,'/api/saude':{ok:true},'/api/demo/sandbox':{sandbox:'novo',personas:demoPeople},'/api/demo/relogio':{},'/api/demo/roteiro':{jornadas:[]}};
   const boot = fixture({},ready);
   const first = boot.app.enterDemo();
   assert(boot.root.innerHTML.includes('Preparando seu ambiente'),'Feedback de inicialização ausente');
@@ -172,8 +172,12 @@ async function checkStartup(source) {
   assert((await f.app.renderRules()).includes('loadCora'),'Cadastro Cora indisponível');
   const demo=await f.app.renderDemo();assert(demo.includes('tourNext:sofia')&&demo.includes('data-form="demoAccount"')&&demo.indexOf('demoAccount')<demo.indexOf('tourNext:sofia'),'Tour executável ausente');
   assert((await f.app.renderMachines()).includes('Em partilha'),'Máquinas não renderizadas');
-  f.app.state.page='audit';f.app.alignTeamPersona();assert(f.app.state.persona==='auditoria','Persona da equipe não ajustada');
-  assert(f.app.pageForPersona('marco')==='access','Marco redirecionado incorretamente');
+  assert(!f.app.allowedPage('audit') && !f.app.allowedPage('owner') && !f.app.allowedPage('guardian'), 'Pedro recebeu serviços de outro perfil');
+  const pedro = personas.find(p => p.chave === 'pedro');
+  Object.assign(pedro, {tipo:'cliente', titular:true, guardiao:true});
+  assert(['owner','guardian','inbox'].every(f.app.allowedPage), 'Papéis acumulados não aparecem');
+  pedro.guardiao = false;
+  assert(!f.app.allowedPage('guardian'), 'Guardião removido mantém o serviço');
   assert(saved.app.allowedPage('market')&&!saved.app.allowedPage('audit')&&!saved.app.allowedPage('owner'),'Permissão visual cidadão incorreta');
   const ownerRole = fixture({'cd.sandbox':'teste','cd.persona':'antonio','cd.role':'owner','cd.accountEmail':'titular@cartorio.test',accounts:{'cd.accounts.v1':JSON.stringify({'titular@cartorio.test':{role:'owner',key:'antonio'}})}});
   assert(ownerRole.app.allowedPage('market')&&ownerRole.app.allowedPage('owner')&&!ownerRole.app.allowedPage('audit'),'Titular perdeu serviços do cidadão ou ganhou acesso à equipe');
