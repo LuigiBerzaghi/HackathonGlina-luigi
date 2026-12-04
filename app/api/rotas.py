@@ -69,7 +69,7 @@ class PessoaIndicadaIn(BaseModel):
 
 class IndicacaoIn(BaseModel):
     beneficiario: str | PessoaIndicadaIn
-    percentual: float
+    percentual: float = Field(allow_inf_nan=False)
     representante: str | PessoaIndicadaIn | None = None
     observacao: str | None = Field(
         None, max_length=500,
@@ -81,15 +81,15 @@ class IndicacaoIn(BaseModel):
 
 
 class InstrucaoIn(BaseModel):
-    indicacoes: list[IndicacaoIn]
-    guardioes: list[str | PessoaIndicadaIn]
-    observacao: str | None = None
+    indicacoes: list[IndicacaoIn] = Field(max_length=50)
+    guardioes: list[str | PessoaIndicadaIn] = Field(max_length=10)
+    observacao: str | None = Field(None, max_length=500)
 
 
 class EventoIn(BaseModel):
-    titular: str
-    jurisdicao_obito: str
-    documentos: list[dict[str, Any]] = []
+    titular: str = Field(max_length=64)
+    jurisdicao_obito: str = Field(max_length=8)
+    documentos: list[dict[str, Any]] = Field(default=[], max_length=20)
 
 
 class DocumentoIn(BaseModel):
@@ -103,22 +103,23 @@ class IdentidadeIn(BaseModel):
 
 
 class CodigoIn(BaseModel):
-    codigo: str
+    codigo: str = Field(max_length=32)
 
 
 class RevisaoIn(BaseModel):
-    decisao: str  # concluir | dispensar | negar
-    justificativa: str
+    decisao: str = Field(max_length=20)  # concluir | dispensar | negar
+    # Antes o texto era cortado em silêncio (só os 500 primeiros caracteres iam para a trilha).
+    justificativa: str = Field(max_length=500)
 
 
 class ContestacaoIn(BaseModel):
-    motivo: str
+    motivo: str = Field(max_length=1000)  # o banco guarda até 1000; antes o resto sumia sem aviso
     quinhao_id: int | None = None
 
 
 class ContatoIn(BaseModel):
-    canal: str = Field(description="telefone | email | whatsapp | sms | presencial | carta")
-    resultado: str = Field(description="localizado | sem_resposta | dados_desatualizados")
+    canal: str = Field(max_length=20, description="telefone | email | whatsapp | sms | presencial | carta")
+    resultado: str = Field(max_length=40, description="localizado | sem_resposta | dados_desatualizados")
     nota: str | None = Field(None, max_length=500, description="Anotação livre. NÃO vai para a trilha.")
 
 
@@ -127,33 +128,33 @@ class RecusaIn(BaseModel):
 
 
 class ArquivamentoIn(BaseModel):
-    justificativa: str
-    documento_externo: str
+    justificativa: str = Field(max_length=1000)
+    documento_externo: str = Field(max_length=120)
 
 
 class DecisaoIn(BaseModel):
-    decisao: str  # procedente | improcedente
-    justificativa: str
-    documento_externo: str
+    decisao: str = Field(max_length=20)  # procedente | improcedente
+    justificativa: str = Field(max_length=1000)  # o banco guarda até 1000
+    documento_externo: str = Field(max_length=120)  # o banco guarda até 120
 
 
 class EscolhaIn(BaseModel):
-    saida: str
+    saida: str = Field(max_length=40)
 
 
 class RelogioIn(BaseModel):
-    dias: float = Field(gt=0, le=400)
+    dias: float = Field(gt=0, le=400, allow_inf_nan=False)
 
 
 class RegraIn(BaseModel):
-    yaml: str
+    yaml: str = Field(max_length=20_000)
 
 
 class SimularIn(BaseModel):
-    jurisdicao_obito: str
-    residencia: str
+    jurisdicao_obito: str = Field(max_length=8)
+    residencia: str = Field(max_length=8)
     idade: int | None = Field(None, ge=0, le=150)
-    valor_usd: float = Field(10000, ge=0)
+    valor_usd: float = Field(10000, ge=0, le=1_000_000_000, allow_inf_nan=False)
 
 
 class SouBeneficiarioIn(BaseModel):
@@ -183,7 +184,7 @@ def _validar_contato_publico(nome: str, data_nascimento: str) -> None:
 
 
 class TransferenciaIn(BaseModel):
-    para: str = Field(description="Endereço (0x…) da carteira de destino, como em GET /mercado/carteiras")
+    para: str = Field(max_length=64, description="Endereço (0x…) da carteira de destino, como em GET /mercado/carteiras")
     cotas: int = Field(ge=0)
 
 
@@ -192,22 +193,31 @@ class OfertaIn(BaseModel):
 
 
 class PropostaIn(BaseModel):
-    preco_por_cota_usd: float = Field(gt=0, le=1_000_000, description="Preço por cota, em dólares (ex.: 9.75)")
+    preco_por_cota_usd: float = Field(gt=0, le=1_000_000, allow_inf_nan=False,
+                                      description="Preço por cota, em dólares (ex.: 9.75)")
 
 
 class AprovacaoIn(BaseModel):
     aprovada: bool
-    motivo: str = Field(description="Código curto, sem dados pessoais: cadastro_concluido, cadastro_vencido…")
+    motivo: str = Field(max_length=40, description="Código curto, sem dados pessoais: cadastro_concluido, cadastro_vencido…")
 
 
 class VerificarIn(BaseModel):
-    de: str
-    para: str
+    de: str = Field(max_length=64)
+    para: str = Field(max_length=64)
     cotas: int = Field(ge=0)
 
 
 def _centavos(usd: float) -> int:
-    return round(usd * 100)
+    """Dólares -> centavos. Mais de 2 casas decimais é recusado: arredondar mudaria o preço sem avisar."""
+    if usd != usd or usd in (float("inf"), float("-inf")) or usd <= 0:
+        raise RegraViolada("Informe um preço por cota maior que zero.", regra="preco_invalido",
+                           campo="preco_por_cota_usd")
+    centavos = round(usd * 100)
+    if abs(usd * 100 - centavos) > 1e-6:
+        raise RegraViolada("Informe o preço com no máximo 2 casas decimais (ex.: 9,75).",
+                           regra="preco_centavos", campo="preco_por_cota_usd")
+    return centavos
 
 
 # ------------------------------------------------------------------ demo
@@ -880,7 +890,7 @@ def simulacao(quinhao_id: int, request: Request, sb: str = SB, persona: str = PE
         consultas.quinhao(s, sb, a, quinhao_id)  # mesma checagem de acesso
         q = cartorio._obter(s, cartorio.Quinhao, quinhao_id, sb)
         if a.id in {q.beneficiario_id, q.representante_id} and not q.identidade_verificada:
-            raise PermissaoNegada("Confirme sua identidade primeiro.")
+            raise PermissaoNegada("Confirme sua identidade primeiro.", regra="identidade_pendente")
         return cartorio.simular_saidas(s, q)
     return _ler(request, sb, persona, fn)
 

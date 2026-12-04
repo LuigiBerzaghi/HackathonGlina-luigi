@@ -33,11 +33,15 @@ class ClienteTeste:
         self.raise_server_exceptions = raise_server_exceptions
 
     def request(self, metodo: str, url: str, *, headers: dict | None = None, json=None,
-                params: dict | None = None) -> Resposta:
+                params: dict | None = None, data: str | bytes | None = None) -> Resposta:
         partes = urlsplit(url)
         query = partes.query + (("&" if partes.query else "") + urlencode(params) if params else "")
         corpo = b"" if json is None else _json.dumps(json).encode()
+        if data is not None:  # corpo cru (JSON quebrado, NaN...): o Content-Type vem nos headers
+            corpo = data.encode() if isinstance(data, str) else data
         cabecalhos = [(b"host", b"testserver")]
+        if data is not None:
+            cabecalhos.append((b"content-length", str(len(corpo)).encode()))
         if json is not None:
             cabecalhos += [(b"content-type", b"application/json"), (b"content-length", str(len(corpo)).encode())]
         cabecalhos += [(str(k).lower().encode(), str(v).encode()) for k, v in (headers or {}).items()]

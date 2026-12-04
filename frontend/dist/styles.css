@@ -877,3 +877,34 @@ body:not(.high-contrast) .card-head h2, body:not(.high-contrast) .service-catego
 .wallet-op h3 { margin: 0 0 12px; font-size: .95rem; }
 .wallet-op + .wallet-op { border-top: 1px solid var(--line); padding-top: 18px; }
 .wallet-op .form-actions { margin-top: 14px; }
+
+/* ---------- Varredura 04/12: acabamento de layout ---------- */
+/* Menu lateral: cada grupo com respiro acima do título (antes "Mercado secundário" encostava em "PARA O TITULAR"). */
+.side-group h2 { margin-top: 18px; }
+.side-group:first-child h2, .side-divider + .side-group h2 { margin-top: 2px; }
+/* Formulário da sucessão: as etapas 1, 2 e 3 separadas; guardiões no mesmo cartão dos beneficiários (antes: borda crua do navegador). */
+.instruction-fields + .instruction-fields { margin-top: 26px; padding-top: 4px; border-top: 1px solid var(--line); }
+fieldset[data-guardian], fieldset[data-new-representative] { min-width: 0; margin: 0 0 .75rem; padding: 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+fieldset[data-guardian] > legend, fieldset[data-new-representative] > legend { float: left; width: 100%; margin: 0 0 .6rem; padding: 0; font-weight: 800; font-size: .9rem; color: var(--ink); }
+fieldset[data-guardian] > legend + *, fieldset[data-new-representative] > legend + * { clear: both; }
+fieldset[data-guardian] [data-person][data-key], .beneficiary-row [data-person][data-key] { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+/* Campos de número curtos não ocupam a linha inteira. */
+input[name="percent"], input[name="price"], #offerCotas, #transferCotas, #simCotas, #simIdade, #simValor, #auditCase, #simPreco { max-width: 240px; }
+/* Filtro da auditoria e "Entrar com conta de teste" em uma linha. */
+.inline-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 4px 0 16px; }
+.inline-filter label { flex-basis: 100%; font-weight: 700; font-size: .82rem; }
+.inline-filter input { flex: 0 1 220px; }
+.demo-account { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 8px; }
+.demo-account .field { flex: 1 1 320px; margin: 0; }
+.demo-account .field label { display: block; margin-bottom: 6px; font-weight: 700; font-size: .82rem; }
+.demo-account .button { min-height: 48px; }
+.demo-invite { margin-top: 16px; }
+/* Celular: a faixa piso → referência → teto cabe em uma linha (antes eram três cartões grandes empilhados). */
+@media (max-width: 760px) {
+  .market-offer .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .market-offer .stat { padding: 10px; }
+  .market-offer .stat strong { font-size: 1rem; }
+  .market-offer .stat:last-child:nth-child(odd) { grid-column: auto; }
+}
+/* Toque: botão de copiar com alvo de pelo menos 36 px. */
+@media (pointer: coarse) { .copy-button { width: 36px; height: 36px; } }
