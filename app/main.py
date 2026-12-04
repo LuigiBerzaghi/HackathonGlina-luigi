@@ -65,14 +65,28 @@ def _limpar(app: FastAPI) -> int:
         return sandboxes.limpar_antigos(s)
 
 
+async def _recuperar_ancoras(app):
+    from app.servicos.ancora import recuperar
+    while True:
+        try:
+            await run_in_threadpool(recuperar, app.state.fabrica)
+        except Exception:
+            log.exception("falha ao recuperar a fila de ancoragem")
+        await asyncio.sleep(15)
+
+
 @asynccontextmanager
 async def _ciclo_de_vida(app: FastAPI):
     intervalo = _intervalo_limpeza_segundos()
     tarefa = asyncio.create_task(_limpeza_periodica(app, intervalo)) if intervalo > 0 else None
+    ancoras = asyncio.create_task(_recuperar_ancoras(app))
     app.state.limpeza_periodica = tarefa
     try:
         yield
     finally:
+        ancoras.cancel()
+        with suppress(asyncio.CancelledError):
+            await ancoras
         if tarefa is not None:
             tarefa.cancel()
             with suppress(asyncio.CancelledError):

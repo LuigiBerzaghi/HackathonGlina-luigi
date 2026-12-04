@@ -430,3 +430,36 @@ class Auditoria(Base):
     instante: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     hash_anterior: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64))
+
+
+class TarefaAncora(Base):
+    __tablename__ = "tarefa_ancora"
+    sandbox_id: Mapped[str] = mapped_column(ForeignKey("sandbox.id", ondelete="CASCADE"), primary_key=True)
+    execucao_id: Mapped[int] = mapped_column(primary_key=True)
+    quinhao_id: Mapped[int | None]
+    estado: Mapped[str] = mapped_column(default="fila")
+    proxima: Mapped[float] = mapped_column(default=0, index=True)
+    reserva: Mapped[float | None] = mapped_column(index=True)
+    hash_trilha: Mapped[str | None]
+    eventos: Mapped[int | None]
+    bruto: Mapped[str | None]
+    envio: Mapped[dict | None] = mapped_column(JSON)
+
+
+class ReservaHoraAncora(Base):
+    __tablename__ = "reserva_hora_ancora"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    instante: Mapped[float] = mapped_column(index=True)
+
+
+class NonceAncora(Base):
+    __tablename__ = "nonce_ancora"
+    carteira: Mapped[str] = mapped_column(primary_key=True)
+    ultimo: Mapped[int]
+
+
+class ReciboAncora(Base):
+    __tablename__ = "recibo_ancora"
+    evento_id: Mapped[int] = mapped_column(ForeignKey("auditoria.seq", ondelete="CASCADE"), primary_key=True)
+    proxima: Mapped[float] = mapped_column(default=0, index=True)
+    resultado: Mapped[dict | None] = mapped_column(JSON)

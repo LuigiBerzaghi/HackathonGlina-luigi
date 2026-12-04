@@ -31,10 +31,16 @@ import hashlib
 import json
 import logging
 import os
+import sqlite3
 import threading
 import time
 import urllib.request
-from collections import deque
+from sqlalchemy import delete, func, select
+
+from app.db import transacao
+from app.models import Auditoria, NonceAncora, ReciboAncora, ReservaHoraAncora, Sandbox, TarefaAncora
+from app.servicos import auditoria
+from contextlib import contextmanager
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 
@@ -105,7 +111,7 @@ def status() -> dict:
                 "mensagem": "Âncora desativada: instale requirements-ancora.txt (eth-account).",
                 "automatica": _info_automatica(False)}
     return {"ativa": True, "rede": "sepolia", "contrato": os.getenv("ANCORA_CONTRATO"), "faltando": [],
-            "mensagem": "Âncora ativa na rede de teste Sepolia.", "automatica": _info_automatica(True)}
+            "mensagem": "Âncora configurada para a rede de teste Sepolia.", "automatica": _info_automatica(True)}
 
 
 def rotulo_publico(sandbox_id: str) -> str:
@@ -149,7 +155,23 @@ _ultimo_nonce: dict[str, int] = {}
 _ERROS_DE_NONCE = ("nonce too low", "replacement transaction underpriced", "already known")
 
 
-def publicar(sandbox: str, hash_hex: str) -> dict:
+@contextmanager
+def _serializar_carteira(fabrica):
+    # Trava auxiliar entre processos. A rede nunca ocupa a trava de escrita do cartório.
+    with _trava_envio:
+        caminho = fabrica.kw["bind"].url.database if fabrica is not None else None
+        if not caminho or caminho == ":memory:":
+            yield
+            return
+        lock = sqlite3.connect(caminho + ".ancora-lock", timeout=30)
+        try:
+            lock.execute("BEGIN IMMEDIATE")
+            yield
+        finally:
+            lock.close()
+
+
+def publicar(sandbox: str, hash_hex: str, *, fabrica=None, tarefa=None) -> dict:
     """Assina e envia ancorar(hash, rótulo público do sandbox). Devolve o hash da transação (sem esperar a
     mineração). O id do sandbox nunca vai para a rede: só o rótulo (ver `rotulo_publico`)."""
     st = status()
@@ -175,10 +197,42 @@ def publicar(sandbox: str, hash_hex: str) -> dict:
               "gas": gas * 12 // 10, "maxPriorityFeePerGas": gorjeta, "maxFeePerGas": 2 * base + gorjeta}
         return conta.sign_transaction(tx)
 
-    with _trava_envio:
+    with _serializar_carteira(fabrica):
         pendente = int(_rpc("eth_getTransactionCount", [conta.address, "pending"]), 16)
         nonce = max(pendente, _ultimo_nonce.get(conta.address, -1) + 1)
-        assinada = assinar(nonce)
+        if fabrica is not None:
+            with transacao(fabrica) as s:
+                if tarefa is not None:
+                    job = s.get(TarefaAncora, tarefa)
+                    if job is None or job.estado != "fila":
+                        raise RegraViolada("Tarefa já processada.")
+                    if job.bruto:
+                        return job.envio
+                    agora = time.time()
+                    s.execute(delete(ReservaHoraAncora).where(ReservaHoraAncora.instante <= agora - 3600))
+                    usadas = s.scalar(select(func.count()).select_from(ReservaHoraAncora))
+                    if usadas >= _inteiro("ANCORA_AUTO_MAX_POR_HORA", 20):
+                        raise RegraViolada("teto de ancoragens automáticas por hora atingido", regra="limite_por_hora")
+                    s.add(ReservaHoraAncora(instante=agora))
+                cursor = s.get(NonceAncora, conta.address)
+                if cursor is None:
+                    cursor = NonceAncora(carteira=conta.address, ultimo=nonce)
+                    if tarefa is not None:
+                        s.add(cursor)
+                else:
+                    nonce = max(nonce, cursor.ultimo + 1)
+                    if tarefa is not None:
+                        cursor.ultimo = nonce
+                assinada = assinar(nonce)
+                if tarefa is not None:
+                    tx_hash = "0x" + bytes(assinada.hash).hex()
+                    job.bruto = "0x" + assinada.raw_transaction.hex()
+                    job.envio = {"tx": tx_hash, "rede": "sepolia", "contrato": contrato,
+                                 "hash_ancorado": "0x" + hash_hex.removeprefix("0x"), "rotulo_publico": rotulo,
+                                 "explorador": EXPLORADOR_TX + tx_hash}
+                    return job.envio
+        else:
+            assinada = assinar(nonce)
         try:
             tx_hash = _rpc("eth_sendRawTransaction", ["0x" + assinada.raw_transaction.hex()])
         except ServicoExterno as erro:
@@ -191,6 +245,9 @@ def publicar(sandbox: str, hash_hex: str) -> dict:
                 tx_hash = _rpc("eth_sendRawTransaction", ["0x" + assinada.raw_transaction.hex()])
             else:
                 raise
+        if fabrica is not None:
+            with transacao(fabrica) as s:
+                s.merge(NonceAncora(carteira=conta.address, ultimo=nonce))
         _ultimo_nonce[conta.address] = nonce
     tx_hash = tx_hash if tx_hash.startswith("0x") else "0x" + tx_hash
     return {"tx": tx_hash, "rede": "sepolia", "contrato": contrato, "hash_ancorado": "0x" + hash_hex.removeprefix("0x"),
@@ -219,7 +276,7 @@ def aguardar_confirmacao(tx_hash: str) -> dict:
 _executor: ThreadPoolExecutor | None = None
 _trava_fila = threading.Lock()
 _futuros: list[Future] = []
-_janela_hora: deque[float] = deque()
+
 _ultima_falha: dict | None = None
 
 
@@ -253,71 +310,128 @@ def esperar_automaticas(timeout: float = 30) -> None:
     wait(pendentes, timeout=timeout)
 
 
-def _reservar_vaga_da_hora() -> bool:
-    teto = _inteiro("ANCORA_AUTO_MAX_POR_HORA", 20)
-    agora_m = time.monotonic()
-    with _trava_fila:
-        while _janela_hora and agora_m - _janela_hora[0] > 3600:
-            _janela_hora.popleft()
-        if len(_janela_hora) >= teto:
-            return False
-        _janela_hora.append(agora_m)
-        return True
+def enfileirar(s, sandbox_id, execucao_id, quinhao_id):
+    chave = (sandbox_id, execucao_id)
+    job = s.get(TarefaAncora, chave)
+    if job is None:
+        job = TarefaAncora(sandbox_id=sandbox_id, execucao_id=execucao_id, quinhao_id=quinhao_id)
+        s.add(job)
+        s.flush()
+    return job
 
 
-def _ancorar_automatica(fabrica, sandbox_id: str, execucao_id: int, quinhao_id: int | None) -> dict:
-    try:
-        return _ancorar_automatica_(fabrica, sandbox_id, execucao_id, quinhao_id)
-    except ErroDominio as e:
-        _registrar_falha(sandbox_id, e.mensagem)
-        return {"ancorado": False, "motivo": e.mensagem}
-    except Exception as e:  # nunca derruba o servidor: só fica registrado
-        _registrar_falha(sandbox_id, f"erro inesperado ({type(e).__name__})")
-        return {"ancorado": False, "motivo": type(e).__name__}
-
-
-def _ancorar_automatica_(fabrica, sandbox_id: str, execucao_id: int, quinhao_id: int | None) -> dict:
-    from sqlalchemy import select
-
-    from app.db import transacao
-    from app.models import Auditoria, Sandbox
-    from app.servicos import auditoria
-
-    # 1) Confere tudo no banco (rápido) e solta o banco antes de falar com a rede.
-    with transacao(fabrica) as s:
-        if s.get(Sandbox, sandbox_id) is None:
-            return {"ancorado": False, "motivo": "sandbox_inexistente"}
-        feitas = s.scalars(select(Auditoria.detalhe).where(
-            Auditoria.sandbox_id == sandbox_id, Auditoria.acao == "ancorar_trilha",
-            Auditoria.papel == "sistema")).all()
-        if any((d or {}).get("execucao_id") == execucao_id for d in feitas):
-            return {"ancorado": False, "motivo": "ja_ancorada"}
-        if len(feitas) >= _inteiro("ANCORA_AUTO_MAX_POR_SANDBOX", 3):
-            return {"ancorado": False, "motivo": "limite_por_sandbox"}
-        cadeia = auditoria.verificar(s, sandbox_id)
+def _reservar(s, job):
+    agora = time.time()
+    anteriores = s.scalars(select(Auditoria.detalhe).where(
+        Auditoria.sandbox_id == job.sandbox_id, Auditoria.acao == "ancorar_trilha",
+        Auditoria.papel == "sistema")).all()
+    ids = {d.get("execucao_id") for d in anteriores}
+    if job.execucao_id in ids:
+        job.estado = "ja_ancorada"
+        return job.estado
+    ids.update(s.scalars(select(TarefaAncora.execucao_id).where(
+        TarefaAncora.sandbox_id == job.sandbox_id, TarefaAncora.reserva.is_not(None))))
+    if len(ids) >= _inteiro("ANCORA_AUTO_MAX_POR_SANDBOX", 3):
+        job.estado = "limite_por_sandbox"
+        return job.estado
+    cadeia = auditoria.verificar(s, job.sandbox_id)
     if not cadeia["integra"]:
-        _registrar_falha(sandbox_id, "trilha adulterada: o hash não foi ancorado")
-        return {"ancorado": False, "motivo": "trilha_adulterada"}
-    if not _reservar_vaga_da_hora():
-        _registrar_falha(sandbox_id, "teto de ancoragens automáticas por hora atingido")
-        return {"ancorado": False, "motivo": "limite_por_hora"}
+        job.estado = "trilha_adulterada"
+        return job.estado
+    job.reserva = agora
+    job.hash_trilha = cadeia["ultimo_hash"]
+    job.eventos = cadeia["eventos"]
 
-    # 2) Rede: envia e espera a confirmação, sem segurar o banco.
-    res = publicar(sandbox_id, cadeia["ultimo_hash"])
-    conf = aguardar_confirmacao(res["tx"])
-    if conf["confirmacao_rede"] == "revertida":
-        _registrar_falha(sandbox_id, f"a rede reverteu a transação {res['tx']}")
-        return {"ancorado": False, "motivo": "revertida", "tx": res["tx"]}
 
-    # 3) Registra na trilha (o hash ancorado cobre a trilha até o evento anterior a este registro).
+def _ancorar_automatica(fabrica, sandbox_id, execucao_id, quinhao_id):
+    chave = (sandbox_id, execucao_id)
+    try:
+        with transacao(fabrica) as s:
+            if not s.get(Sandbox, sandbox_id):
+                return {"ancorado": False, "motivo": "sandbox_inexistente"}
+            job = enfileirar(s, *chave, quinhao_id)
+            if job.estado != "fila" or job.proxima > time.time():
+                return {"ancorado": False, "motivo": job.estado if job.estado != "enviada" else "ja_ancorada"}
+            if job.reserva is None:
+                motivo = _reservar(s, job)
+                if motivo:
+                    return {"ancorado": False, "motivo": motivo}
+            job.proxima = time.time() + 120
+            hash_trilha = job.hash_trilha
+            envio = job.envio
+        preparada_antes = bool(envio)
+        if not envio:
+            envio = publicar(sandbox_id, hash_trilha, fabrica=fabrica, tarefa=chave)
+        with transacao(fabrica) as s:
+            job = s.get(TarefaAncora, chave)
+            bruto = job.bruto
+        # Mesmo após queda entre envio e commit, a assinatura e o hash continuam idênticos.
+        recibo = preparada_antes and _rpc("eth_getTransactionReceipt", [envio["tx"]])
+        if not recibo:
+            try:
+                resposta = _rpc("eth_sendRawTransaction", [bruto])
+                if resposta.lower() != envio["tx"].lower():
+                    raise ServicoExterno("O nó devolveu um hash diferente do hash assinado.")
+            except ServicoExterno as erro:
+                if "already known" not in erro.mensagem.lower():
+                    raise
+        conf = aguardar_confirmacao(envio["tx"])
+        with transacao(fabrica) as s:
+            job = s.get(TarefaAncora, chave)
+            if job is None or job.estado != "fila":
+                return {"ancorado": False, "motivo": "ja_ancorada"}
+            if conf["confirmacao_rede"] == "revertida":
+                job.estado = "revertida"
+                auditoria.registrar(s, sandbox_id, objeto=f"sepolia_tx:{envio['tx']}", acao="reverter_ancora",
+                                    papel="sistema", detalhe={**envio, **conf, "automatica": True,
+                                    "eventos_cobertos": job.eventos, "execucao_id": execucao_id, "quinhao_id": quinhao_id})
+                _registrar_falha(sandbox_id, f"a rede reverteu a transação {envio['tx']}")
+                return {"ancorado": False, "motivo": job.estado, "tx": envio["tx"]}
+            job.estado = "enviada"
+            auditoria.registrar(s, sandbox_id, objeto=f"sepolia_tx:{envio['tx']}", acao="ancorar_trilha",
+                papel="sistema", detalhe={**envio, **conf, "automatica": True, "eventos_cobertos": job.eventos,
+                                          "execucao_id": execucao_id, "quinhao_id": quinhao_id})
+        return {"ancorado": True, **envio, **conf}
+    except Exception as e:
+        motivo = e.mensagem if isinstance(e, ErroDominio) else type(e).__name__
+        _registrar_falha(sandbox_id, motivo)
+        return {"ancorado": False, "motivo": getattr(e, "contexto", {}).get("regra", motivo)}
+
+
+def recuperar(fabrica):
+    if not status()["ativa"]:
+        return
+    if automatica_ligada():
+        with transacao(fabrica) as s:
+            tarefas = s.execute(select(TarefaAncora.sandbox_id, TarefaAncora.execucao_id, TarefaAncora.quinhao_id)
+                .where(TarefaAncora.estado == "fila", TarefaAncora.proxima <= time.time())
+                .order_by(TarefaAncora.proxima).limit(20)).all()
+        for tarefa in tarefas:
+            _ancorar_automatica(fabrica, *tarefa)
     with transacao(fabrica) as s:
-        if s.get(Sandbox, sandbox_id) is None:
-            return {"ancorado": False, "motivo": "sandbox_inexistente", "tx": res["tx"]}
-        auditoria.registrar(
-            s, sandbox_id, objeto=f"sepolia_tx:{res['tx']}", acao="ancorar_trilha", papel="sistema",
-            detalhe={"tx": res["tx"], "hash_ancorado": res["hash_ancorado"], "eventos_cobertos": cadeia["eventos"],
-                     "rede": "sepolia", "contrato": res["contrato"], "explorador": res["explorador"],
-                     "rotulo_publico": res["rotulo_publico"], "automatica": True,
-                     "execucao_id": execucao_id, "quinhao_id": quinhao_id, **conf})
-    log.info("Trilha do sandbox %s ancorada na Sepolia: %s", sandbox_id[:8], res["explorador"])
-    return {"ancorado": True, **res, **conf}
+        # Inclui âncoras manuais e pendências anteriores à criação da fila.
+        pendentes = s.scalars(select(Auditoria).outerjoin(ReciboAncora, ReciboAncora.evento_id == Auditoria.seq)
+            .where(Auditoria.acao == "ancorar_trilha",
+                   Auditoria.detalhe["confirmacao_rede"].as_string() == "pendente",
+                   (ReciboAncora.evento_id.is_(None)) | (ReciboAncora.proxima <= time.time()))
+            .order_by(Auditoria.seq).limit(50)).all()
+        for ev in pendentes:
+            r = s.get(ReciboAncora, ev.seq) or ReciboAncora(evento_id=ev.seq)
+            r.proxima = time.time() + 60
+            s.add(r)
+    for ev in pendentes:
+        try:
+            recibo = _rpc("eth_getTransactionReceipt", [ev.detalhe["tx"]])
+        except ServicoExterno:
+            continue
+        if not recibo:
+            continue
+        resultado = {"confirmacao_rede": "confirmada" if int(recibo["status"], 16) else "revertida",
+                     "bloco": int(recibo["blockNumber"], 16)}
+        with transacao(fabrica) as s:
+            r = s.get(ReciboAncora, ev.seq)
+            if r and not r.resultado:
+                r.resultado = resultado
+                r.proxima = float("inf")
+                auditoria.registrar(s, ev.sandbox_id, objeto=ev.objeto, acao="reconciliar_ancora", papel="sistema",
+                                    detalhe={"tx": ev.detalhe["tx"], "evento_original": ev.seq, **resultado})

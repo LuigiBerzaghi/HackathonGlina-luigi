@@ -916,6 +916,8 @@ def executar(quinhao_id: int, request: Request, sb: str = SB, persona: str = PER
 
     def fn(s, a):
         ex = cartorio.executar(s, sb, a, quinhao_id, chave)
+        if ancora.status()["automatica"]["ligada"]:
+            ancora.enfileirar(s, sb, ex.id, quinhao_id)
         return {"execucao_id": ex.id, "tipo": ex.tipo, "detalhes": ex.detalhes}
     resultado = _acao(request, sb, persona, "executar", f"quinhao:{quinhao_id}", fn)
     # Com a âncora configurada, a trilha vai para a Sepolia em segundo plano (a resposta não espera
@@ -949,15 +951,22 @@ def invariantes(request: Request, sb: str = SB):
 @r.get("/auditoria/ancora", tags=["auditoria"],
         summary="Estado da âncora na Sepolia e as ancoragens deste sandbox (opcional)")
 def ancora_status(request: Request, sb: str = SB):
-    from app.models import Auditoria
+    from app.models import Auditoria, ReciboAncora
     from app.servicos import ancora
     from sqlalchemy import select as _select
 
     def fn(s, _):
-        eventos = s.scalars(_select(Auditoria).where(Auditoria.sandbox_id == sb, Auditoria.acao == "ancorar_trilha")
-                            .order_by(Auditoria.seq.desc())).all()
-        return ancora.status() | {"ancoragens": [e.detalhe | {"seq": e.seq, "instante": consultas._iso(e.instante)}
-                                                 for e in eventos]}
+        eventos = s.execute(_select(Auditoria, ReciboAncora)
+            .outerjoin(ReciboAncora, ReciboAncora.evento_id == Auditoria.seq)
+            .where(Auditoria.sandbox_id == sb, Auditoria.acao.in_(["ancorar_trilha", "reverter_ancora"]))
+            .order_by(Auditoria.seq.desc()))
+        ancoragens = []
+        for evento, recibo in eventos:
+            detalhe = dict(evento.detalhe, seq=evento.seq, instante=consultas._iso(evento.instante))
+            if recibo and recibo.resultado:
+                detalhe.update(recibo.resultado)
+            ancoragens.append(detalhe)
+        return ancora.status() | {"ancoragens": ancoragens}
     return _ler(request, sb, None, fn)
 
 
@@ -986,7 +995,7 @@ def ancorar(request: Request, sb: str = SB, persona: str = PERSONA):
 
     # 2) A rede, FORA da transação: o SQLite não fica travado enquanto a Sepolia responde.
     try:
-        res = ancora.publicar(sb, cadeia["ultimo_hash"])
+        res = ancora.publicar(sb, cadeia["ultimo_hash"], fabrica=_f(request))
     except ErroDominio as erro:  # a recusa fica na trilha, como antes
         def recusar(s, a, erro=erro):
             raise erro

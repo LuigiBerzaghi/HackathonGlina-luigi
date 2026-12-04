@@ -9,7 +9,6 @@ O que precisa valer:
 - uma transação por vez por conta (nonces distintos, mesmo com o nó atrasado) e o banco nunca fica
   travado enquanto a rede responde.
 """
-import hashlib
 import sqlite3
 import threading
 
@@ -25,7 +24,7 @@ from tests.cliente import TestClient
 eth_account = pytest.importorskip("eth_account")
 from eth_account import Account  # noqa: E402
 from eth_account.typed_transactions import TypedTransaction  # noqa: E402
-from eth_utils import to_checksum_address  # noqa: E402
+from eth_utils import keccak, to_checksum_address  # noqa: E402
 from hexbytes import HexBytes  # noqa: E402
 
 
@@ -61,7 +60,7 @@ class No:
                                                 f"{self.erro_envio.pop(0)}.")
                 bruto = bytes.fromhex(params[0][2:])
                 self.enviadas.append(bruto)
-                return "0x" + hashlib.sha256(bruto).hexdigest()
+                return "0x" + keccak(bruto).hex()
         if metodo == "eth_getTransactionReceipt":
             return None if self.recibo is None else {"status": self.recibo, "blockNumber": hex(5_000_000)}
         raise AssertionError(metodo)
@@ -76,7 +75,6 @@ def estado_limpo(monkeypatch):
         monkeypatch.delenv(v, raising=False)
     monkeypatch.setenv("ANCORA_ESPERA_CONFIRMACAO_S", "0.2")
     monkeypatch.setenv("ANCORA_INTERVALO_CONFIRMACAO_S", "0.01")
-    ancora._janela_hora.clear()
     ancora._ultimo_nonce.clear()
     monkeypatch.setattr(ancora, "_ultima_falha", None)
     yield
@@ -357,3 +355,102 @@ def test_falha_da_rede_na_manual_continua_registrando_a_recusa(app, api, configu
     trilha = api.get("/api/auditoria", headers=h).json()
     assert trilha[0]["acao"] == "recusado:ancorar_trilha"
     assert not any(e["acao"] == "ancorar_trilha" for e in trilha)
+
+
+@pytest.mark.parametrize("resultado,esperado", [("0x1", "confirmada"), ("0x0", "revertida")])
+def test_reinicio_reconcilia_sem_reenviar(app, api, configurada, resultado, esperado):
+    from app.models import TarefaAncora
+
+    sb = _sandbox(api)
+    with transacao(app.state.fabrica) as s:
+        ancora.enfileirar(s, sb, 31, None)
+    outro = criar_app(str(app.state.engine.url))
+    no = configurada[2]
+    no.recibo = None
+    ancora.recuperar(outro.state.fabrica)
+    original = _ancoragens(app, sb)[0]
+    assert original.detalhe["confirmacao_rede"] == "pendente"
+    from app.models import ReciboAncora
+    with transacao(app.state.fabrica) as s:
+        s.get(ReciboAncora, original.seq).proxima = 0
+        assert s.get(TarefaAncora, (sb, 31)).estado == "enviada"
+    no.recibo = resultado
+    ancora.recuperar(outro.state.fabrica)
+    ancora.recuperar(app.state.fabrica)
+    with transacao(app.state.fabrica) as s:
+        eventos = s.scalars(select(Auditoria).where(Auditoria.acao == "reconciliar_ancora")).all()
+        assert len(eventos) == 1 and eventos[0].detalhe["confirmacao_rede"] == esperado
+    h = {"X-Sandbox": sb}
+    assert api.get("/api/auditoria/ancora", headers=h).json()["ancoragens"][0]["confirmacao_rede"] == esperado
+    assert api.get("/api/auditoria/verificar", headers=h).json()["integra"]
+    assert len(no.enviadas) == 1
+
+
+def test_reenvio_apos_resposta_perdida_usa_mesmos_bytes(app, api, configurada, monkeypatch):
+    from app.models import TarefaAncora
+
+    no = configurada[2]
+    no.recibo = None
+    sb = _sandbox(api)
+
+    def resposta_perdida(m, p):
+        resultado = no(m, p)
+        if m == "eth_sendRawTransaction":
+            raise ancora.ServicoExterno("resposta perdida")
+        return resultado
+
+    monkeypatch.setattr(ancora, "_rpc", resposta_perdida)
+    ancora._ancorar_automatica(app.state.fabrica, sb, 1, None)
+    with transacao(app.state.fabrica) as s:
+        job = s.get(TarefaAncora, (sb, 1))
+        job.proxima = 0
+        tx = job.envio["tx"]
+    monkeypatch.setattr(ancora, "_rpc", no)
+    outra = criar_app(str(app.state.engine.url))
+    ancora.recuperar(outra.state.fabrica)
+    assert len(no.enviadas) == 2 and no.enviadas[0] == no.enviadas[1]
+    assert _ancoragens(app, sb)[0].detalhe["tx"] == tx
+
+
+def test_workers_compartilham_teto_e_idempotencia(app, api, configurada, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    outro = criar_app(str(app.state.engine.url))
+    monkeypatch.setenv("ANCORA_AUTO_MAX_POR_HORA", "1")
+    sb = _sandbox(api)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futuros = [pool.submit(ancora._ancorar_automatica, f, sb, i, None)
+                   for f, i in [(app.state.fabrica, 1), (outro.state.fabrica, 1), (outro.state.fabrica, 2)]]
+        for futuro in futuros:
+            futuro.result()
+    assert len(configurada[2].enviadas) == len(_ancoragens(app, sb)) == 1
+
+
+def _worker_em_processo(url, sb, execucao, inicio, saida):
+    from app.db import criar_engine, fabrica_sessoes
+
+    fabrica = fabrica_sessoes(criar_engine(url))
+    no = No()
+    ancora._rpc = no
+    inicio.wait(timeout=30)
+    ancora._ancorar_automatica(fabrica, sb, execucao, None)
+    saida.put([tx["nonce"] for tx in no.txs()])
+
+
+def test_teto_e_nonce_em_processos_independentes(app, api, configurada, monkeypatch):
+    import multiprocessing
+
+    monkeypatch.setenv("ANCORA_AUTO_MAX_POR_HORA", "2")
+    ctx = multiprocessing.get_context("spawn")
+    inicio, saida = ctx.Barrier(4), ctx.Queue()
+    sb = _sandbox(api)
+    processos = [ctx.Process(target=_worker_em_processo,
+                             args=(str(app.state.engine.url), sb, i, inicio, saida)) for i in (1, 1, 2, 3)]
+    for processo in processos:
+        processo.start()
+    for processo in processos:
+        processo.join(timeout=40)
+        assert processo.exitcode == 0
+    nonces = [nonce for _ in processos for nonce in saida.get(timeout=2)]
+    assert sorted(nonces) == [7, 8]
+    assert len(_ancoragens(app, sb)) == 2
