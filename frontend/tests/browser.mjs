@@ -217,8 +217,6 @@ try {
     await beneficiaryPage.locator('[data-action="enterArea:citizen"]').click();
     await visible(beneficiaryPage.locator('#portalAccount'));
     assert.match(await beneficiaryPage.locator('#portalAccount').innerText(),/Maria Exemplo/);
-    await visible(beneficiaryPage.locator('.service-list-item[data-page="home"]').filter({hasText:'Tornar-me titular'}));
-    await beneficiaryPage.locator('.service-list-item[data-page="home"]').filter({hasText:'Tornar-me titular'}).click();
     await visible(beneficiaryPage.locator('[data-form="openOwner"]'));
     assert.equal(await beneficiaryPage.locator('[data-form="openOwner"] [name="cpf"]').count(),0);
     assert.equal(await beneficiaryPage.locator('[data-form="openOwner"] [name="documento"]').count(),0);

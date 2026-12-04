@@ -34,7 +34,7 @@
   const pages = [
     { id: 'home', label: 'Início', icon: '⌂', group: 'Geral' },
     { id: 'services', label: 'Todos os serviços', icon: '▦', group: 'Geral' },
-    { id: 'access', label: 'Acessar com código', icon: '⌑', group: 'Para o cidadão' },
+    { id: 'access', label: 'Abrir caso com código', icon: '⌑', group: 'Para o cidadão' },
     { id: 'inbox', label: 'Caixa de entrada', icon: '✉', group: 'Para o cidadão' },
     { id: 'myShares', label: 'Meus quinhões', icon: '◫', group: 'Para o cidadão' },
     { id: 'publicBeneficiary', label: 'Acho que sou beneficiário', icon: '○', group: 'Para o cidadão' },
@@ -57,7 +57,7 @@
 
   const serviceGroups = [
     { title: 'Para o cidadão', items: [
-      ['access', 'Acessar com código', 'Entre no seu caso e consulte mensagens recebidas.'],
+      ['access', 'Abrir caso com código', 'Use o código de seis caracteres recebido no aviso de sucessão.'],
       ['inbox', 'Caixa de entrada', 'Consulte suas comunicações.'],
       ['myShares', 'Meus quinhões', 'Acompanhe etapas, documentos e pareceres.'],
       ['reportDeath', 'Comunicar falecimento', 'Envie o comunicado e receba um protocolo.'],
@@ -559,7 +559,12 @@
   }
 
   function ownerStartForm() {
-    if (!canOpenOwner()) return '';
+    if (!canOpenOwner()) {
+      if (state.mode === 'portal' && accountCanUseRole(portalAccount(),'citizen') && !accountCanUseRole(portalAccount(),'owner')) {
+        return '<section class="card"><h2>Perfil de titular</h2><p>A titularidade está disponível a partir dos 18 anos, conforme a data de nascimento do cadastro fictício.</p></section>';
+      }
+      return '';
+    }
     const p = state.personas.find(p => p.chave === state.persona);
     const jur = p?.jurisdicao || '';
     const current = p?.carteira?.endereco;
@@ -622,7 +627,7 @@
   }
   function inviteLinkForm() {
     const p = state.personas.find(p=>p.chave===state.persona);
-    return '<div class="card"><h2>Vincular convite recebido (opcional)</h2><p>Use o código e confirme sua identidade para acessar o ambiente associado ao convite. A titularidade já criada não pode ser substituída por um convite.</p><form data-form="portalLinkInvite">'+identityFields(p)+'<div class="field"><label for="linkInvite">Código do convite</label><input id="linkInvite" name="invite" required maxlength="128" autocomplete="off"></div><div class="form-actions"><button type="submit" class="button button-dark">Vincular perfil</button></div></form></div>';
+    return '<div class="card"><h2>Vincular convite recebido (opcional)</h2><p>Use o convite de cadastro para vincular uma indicação à sua conta. Se recebeu um código de seis caracteres em um aviso de sucessão, escolha “Abrir caso com código”. A titularidade já criada não pode ser substituída por um convite.</p><form data-form="portalLinkInvite">'+identityFields(p)+'<div class="field"><label for="linkInvite">Código do convite</label><input id="linkInvite" name="invite" required maxlength="128" autocomplete="off"></div><div class="form-actions"><button type="submit" class="button button-dark">Vincular perfil</button></div></form></div>';
   }
   async function registerAccount(email,password,confirmation,code,identity) {
     email = normalizeEmail(email);
@@ -675,16 +680,20 @@
   function renderServices() {
     if (state.role === 'unlinked' && activeRole()) return renderLanding();
     if (!activeRole() && state.mode !== 'sandbox') {
-      return shell('Serviços disponíveis','Escolha o atendimento desejado.', `<div class="public-catalog"><div class="service-list">
-        <button class="service-list-item" data-action="login:citizen"><span class="service-list-icon">${glyph('key')}</span><span class="service-list-copy"><strong>Entrar na minha conta</strong><small>Acesse os serviços dos seus perfis vinculados.</small></span></button>
-        <button class="service-list-item" data-page="publicBeneficiary"><span class="service-list-icon">${glyph('user')}</span><span class="service-list-copy"><strong>Acho que sou beneficiário</strong><small>Envie uma solicitação de contato.</small></span></button>
-        <button class="service-list-item" data-page="faq"><span class="service-list-icon">${iconFor('faq')}</span><span class="service-list-copy"><strong>Ajuda e perguntas frequentes</strong><small>Consulte documentos e etapas do atendimento.</small></span></button>
-      </div></div>`, 'services');
+      const items = serviceGroups.find(group => group.title === 'Para o cidadão').items;
+      const cards = items.map(([id, title, description]) => {
+        const publicAccess = PUBLIC_PAGES.has(id);
+        const access = publicAccess ? 'Acesso público' : 'Entrar para usar';
+        const destination = publicAccess ? `data-page="${id}"` : `data-action="login:citizen:${id}"`;
+        return `<button class="service-list-item" ${destination}><span class="service-list-icon">${iconFor(id)}</span><span class="service-list-copy"><strong>${esc(title)}</strong><small>${esc(description)}</small><small>${access}</small></span></button>`;
+      }).join('');
+      return shell('Serviços disponíveis', 'Escolha um serviço. Se ele precisar de identificação, você continuará após entrar na conta.',
+        `<div class="public-catalog"><div class="service-list">${cards}</div></div><div class="form-actions">${button('Entrar na minha conta','login:citizen','dark')}${button('Ajuda e perguntas frequentes','faq','outline')}</div>`, 'services');
     }
     const content = serviceGroups.map(group => ({...group, items: group.items.filter(([id]) => visibleService(id) || (id === 'demo' && state.mode === 'sandbox'))})).filter(group => group.items.length).map(group => `<div class="service-category"><h2>${esc(group.title)}</h2><div class="service-list">${group.items.map(([id,title,desc]) => `<button class="service-list-item" data-page="${id}"><span class="service-list-icon">${iconFor(id)}</span><span class="service-list-copy"><strong>${esc(title)}</strong><small>${esc(desc)}</small></span><span class="service-list-arrow">›</span></button>`).join('')}</div></div>`).join('');
-    const activate = canOpenOwner() ? `<div class="service-category"><h2>Ampliar meu perfil</h2><div class="service-list"><button class="service-list-item" data-page="home"><span class="service-list-icon">${iconFor('owner')}</span><span class="service-list-copy"><strong>Tornar-me titular</strong><small>Adicione titularidade sem perder seus serviços de cidadão.</small></span><span class="service-list-arrow">›</span></button></div></div>` : '';
+    const activate = state.mode === 'portal' ? ownerStartForm() : '';
     const help = `<div class="service-category"><h2>Geral</h2><div class="service-list"><button class="service-list-item" data-page="faq"><span class="service-list-icon">${iconFor('faq')}</span><span class="service-list-copy"><strong>Ajuda e perguntas frequentes</strong></span></button></div></div>`;
-    return shell(activeRole() ? 'Olá, ' + cleanName(personName(state.persona)) : 'Serviços disponíveis', activeRole() ? 'Todos os serviços disponíveis para os seus perfis vinculados.' : 'Encontre o serviço desejado e acompanhe cada etapa em um só lugar.', `<div class="card">${content}${activate}${help}</div>`, 'services');
+    return shell(activeRole() ? 'Olá, ' + cleanName(personName(state.persona)) : 'Serviços disponíveis', activeRole() ? 'Todos os serviços disponíveis para os seus perfis vinculados.' : 'Encontre o serviço desejado e acompanhe cada etapa em um só lugar.', `${activate}<div class="card">${content}${help}</div>`, 'services');
   }
 
   function renderFaq() {
@@ -747,7 +756,7 @@
     return null;
   }
   async function renderPublicBeneficiary() {
-    const content = `<div class="card"><p class="card-subtitle">Se alguém indicou você em uma instrução de sucessão, o contato acontece pelos canais cadastrados por essa pessoa.</p><div class="notice"><span class="notice-icon">ⓘ</span><div>Não use dados pessoais reais: esta consulta é simulada, não armazena os dados e não envia mensagens. Em um serviço real, o contato usaria os canais do titular. Nunca confirme patrimônio a desconhecidos.</div></div><form data-form="publicBeneficiary" class="mt-20" novalidate><div class="form-grid"><div class="field full"><label for="publicName">Nome completo</label><input id="publicName" name="nome" type="text" required minlength="5" maxlength="180" autocomplete="name" placeholder="Digite seu nome completo" aria-describedby="publicNameHelp"><small id="publicNameHelp">Nome e sobrenome, só com letras.</small></div><div class="field"><label for="publicDob">Data de nascimento</label><input id="publicDob" name="data_nascimento" type="date" required min="1900-01-01" max="${todayIso()}" autocomplete="bday"></div><div class="field"><label for="publicEmail">E-mail</label><input id="publicEmail" name="email" type="email" required maxlength="160" placeholder="maria@cartorio.test" aria-describedby="publicEmailHelp"><small id="publicEmailHelp">Exemplo para cadastro: maria@cartorio.test</small></div></div><p class="form-error" id="publicError" role="alert" hidden></p><div class="form-actions"><button class="button button-dark" type="submit">Enviar contato</button></div></form></div><div class="card"><h2>Já recebeu um código?</h2><p class="muted small">Acesse o portal com o código enviado pelo titular pelos canais cadastrados.</p>${button('Acessar com código', 'access', 'outline')}</div>`;
+    const content = `<div class="card"><p class="card-subtitle">Se alguém indicou você em uma instrução de sucessão, o contato acontece pelos canais cadastrados por essa pessoa.</p><div class="notice"><span class="notice-icon">ⓘ</span><div>Não use dados pessoais reais: esta consulta é simulada, não armazena os dados e não envia mensagens. Em um serviço real, o contato usaria os canais do titular. Nunca confirme patrimônio a desconhecidos.</div></div><form data-form="publicBeneficiary" class="mt-20" novalidate><div class="form-grid"><div class="field full"><label for="publicName">Nome completo</label><input id="publicName" name="nome" type="text" required minlength="5" maxlength="180" autocomplete="name" placeholder="Digite seu nome completo" aria-describedby="publicNameHelp"><small id="publicNameHelp">Nome e sobrenome, só com letras.</small></div><div class="field"><label for="publicDob">Data de nascimento</label><input id="publicDob" name="data_nascimento" type="date" required min="1900-01-01" max="${todayIso()}" autocomplete="bday"></div><div class="field"><label for="publicEmail">E-mail</label><input id="publicEmail" name="email" type="email" required maxlength="160" placeholder="maria@cartorio.test" aria-describedby="publicEmailHelp"><small id="publicEmailHelp">Exemplo para cadastro: maria@cartorio.test</small></div></div><p class="form-error" id="publicError" role="alert" hidden></p><div class="form-actions"><button class="button button-dark" type="submit">Enviar contato</button></div></form></div><div class="card"><h2>Já recebeu um código?</h2><p class="muted small">Acesse o portal com o código enviado pelo titular pelos canais cadastrados.</p>${button('Abrir caso com código', 'access', 'outline')}</div>`;
     return shell('Acho que sou beneficiário', 'Simule a solicitação usando apenas dados fictícios. A resposta será sempre a mesma, por segurança.', content, 'publicBeneficiary');
   }
 
@@ -758,10 +767,10 @@
   async function renderAccess() {
     let messages = [];
     try { messages = await api('/caixa-de-entrada'); } catch (e) { if (e.status !== 403) throw e; }
-    const cards = messages.length ? messages.map(m => `<article class="message-card"><div class="message-top"><strong>${esc(rotulo('canais', m.canal))} · ${esc(m.assunto || 'Mensagem recebida')}</strong><time>${fmtDate(m.instante)}</time></div><div class="message-body">${esc(m.corpo)}</div>${messageCodeButton(m)}</article>`).join('') : `<div class="empty-state"><div class="empty-icon">${glyph('mail')}</div><p class="empty-title">Nenhuma mensagem nesta caixa</p><p>${state.mode==='sandbox'?'Troque para Sofia ou Marco depois que os guardiões confirmarem o evento (ou use “Comece aqui”).':'Você receberá uma comunicação quando houver uma atualização relacionada ao seu perfil.'}</p>${button('Ver a demonstração guiada', 'demo', 'outline')}</div>`;
+    const cards = messages.length ? messages.map(m => `<article class="message-card"><div class="message-top"><strong>${esc(rotulo('canais', m.canal))} · ${esc(m.assunto || 'Mensagem recebida')}</strong><time>${fmtDate(m.instante)}</time></div><div class="message-body">${esc(m.corpo)}</div>${messageCodeButton(m)}</article>`).join('') : `<div class="empty-state"><div class="empty-icon">${glyph('mail')}</div><p class="empty-title">Nenhuma mensagem nesta caixa</p><p>${state.mode==='sandbox'?'Troque para Sofia ou Marco depois que os guardiões confirmarem o evento (ou use “Comece aqui”).':'Você receberá uma comunicação quando houver uma atualização relacionada ao seu perfil.'}</p>${state.mode === 'sandbox' ? button('Ver a demonstração guiada', 'demo', 'outline') : button('Acho que sou beneficiário', 'publicBeneficiary', 'outline')}</div>`;
     const content = `<div class="card"><div class="card-head"><div><h2>Mensagens recebidas</h2><p>Mensagens dos canais cadastrados pelo titular.</p></div>${badge(`Perfil: ${cleanName(personName(state.persona))}`, 'info')}</div>${cards}</div>
       <div class="card"><div class="card-head"><div><h2>Código de acesso</h2><p>Digite o código recebido por e-mail, SMS ou WhatsApp.</p></div></div><form data-form="access"><div class="field"><label for="accessCode">Código de acesso</label><input id="accessCode" name="codigo" class="code-box" type="text" required minlength="6" maxlength="7" pattern="[0-9A-Fa-f]{2}-?[0-9A-Fa-f]{4}" placeholder="6C-E8BE" autocomplete="one-time-code" aria-describedby="accessHelp"></div><p class="help-text mt-12" id="accessHelp">Seis letras e números, com ou sem hífen (ex.: 6C-E8BE). ${state.mode==='sandbox'?'O código é fictício.':'Não o compartilhe.'}</p><div class="form-actions"><button type="submit" class="button button-dark">Entrar no caso</button></div></form></div>`;
-    return shell('Acessar com código', 'Use o código recebido para entrar em seu caso com segurança.', content, 'access');
+    return shell('Abrir caso com código', 'Use o código recebido para entrar em seu caso com segurança.', content, 'access');
   }
 
   async function renderInbox() {
@@ -773,7 +782,7 @@
   const shareTitle = q => q.titular ? `Sucessão de ${q.titular}` : 'Uma sucessão em seu nome';
   async function renderMyShares() {
     const items = await api('/meus-quinhoes');
-    if (!items.length) return shell('Meus quinhões', 'Acompanhe seu processo, documentos e próximas etapas.', `<div class="card">${emptyState('Nenhum quinhão localizado', 'Use o código recebido por mensagem para acessar seu caso. O portal não revela informações antes da confirmação de identidade.', 'access', 'Acessar com código', 'key')}</div>`, 'myShares');
+    if (!items.length) return shell('Meus quinhões', 'Acompanhe seu processo, documentos e próximas etapas.', `<div class="card">${emptyState('Nenhum quinhão localizado', 'Use o código recebido por mensagem para acessar seu caso. O portal não revela informações antes da confirmação de identidade.', 'access', 'Abrir caso com código', 'key')}</div>`, 'myShares');
     const cards = await Promise.all(items.map(async item => {
       let q = null; try { q = await api(`/quinhoes/${item.id}`); } catch (e) { return `<div class="card"><h2>Quinhão ${item.id}</h2><p>${esc(e.message)}</p></div>`; }
       const actions = q.identidade_verificada ? button('Ver detalhes do quinhão', `openQuinhao:${q.id}`, 'dark') : button('Continuar verificação', `openQuinhao:${q.id}`, 'dark');
@@ -1268,8 +1277,21 @@
       const steps = j.passos.map((s,i)=>`<li class="${i < done ? 'done' : i === done ? 'next' : ''}"><strong>${i+1}. ${esc(s.persona?cleanName(personName(s.persona)):'Sistema')}</strong><p>${esc(s.descricao)}</p><small>${s.espera?.status >= 400 ? 'A regra deve recusar (resposta esperada ' + s.espera.status + ')' : 'Deve dar certo'}</small></li>`).join('');
       return `<article class="journey-run ${active ? 'is-active' : ''}"><div class="journey-run-head"><h3>${esc(j.titulo)}</h3>${badge(p?.concluida ? 'Concluída' : p ? `Passo ${done} de ${j.passos.length}` : 'Não iniciada', p?.concluida ? 'success' : p ? 'info' : 'muted')}</div><div class="progress-track" role="progressbar" aria-label="Passos concluídos de ${esc(j.titulo)}" aria-valuemin="0" aria-valuemax="${j.passos.length}" aria-valuenow="${done}"><span style="width:${done/Math.max(1,j.passos.length)*100}%"></span></div>${aviso ? `<div class="notice warning mt-12"><div>${esc(aviso)}</div></div>` : ''}${p?.concluida ? '<p class="help-text">Jornada concluída. Explore as telas ou recomece.</p>' : !aviso && p && next ? `<p class="journey-next"><span>Próximo passo</span>${esc(next.descricao || '')}${next.persona_nome ? ` <small>· ${esc(cleanName(next.persona_nome))}</small>` : ''}</p>` : ''}<div class="form-actions">${p?.concluida || aviso ? '' : button(`${glyph('play')} ${p ? 'Executar próximo passo' : 'Começar'}`, 'tourNext:' + j.id, 'dark')}${p ? button('Recomeçar', 'tourRestart:' + j.id, 'outline') : ''}</div><details><summary>Ver roteiro completo (${j.passos.length} passos)</summary><p>${esc(j.resumo)}</p><ol class="tour-list">${steps}</ol></details></article>`;
     }).join('');
-    const content = `<div class="card"><h2>Entrar com conta de teste</h2><label for="demoAccount">Pessoa fictícia</label><form data-form="demoAccount" class="form-actions"><select id="demoAccount" name="persona">${personaOptions()}</select><button class="button button-dark">Acessar conta</button></form><details><summary>Convite para testar o cadastro</summary><p>Selecione um cliente acima para simular o recebimento. Um novo convite substitui o anterior.</p>${button('Gerar convite para a pessoa selecionada','demoInvite','outline')}<div id="demoInviteResult" class="invite-result" role="status"></div></details></div>
-      <div class="card start-card" id="comeceAqui"><h2>Jornadas guiadas</h2><div class="journey-runs">${cards}</div></div>
+    const guideGroups = serviceGroups.filter(group => group.title !== 'Demonstração');
+    const tabGuide = guideGroups.map(group => `<details><summary>${esc(group.title)}</summary><dl>${group.items.map(([id,title,description]) =>
+      `<dt><button class="portal-link" data-page="${id}">${esc(title)}</button></dt><dd>${esc(description)}</dd>`).join('')}</dl></details>`).join('');
+    const content = `<nav class="card" aria-label="Explorar o sandbox"><h2>Como quer começar?</h2><div class="form-actions">
+      ${button('Seguir uma jornada','demoSection:comeceAqui','dark')}
+      ${button('Criar meu cenário','demoSection:cenarioLivre','outline')}
+      ${button('Consultar o guia das abas','demoSection:guiaAbas','outline')}</div></nav>
+      <section class="card" id="cenarioLivre" tabindex="-1"><h2>Criar meu cenário</h2>
+      <ol><li>Selecione António ou Giulia e abra Minha sucessão para revisar beneficiários e guardiões.</li>
+      <li>Troque a pessoa no seletor do sandbox e use Comunicar falecimento. Guarde o protocolo e escolha guardiões distintos de quem comunicou para confirmar.</li>
+      <li>Com o beneficiário ou representante, abra a Caixa de entrada. Use o código do caso e envie os documentos solicitados.</li>
+      <li>Em Análise e parecer, confira as pendências. Use o relógio em Ferramentas do sandbox para simular o prazo. Confira o resultado em Execução e Auditoria.</li></ol>
+      <h3>Entrar com conta de teste</h3><label for="demoAccount">Pessoa fictícia</label><form data-form="demoAccount" class="form-actions"><select id="demoAccount" name="persona">${personaOptions()}</select><button class="button button-dark">Acessar conta</button></form><details><summary>Convite para testar o cadastro</summary><p>Selecione um cliente acima para simular o recebimento. Um novo convite substitui o anterior.</p>${button('Gerar convite para a pessoa selecionada','demoInvite','outline')}<div id="demoInviteResult" class="invite-result" role="status"></div></details></section>
+      <div class="card start-card" id="comeceAqui" tabindex="-1"><h2>Jornadas guiadas</h2><p>Escolha uma história e execute um passo por vez. Cada jornada usa seu próprio ambiente.</p><div class="journey-runs">${cards}</div></div>
+      <section class="card" id="guiaAbas" tabindex="-1"><h2>Guia das abas</h2><p>Abra um grupo para consultar e acessar suas telas. Início reúne os atalhos, Todos os serviços mostra o catálogo e Ajuda e FAQ explica as regras.</p>${tabGuide}</section>
       <details class="card advanced"><summary>Ferramentas do sandbox</summary>
       <div class="card"><div class="card-head"><div><h2>Relógio da demonstração</h2><p>Horário de Brasília · permite avançar prazos sem esperar.</p></div>${badge(`${fmtNum(clock.adiantado_em_dias || 0)} dias adiantados`, 'info')}</div><div class="data-row"><span>Agora (Brasília)</span><strong>${fmtDate(clock.agora_brasilia)}</strong></div><div class="form-actions">${button('+1 dia', 'advanceClock:1', 'outline')}${button('+7 dias', 'advanceClock:7', 'outline')}${button('+30 dias', 'advanceClock:30', 'outline')}${button('Voltar ao presente', 'resetClock', 'light')}</div></div>
       <div class="card"><div class="card-head"><div><h2>Rotinas do sistema</h2><p>Tarefas que rodam sozinhas num sistema real; aqui você dispara quando quiser.</p></div></div><div class="form-actions">${button('Verificar inatividade', 'checkInactivity', 'outline')}${button('Abrir busca ativa', 'runActiveSearch', 'outline')}</div></div></details>
@@ -1606,6 +1628,10 @@
         }
         state.mode = 'portal'; state.role = ''; state.accountEmail=''; state.page = 'home'; state.caseId = null; state.quinhaoId = null; state.tour = null; saveState(); return render(); }
       if (name === 'demo') return enterDemo();
+      if (name === 'demoSection' && state.mode === 'sandbox') {
+        document.getElementById(parts[0])?.focus();
+        return;
+      }
       if (name === 'startDemo') return enterDemo();
       if (name === 'retrySession') return loadSession();
       if (name.startsWith('tour') && state.mode !== 'sandbox') return;
