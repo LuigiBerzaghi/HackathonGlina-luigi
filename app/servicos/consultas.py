@@ -16,6 +16,7 @@ from app.models import (
     Contestacao,
     Evidencia,
     Execucao,
+    Guardiao,
     Indicacao,
     Instrucao,
     Mensagem,
@@ -36,10 +37,14 @@ def _iso(dt):
     return utc(dt).isoformat() if dt else None
 
 
-def personas(sessao: Session, sb: str) -> list[dict]:
+def personas(sessao: Session, sb: str, incluir_perfis: bool = False) -> list[dict]:
     from app.servicos import mercado  # evita import circular
 
     pessoas = sessao.scalars(select(Pessoa).where(Pessoa.sandbox_id == sb).order_by(Pessoa.id)).all()
+    if incluir_perfis:
+        titulares = set(sessao.scalars(select(Posicao.titular_id).where(Posicao.sandbox_id == sb)))
+        guardioes = set(sessao.scalars(select(Guardiao.pessoa_id).join(Instrucao).where(
+            Instrucao.sandbox_id == sb, Instrucao.estado == "VIGENTE")))
     saida = []
     for p in pessoas:
         c = mercado.carteira_da_pessoa(sessao, p.id)
@@ -49,6 +54,9 @@ def personas(sessao: Session, sb: str) -> list[dict]:
                       "papel": papel, "tela_inicial": tela,
                       "familia": rotulos.FAMILIA_DA_PERSONA.get(p.chave, "equipe" if p.tipo != "cliente" else None),
                       "carteira": None if c is None else {"endereco": c.endereco, "aprovada": c.aprovada}})
+        if incluir_perfis:
+            saida[-1]["titular"] = p.id in titulares
+            saida[-1]["guardiao"] = p.id in guardioes
     return saida
 
 

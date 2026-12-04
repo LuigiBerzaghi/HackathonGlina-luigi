@@ -534,8 +534,8 @@ def aceitar_convite(corpo: AceitarConviteIn, request: Request):
 
 
 @r.get("/demo/personas", tags=["demo"])
-def personas(request: Request, sb: str = SB):
-    return _ler(request, sb, None, lambda s, _: consultas.personas(s, sb))
+def personas(request: Request, sb: str = SB, incluir_perfis: bool = False):
+    return _ler(request, sb, None, lambda s, _: consultas.personas(s, sb, incluir_perfis))
 
 
 @r.get("/demo/documentos", tags=["demo"], summary="Documentos FICTÍCIOS que a persona tem para enviar")
