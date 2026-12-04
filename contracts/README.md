@@ -75,6 +75,8 @@ forge create src/AncoraAuditoria.sol:AncoraAuditoria \
 
 O comando mostra `Deployed to: 0x...`, que é o `ANCORA_CONTRATO`. No painel do Render (ou no terminal), defina `SEPOLIA_RPC_URL`, `ANCORA_PRIVATE_KEY` (a mesma conta que implantou) e `ANCORA_CONTRATO`.
 - `POST /api/auditoria/ancorar` publica o último hash.
+- Cada execução de quinhão também ancora a trilha sozinha, em segundo plano (`ANCORA_AUTOMATICA=0` desliga).
+- O parâmetro `sandbox` do evento recebe um rótulo derivado (`sb-` + hash), nunca o id do sandbox, que dá acesso a ele.
 - `GET /api/auditoria/ancora` mostra o histórico.
 
 Sem as variáveis, as duas rotas respondem "âncora desativada".

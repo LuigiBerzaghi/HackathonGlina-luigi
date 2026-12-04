@@ -32,3 +32,11 @@ services:
         sync: false
       - key: ANCORA_CONTRATO
         sync: false
+      # Com as três acima preenchidas, cada execução de quinhão ancora a trilha em segundo plano.
+      # Os tetos protegem o ETH de teste da carteira (por sandbox e no servidor inteiro, por hora).
+      - key: ANCORA_AUTOMATICA
+        value: "1"
+      - key: ANCORA_AUTO_MAX_POR_SANDBOX
+        value: "3"
+      - key: ANCORA_AUTO_MAX_POR_HORA
+        value: "20"

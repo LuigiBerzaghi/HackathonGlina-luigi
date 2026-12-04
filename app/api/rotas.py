@@ -19,7 +19,7 @@ from sqlalchemy import select, text
 from app.api.erros_http import RESPOSTAS_ERRO, ErroOut
 from app.db import transacao
 from app.dominio import estados, rotulos
-from app.dominio.erros import PermissaoNegada, RegraViolada, SandboxExpirado
+from app.dominio.erros import ErroDominio, PermissaoNegada, RegraViolada, SandboxExpirado
 from app.models import ConvitePortal, CpfTitular, DocumentoIndicado, Instrucao, Pessoa, Posicao, Sandbox
 from app.motor import parecer as motor_parecer
 from app.motor import regras as motor_regras
@@ -912,10 +912,16 @@ def fila_executor(request: Request, sb: str = SB, persona: str = PERSONA):
 @r.post("/quinhoes/{quinhao_id}/executar", tags=["executor", "interface de sucessão"])
 def executar(quinhao_id: int, request: Request, sb: str = SB, persona: str = PERSONA,
              chave: str = Header(..., alias="Idempotency-Key")):
+    from app.servicos import ancora
+
     def fn(s, a):
         ex = cartorio.executar(s, sb, a, quinhao_id, chave)
         return {"execucao_id": ex.id, "tipo": ex.tipo, "detalhes": ex.detalhes}
-    return _acao(request, sb, persona, "executar", f"quinhao:{quinhao_id}", fn)
+    resultado = _acao(request, sb, persona, "executar", f"quinhao:{quinhao_id}", fn)
+    # Com a âncora configurada, a trilha vai para a Sepolia em segundo plano (a resposta não espera
+    # e não muda de formato). Sem configuração, não faz nada. Repetição idempotente não ancora de novo.
+    ancora.agendar_automatica(_f(request), sb, execucao_id=resultado["execucao_id"], quinhao_id=quinhao_id)
+    return resultado
 
 
 # ------------------------------------------------------------------ auditoria
@@ -961,7 +967,8 @@ def ancora_status(request: Request, sb: str = SB):
 def ancorar(request: Request, sb: str = SB, persona: str = PERSONA):
     from app.servicos import ancora
 
-    def fn(s, a):
+    # 1) Permissão e integridade, numa transação curta.
+    def conferir(s, a):
         if a is None or a.tipo not in {"auditor", "analista"}:
             raise PermissaoNegada("Só a auditoria ou um analista ancoram a trilha.")
         st = ancora.status()
@@ -971,14 +978,29 @@ def ancorar(request: Request, sb: str = SB, persona: str = PERSONA):
         if not cadeia["integra"]:
             raise RegraViolada(f"A trilha não fecha (quebra no evento {cadeia['quebra_no_seq']}). "
                                "Não ancoramos o hash de uma trilha adulterada.", regra="trilha_integra")
+        return {"st": st, "cadeia": cadeia}
+    pronto = _acao(request, sb, persona, "ancorar_trilha", "auditoria", conferir)
+    if "cadeia" not in pronto:
+        return pronto
+    st, cadeia = pronto["st"], pronto["cadeia"]
+
+    # 2) A rede, FORA da transação: o SQLite não fica travado enquanto a Sepolia responde.
+    try:
         res = ancora.publicar(sb, cadeia["ultimo_hash"])
-        # O hash ancorado cobre a trilha ATÉ o evento anterior a este registro.
+    except ErroDominio as erro:  # a recusa fica na trilha, como antes
+        def recusar(s, a, erro=erro):
+            raise erro
+        return _acao(request, sb, persona, "ancorar_trilha", "auditoria", recusar)
+
+    # 3) O registro. O hash ancorado cobre a trilha ATÉ o evento anterior a este registro.
+    def registrar(s, a):
         auditoria.registrar(s, sb, objeto=f"sandbox:{sb[:8]}", acao="ancorar_trilha", papel=a.tipo, ator_id=a.id,
                             detalhe={"tx": res["tx"], "hash_ancorado": res["hash_ancorado"],
                                      "eventos_cobertos": cadeia["eventos"], "rede": "sepolia",
-                                     "contrato": res["contrato"], "confirmacao_rede": "pendente"})
+                                     "contrato": res["contrato"], "explorador": res["explorador"],
+                                     "rotulo_publico": res["rotulo_publico"], "confirmacao_rede": "pendente"})
         return st | res | {"ancorado": True, "confirmacao_rede": "pendente", "eventos_cobertos": cadeia["eventos"]}
-    return _acao(request, sb, persona, "ancorar_trilha", "auditoria", fn)
+    return _acao(request, sb, persona, "ancorar_trilha", "auditoria", registrar)
 
 
 # ------------------------------------------------------------------ mercado secundário (ponte com o D-9)
