@@ -38,7 +38,7 @@ class _Evento(BaseModel):
 
 class _Beneficiario(BaseModel):
     documentos: list[str] = Field(min_length=1)
-    facial_minimo: float = Field(ge=0, le=1)
+    facial_minimo: float = Field(ge=0.5, le=1)  # abaixo de 0,5 a "verificação" aceitaria qualquer rosto
 
 
 class _Confirmacoes(BaseModel):
@@ -69,10 +69,10 @@ class Regra(BaseModel):
     beneficiario: _Beneficiario
     confirmacoes: _Confirmacoes
     revisao_humana: Literal["recomendada", "obrigatoria"]
-    revisao_obrigatoria_acima_usd: float | None = None
-    prazo_contestacao_dias: int = Field(ge=0)
+    revisao_obrigatoria_acima_usd: float | None = Field(None, ge=0, le=1_000_000_000, allow_inf_nan=False)
+    prazo_contestacao_dias: int = Field(ge=0, le=3650)
     recebimento_direto: Literal["permitido", "vedado"]
-    maioridade: int = Field(default=18, ge=0)
+    maioridade: int = Field(default=18, ge=12, le=25)
     menor: _Menor = _Menor()
     contestacao_suspende: Literal["quinhao", "caso"]
 
@@ -118,6 +118,10 @@ def estrutura() -> Estrutura:
 def ler_yaml(texto: str) -> Regra:
     try:
         dados = yaml.safe_load(texto)
+    except ValueError:
+        # o YAML entende "2026-13-45" como data e o Python recusa: era um 500
+        raise RegraViolada("Há uma data impossível na regra. Use o formato AAAA-MM-DD (ex.: 2026-01-01).",
+                           regra="regra_yaml") from None
     except yaml.YAMLError as e:
         linha = getattr(getattr(e, "problem_mark", None), "line", None)
         onde = f" (perto da linha {linha + 1})" if linha is not None else ""
@@ -149,7 +153,23 @@ def _problema(err: dict) -> str:
             "literal_error": "valor fora das opções permitidas", "dict_type": "precisa ser um mapa",
             "list_type": "precisa ser uma lista", "string_type": "precisa ser um texto",
             "date_from_datetime_parsing": "precisa ser uma data AAAA-MM-DD",
-            "date_parsing": "precisa ser uma data AAAA-MM-DD"}.get(tipo, err.get("msg", "valor inválido"))
+            "date_parsing": "precisa ser uma data AAAA-MM-DD"}.get(tipo) or _limite(err)
+
+
+def _limite(err: dict) -> str:
+    ctx = err.get("ctx") or {}
+    tipo = err.get("type", "")
+    if tipo == "greater_than_equal":
+        return f"precisa ser maior ou igual a {ctx.get('ge')}"
+    if tipo == "less_than_equal":
+        return f"pode ser no máximo {ctx.get('le')}"
+    if tipo == "finite_number":
+        return "precisa ser um número finito"
+    if tipo == "string_pattern_mismatch":
+        return "está em um formato inválido"
+    if tipo == "value_error":
+        return str(ctx.get("error") or err.get("msg", "valor inválido")).removeprefix("Value error, ")
+    return "valor inválido"
 
 
 def regras_padrao() -> list[Regra]:

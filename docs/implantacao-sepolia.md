@@ -1,12 +1,18 @@
 # Implantação em Sepolia — Meu Cartório
 
-A rede Sepolia (chain ID 11155111) é uma rede de teste Ethereum. A publicação ainda não foi executada. Endereços só podem ser divulgados depois de transações confirmadas.
+### Verificação de 3 de dezembro de 2026 (horário de São Paulo)
+
+Os históricos do workflow na equipe e na fork indicavam zero execuções. Na consulta feita com um sandbox da demo pública, a API retornou `ativa: false`, `contrato: null` e as três variáveis de configuração ausentes. Nenhum endereço ou recibo público foi identificado nessa verificação.
+
+Para conferir a configuração atual desta versão pelo navegador, abra [a consulta pública do Render](https://cartorio-digital-p2f1.onrender.com/api/publico/ancora). A consulta lê a configuração local. Para comprovar o deploy na Sepolia (chain ID 11155111), compare o endereço declarado com o do relatório e confira a transação no Etherscan. Uma resposta 404 indica que a rota ainda não está disponível naquela instância.
+
+### Implantação e conferência
 
 1. Crie uma carteira exclusiva de teste e obtenha ETH de Sepolia em um faucet. Não use uma carteira de patrimônio real.
 2. Na fork ou repositório oficial, em Settings → Secrets and variables → Actions, crie os secrets `SEPOLIA_RPC_URL` (endpoint RPC Sepolia) e `ANCORA_PRIVATE_KEY` (chave privada da carteira de teste). Nunca envie a chave por chat, commit ou issue.
 3. Após integrar este roteiro à main, abra Actions → Implantar contratos Sepolia → Run workflow, escolha main e informe SEPOLIA. O workflow roda os testes Foundry antes de publicar.
-4. Baixe o artefato `sepolia-implantacao` da execução. Ele lista os cinco endereços, as transações confirmadas e a ancoragem sintética. Confira que a execução terminou com sucesso; um relatório parcial não comprova a implantação completa.
-5. Inclua os links públicos no README. Para habilitar a âncora da API no Render, configure `SEPOLIA_RPC_URL`, `ANCORA_PRIVATE_KEY` (a mesma carteira) e `ANCORA_CONTRATO` (endereço real de AncoraAuditoria, que aparece no relatório como `ANCORA_CONTRATO`) em Environment. O Render reinicia sozinho. Confira:
+4. Abra o resumo da execução bem-sucedida para ver os endereços e links do Etherscan no navegador. Para guardar uma cópia, baixe o artefato `sepolia-implantacao` da execução. Ele lista os cinco endereços, as transações confirmadas e a ancoragem sintética. Confira que a execução terminou com sucesso; um relatório parcial não comprova a implantação completa.
+5. Copie o link permanente da execução bem-sucedida para o README. Para habilitar a âncora da API no Render, configure `SEPOLIA_RPC_URL`, `ANCORA_PRIVATE_KEY` (a mesma carteira) e `ANCORA_CONTRATO` (endereço real de AncoraAuditoria, que aparece no relatório como `ANCORA_CONTRATO`) em Environment. O Render reinicia sozinho. Confira:
    - `GET /api/auditoria/ancora` com qualquer sandbox: `"ativa": true` e `"automatica": {"ligada": true, ...}`. Na tela de Auditoria, o cartão "Âncora pública" passa para "Configurada" e o botão "Ancorar hash agora" é liberado. O front não muda.
    - Rode uma jornada no tour (a da Sofia executa o quinhão no passo 23). Uns 15 a 30 segundos depois, a trilha mostra "Transação de ancoragem registrada", e `GET /api/auditoria/ancora` traz a ancoragem com o link do Etherscan. No Etherscan, o evento `Ancorado` mostra o mesmo hash e o rótulo `sb-…` do sandbox (o id do sandbox nunca vai para a rede).
    - Se nada aparecer, `automatica.ultima_falha` diz o motivo (nó fora do ar, saldo de ETH de teste, teto por hora atingido).

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Deploy real na Sepolia, nunca na mainnet. Carteira exclusiva de teste.
 set -euo pipefail
+shopt -s inherit_errexit
 cd "$(dirname "$0")/.."
 : "${SEPOLIA_RPC_URL:?Configure SEPOLIA_RPC_URL}"
 : "${ANCORA_PRIVATE_KEY:?Configure ANCORA_PRIVATE_KEY (somente teste)}"
@@ -23,9 +24,11 @@ implantar() {
   json=$(forge create "src/$nome.sol:$nome" --rpc-url "$SEPOLIA_RPC_URL" --private-key "$ANCORA_PRIVATE_KEY" --broadcast --json "${args[@]}")
   endereco=$(jq -er '.deployedTo // .address' <<< "$json")
   tx=$(jq -er '.transactionHash // .tx_hash' <<< "$json")
-  [[ "$endereco" =~ ^0x[0-9a-fA-F]{40}$ && "$tx" =~ ^0x[0-9a-fA-F]{64}$ ]]
-  confirmar "$tx"
-  [[ "$(cast code "$endereco" --rpc-url "$SEPOLIA_RPC_URL")" != 0x ]]
+  [[ "$endereco" =~ ^0x[0-9a-fA-F]{40}$ && "$tx" =~ ^0x[0-9a-fA-F]{64}$ ]] || return 1
+  confirmar "$tx" || return 1
+  local codigo
+  codigo=$(cast code "$endereco" --rpc-url "$SEPOLIA_RPC_URL") || return 1
+  [[ "$codigo" =~ ^0x([0-9a-fA-F]{2})+$ ]] || return 1
   printf "| %s | [%s](https://sepolia.etherscan.io/address/%s) | [Transação](https://sepolia.etherscan.io/tx/%s) |\n" "$nome" "$endereco" "$endereco" "$tx" >> "$OUT"
   printf "%s\n" "$endereco"
 }
@@ -41,6 +44,15 @@ send() {
   tx=$(jq -er '.transactionHash' <<< "$json")
   [[ "$tx" =~ ^0x[0-9a-fA-F]{64}$ ]]
   confirmar "$tx"
+  if [[ "$sig" == "ancorar(bytes32,string)" ]]; then
+    local topico dados
+    topico=$(cast keccak 'Ancorado(bytes32,string)')
+    dados=$(cast abi-encode 'evento(string)' "$2")
+    cast receipt --rpc-url "$SEPOLIA_RPC_URL" --json "$tx" |
+      jq -e --arg alvo "$alvo" --arg topico "$topico" --arg hash "$1" --arg dados "$dados" \
+        'any(.logs[]; (.address | ascii_downcase) == ($alvo | ascii_downcase)
+          and .topics == [$topico, $hash] and .data == $dados)' >/dev/null
+  fi
   printf -- "- %s: [transação confirmada](https://sepolia.etherscan.io/tx/%s)\n" "$desc" "$tx" >> "$OUT"
 }
 send "Papel de emissor" "$COTA" "grantRole(bytes32,address)" "$(cast keccak EMISSOR_ROLE)" "$GESTOR"
@@ -53,3 +65,6 @@ HASH=$(printf "Meu Cartorio - prova sintetica Sepolia" | sha256sum | cut -d " " 
 send "Ancoragem sintética (não é uma trilha de usuário)" "$ANCORA" "ancorar(bytes32,string)" "0x$HASH" "demo-publica-sepolia"
 printf "\nImplantação e configuração concluídas. A demo web continua usando seu espelho local; configure o Render para habilitar a âncora.\n" >> "$OUT"
 cat "$OUT"
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+  cat "$OUT" >> "$GITHUB_STEP_SUMMARY"
+fi
