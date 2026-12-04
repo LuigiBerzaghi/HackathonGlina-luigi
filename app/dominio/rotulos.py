@@ -118,7 +118,9 @@ ACOES = {
     "mover_usd": "Movimento de dólares de teste",
     # regras, auditoria e demo
     "cadastrar_regra": "Regra de jurisdição cadastrada",
-    "ancorar_trilha": "Hash da trilha ancorado na rede de teste",
+    "ancorar_trilha": "Transação de ancoragem registrada",
+    "reverter_ancora": "Transação de ancoragem revertida",
+    "reconciliar_ancora": "Recibo da ancoragem conferido",
     "abrir_posicao": "Posição de titular aberta",
     "cadastrar_cidadao": "Cadastro de cidadão criado",
     "vincular_carteira": "Endereço de carteira vinculado",
