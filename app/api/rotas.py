@@ -1,4 +1,4 @@
-"""Rotas REST. Cabeçalhos em toda chamada (menos criar sandbox):
+"""Rotas REST. Cabeçalhos das rotas que acessam dados de um sandbox:
     X-Sandbox: id do sandbox do visitante
     X-Persona: chave da pessoa que está agindo (troca de persona da demo)
 A permissão é conferida NO SERVIDOR, em cada ação, a partir da persona.
@@ -946,6 +946,24 @@ def invariantes(request: Request, sb: str = SB):
         return {"ok": not violacoes, "violacoes": violacoes,
                 "invariantes": {str(k): t for k, t in inv.DESCRICAO.items()}}
     return _ler(request, sb, None, fn)
+
+
+@r.get("/publico/ancora", tags=["auditoria"], summary="Configuração pública da âncora Sepolia")
+def ancora_publica():
+    from app.servicos import ancora
+
+    status = ancora.status()
+    contrato = (status["contrato"] or "").strip()
+    endereco_valido = bool(re.fullmatch(r"0x[0-9a-fA-F]{40}", contrato)) and int(contrato, 16) != 0
+    configurada = status["ativa"] and endereco_valido
+    return {
+        "rede": "sepolia",
+        "chain_id_esperado": ancora.SEPOLIA_CHAIN_ID,
+        "configurada": configurada,
+        "automatica_configurada": configurada and status["automatica"]["ligada"],
+        "contrato_configurado": contrato if endereco_valido else None,
+        "explorador_contrato": f"https://sepolia.etherscan.io/address/{contrato}" if endereco_valido else None,
+    }
 
 
 @r.get("/auditoria/ancora", tags=["auditoria"],

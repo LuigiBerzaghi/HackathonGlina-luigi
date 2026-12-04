@@ -121,3 +121,21 @@ def test_nao_ancora_trilha_adulterada(api, configurada):
     cliente.post("/api/demo/simular-adulteracao", headers=h())
     r = cliente.post("/api/auditoria/ancorar", headers=h("auditoria"))
     assert r.status_code == 422 and r.json()["regra"] == "trilha_integra" and no.enviadas == []
+
+
+def test_consulta_publica_sem_sandbox(api, configurada, monkeypatch):
+    cliente, _, _ = api
+    _, contrato, _ = configurada
+    monkeypatch.setattr(ancora, "_rpc", lambda *args: pytest.fail("consulta pública chamou a rede"))
+    r = cliente.get("/api/publico/ancora")
+    assert r.status_code == 200
+    assert r.json() == {"rede": "sepolia", "chain_id_esperado": 11155111, "configurada": True,
+                        "automatica_configurada": True, "contrato_configurado": contrato,
+                        "explorador_contrato": "https://sepolia.etherscan.io/address/" + contrato}
+    monkeypatch.setenv("ANCORA_CONTRATO", "valor-invalido")
+    status = cliente.get("/api/publico/ancora").json()
+    assert not status["configurada"] and status["explorador_contrato"] is None
+    for nome in ancora.VARIAVEIS:
+        monkeypatch.delenv(nome)
+    status = cliente.get("/api/publico/ancora").json()
+    assert not status["configurada"] and status["contrato_configurado"] is None
