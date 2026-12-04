@@ -88,7 +88,9 @@ def test_publica_o_ultimo_hash_da_trilha_assinado_para_o_contrato(api, configura
     assert Account.recover_transaction(bruto) == conta.address
     tx = TypedTransaction.from_bytes(HexBytes(bruto)).as_dict()
     assert tx["chainId"] == ancora.SEPOLIA_CHAIN_ID and to_checksum_address(tx["to"]) == contrato
-    assert tx["data"] == ancora.codificar_ancorar(bytes.fromhex(ultimo), sb) and tx["value"] == 0
+    assert tx["data"] == ancora.codificar_ancorar(bytes.fromhex(ultimo), ancora.rotulo_publico(sb)) and tx["value"] == 0
+    # o id do sandbox (que dá acesso a ele) nunca vai para a rede pública: só o rótulo derivado
+    assert sb.encode() not in bruto and corpo["rotulo_publico"] == ancora.rotulo_publico(sb)
     st = cliente.get("/api/auditoria/ancora", headers=h()).json()
     assert st["ativa"] is True and st["ancoragens"][0]["hash_ancorado"] == "0x" + ultimo
     # a chave nunca aparece em resposta nem na trilha

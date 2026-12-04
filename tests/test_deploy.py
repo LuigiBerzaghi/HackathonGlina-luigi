@@ -21,6 +21,9 @@ def test_render_yaml_coerente(tmp_path):
     assert env["DEMO_MODE"]["value"] == "1"
     for segredo in ("SEPOLIA_RPC_URL", "ANCORA_PRIVATE_KEY", "ANCORA_CONTRATO"):
         assert env[segredo] == {"key": segredo, "sync": False}                # sem valor no repositório
+    # ancoragem automática ligada, com tetos numéricos que protegem o ETH de teste
+    assert env["ANCORA_AUTOMATICA"]["value"] == "1"
+    assert int(env["ANCORA_AUTO_MAX_POR_SANDBOX"]["value"]) >= 1 and int(env["ANCORA_AUTO_MAX_POR_HORA"]["value"]) >= 1
     api = TestClient(criar_app(f"sqlite:///{tmp_path / 'saude.db'}"))
     assert api.get(web["healthCheckPath"]).json() == {"ok": True}
 
